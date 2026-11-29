@@ -5,7 +5,7 @@
 <p>Before you begin, make sure the machine where you are installing Riesz Manager meets these requirements:</p>
 <ul>
   <li><b>Operating system</b>: Linux with systemd.</li>
-  <li><b>Claude Code</b>: Installed and logged in, so that running <code>claude</code> as the current user starts a conversation normally.</li>
+  <li><b>Agent tool</b>: At least one supported tool installed and configured (this guide uses Claude Code as the example—make sure running <code>claude</code> works as the current user; see <a href="deploy.html#harnesses">Deployment: Other tools</a> for Codex, DeepSeek Harness, Gemini CLI, and Antigravity).</li>
   <li><b>Python</b>: 3.10 or newer.</li>
   <li><b>Docker</b>: Docker Engine and Docker Compose v2 installed, and the current user can run <code>docker</code> commands directly (log out and back in after adding your user to the <code>docker</code> group).</li>
 </ul>
@@ -88,6 +88,6 @@ cd RieszManager</code></pre>
   <li><b>Replace the temporary password</b>: Run <code>./rieszctl hash-password</code> in the terminal to generate a <code>RIESZ_PASSWORD_HASH</code>, put it into <code>.env</code>, remove the plain-text <code>RIESZ_PASSWORD</code>, and run <code>./rieszctl restart</code> to apply. You can also enable two-factor authentication in the web UI; see <a href="deploy.html#account">Account and Two-Factor Authentication</a>.</li>
   <li><b>Set up HTTPS for mobile or remote access</b>: By default, the gateway only listens on the loopback address. To access it from your phone while away from your desk, set up a reverse proxy and an HTTPS certificate; see <a href="deploy.html#https">Configuring HTTPS</a>.</li>
   <li><b>Add the web app to your phone's home screen</b>: Once HTTPS is set up, you can add Riesz Manager to your phone's home screen and use it full-screen like a native app; see <a href="guide.html#mobile">Using on Mobile</a>.</li>
-  <li><b>Enable push notifications</b>: Have Claude send notifications to your phone when it finishes a task or stops to wait for your confirmation; see <a href="guide.html#push">Push Notifications</a>.</li>
-  <li><b>Explore all features</b>: Read the full <a href="guide.html">User Guide</a> to learn about permission modes, terminal sessions, file previews, push notifications, the Riesz doll, and more.</li>
+  <li><b>Enable push notifications</b>: Get notified on your phone when an agent finishes a task or waits for your confirmation; see <a href="guide.html#push">Push Notifications</a>.</li>
+  <li><b>Explore all features</b>: Read the full <a href="guide.html">User Guide</a> to learn about multi-tool switching and handoff, unattended auto-recovery, the server browser, local computer nodes, sticky notes, inline file previews, and the Riesz doll.</li>
 </ul>

@@ -1,132 +1,175 @@
+<div align="center">
+
+<img src="frontend/public/icons/icon-512.png" width="112" alt="Riesz Manager">
+
 # Riesz Manager
 
-在浏览器里查看和操控一台机器上的所有 Claude Code 会话，界面风格类似 Claude 客户端，支持桌面和手机（可安装为 PWA）。
+**把一台 Linux 主机上的全部 AI 编程代理收进浏览器**
 
-文档：[中文](https://rieszprojects.github.io/RieszManager/) · [English](https://rieszprojects.github.io/RieszManager/en/)
+统一管理 Claude Code、Codex、DeepSeek Harness、Gemini CLI 与 Antigravity 会话。<br>
+支持桌面与手机 PWA、跨工具无缝交接、多代理协作，以及长周期无人值守自动运行。
 
-<p align="center"><img src="frontend/public/icons/icon-512.png" width="120" alt="Riesz"></p>
+[中文文档](https://rieszprojects.github.io/RieszManager/) · [English Docs](https://rieszprojects.github.io/RieszManager/en/) · [快速上手](https://rieszprojects.github.io/RieszManager/quickstart.html) · [使用指南](https://rieszprojects.github.io/RieszManager/guide.html) · [部署教程](https://rieszprojects.github.io/RieszManager/deploy.html)
 
-![主界面](docs/assets/shots/chat.webp)
+</div>
 
-![手机界面](docs/assets/shots/mobile.webp)
+<br>
 
-## 功能
+| 桌面端界面 | 手机端 PWA |
+| :---: | :---: |
+| ![主界面](docs/assets/shots/chat.webp) | ![手机界面](docs/assets/shots/mobile.webp) |
 
-- **会话总览**：读取本机 `~/.claude` 中的全部会话，按项目（工作区下的一级文件夹）归类；实时显示哪些会话正在运行、在等待确认。
-- **会话管理**：支持新建项目（在工作区里建一个文件夹）、重命名、归档（默认隐藏，可在设置里显示）、拖动排序（保存在服务器，各设备一致）、分叉为新会话、复制终端恢复命令。
-- **完整的对话视图**：支持 Markdown、代码高亮、数学公式、工具调用卡片（命令输出、文件 diff、待办清单、子代理、网页抓取、MCP 工具等；子代理可以查看完整过程和实时进度，也能单独停止；会话列表里每个会话下面能展开它开过的子代理，一点就能打开）、思考块、上下文压缩记录；图片点开全屏查看，可缩放、滑动切换。
-- **在网页里继续对话**：随时发送消息（运行中发送会排队，在合适时机送达）；`Esc` 中断当前任务并立即发送排队消息；`/` 打开斜杠命令列表；`@` 引用项目文件；`↑`/`↓` 调出历史输入；`Shift+Tab` 切换权限模式；切换模型和推理强度（默认沿用 Claude Code 自己的设置）；发送按钮旁的小圆圈显示上下文已用多少、离 Claude Code 自动压缩还有多远（悬停或点按查看数字）。
-- **会话之间协作**：网页里运行的会话能和其他 Claude Code 会话互发消息；「保持运行」让会话空闲时也不关闭、runner 重启后自动回来；会话还能用 Riesz Manager 的工具（`mcp__riesz__session_new` 等，五种工具都有）开一个由它托管的新会话（和在网页上开的一样，可以选用哪个工具），再发消息、取回结果。脚本和终端里用 `rieszctl session` 做同样的事。
-- **定时唤醒**：按固定时间（可选星期几、随机推迟）或固定间隔给会话发消息；定时由 runner 保存执行，服务器重启后照常运行，到点时会话没在运行会先启动它、正在工作就排队。在会话菜单里管理，首页列出全部定时，会话列表里带闹钟标记；会话也能用 `mcp__riesz__schedule_add` 自己设定（脚本里用 `rieszctl session schedule`）。
-- **交互式确认**：工具权限请求、`AskUserQuestion` 提问、计划审批都在网页中直接处理。
-- **附件与语音**：粘贴或拖放图片和文件；语音输入（配置 OpenAI 兼容的转写接口，或使用浏览器自带的语音识别）。
-- **终端里的会话**：实时旁观，也可以直接发消息——会话空闲时会自动转到这里继续（终端里的那个 Claude 进程会退出）；正在工作时消息先排队，等它空闲后自动送达。也可以分叉一份副本继续。
-- **项目面板**：查看项目下的会话和文件树（只读，带 git 状态标记），在线预览代码、Markdown、图片、PDF，播放音频，HTML 文件会在隔离的沙箱里渲染成网页预览。
-- **推送通知**：Claude 等你确认、向你提问、完成运行超过 1 分钟的任务或进程意外中断时，推送到手机和电脑，应用关着也能收到；你正在看的会话不推送。推送走浏览器标准的 Web Push，每个部署用自己生成的密钥直接发送，不依赖任何第三方账号。
-- **莉思玩偶（可选）**：在“设置 → 通用”中打开后，看板娘“莉思”会从屏幕角落（手机上是屏幕边缘）探出头来：可以按住捏她，点她弹出面板：“快捷短语”（点一条填进输入框，所有设备共用）、Claude 套餐的用量和重置时间，以及其他 AI 服务（DeepSeek、OpenRouter、NovelAI）的余额（需在服务器上配置）；会话等待确认或用量快满时她会提醒你。关闭后相关代码和图片都不会加载。灵感来自 DeepSeek Harness 的插件 [DeepSeek Balance Whale Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)。
-- **手机端与 PWA**：首页列出最近会话；在屏幕任意位置横滑打开左右抽屉（右滑打开会话列表、左滑打开项目面板）；返回键先关闭打开的窗口；支持安装为 PWA 到主屏幕，切回前台时自动更新到新版本。
+---
 
-## 文档
+## 支持的代理工具
 
-完整的文档是一个网页站点（中文和英文），源文件在 [`docs/`](docs/) 目录，发布在 GitHub Pages：**[https://rieszprojects.github.io/RieszManager/](https://rieszprojects.github.io/RieszManager/)**。
+一台主机上装了哪些工具就能用哪些，按项目统一归类，模型、推理强度和权限模式各自独立保存。
 
-- [快速上手](https://rieszprojects.github.io/RieszManager/quickstart.html)：在一台 Linux 机器上装好并在本机打开，完成第一次对话。
-- [使用指南](https://rieszprojects.github.io/RieszManager/guide.html)：每个界面和功能的用法，包括推送通知、手机使用和莉思玩偶。
-- [部署教程](https://rieszprojects.github.io/RieszManager/deploy.html)：组件、配置、HTTPS、账号安全、升级、备份、排错和全部环境变量。
+| 工具 | 接入方式 | 可用线路（按优先级） | 亮点能力 |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `stream-json` | Claude 订阅 · Anthropic API · DeepSeek API | 接管终端会话、额度耗尽自动切 DeepSeek 兜底 |
+| **Codex** | `codex app-server` | ChatGPT 订阅 · OpenAI API · DeepSeek API | 运行中插话引导（steer）、沙箱权限控制 |
+| **DeepSeek Harness (`dsh`)** | `--profile sdk` | DeepSeek · OpenAI · Anthropic · Gemini API | 原生 `/plan` 与 `/goal`、后台任务跟踪 |
+| **Gemini CLI** | `gemini --acp` | Gemini API | 隔离系统配置、支持会话级放行 |
+| **Antigravity (`agy`)** | `agy acp` | Google AI 订阅 · Gemini API | 内置子代理实时追踪、多条排队消息自动合并 |
 
-English documentation: [https://rieszprojects.github.io/RieszManager/en/](https://rieszprojects.github.io/RieszManager/en/)
+> **跨工具无缝交接**：任意会话都可以一键「转到其他工具继续」，历史记录自动整理接续，界面上保持为同一个会话。
 
-## 架构
+---
 
-```
-浏览器 ──https──▶ (TLS 终端：Cloudflare Tunnel / Caddy / …)
-                         │
-                         ▼  127.0.0.1:RIESZ_PORT
-               ┌──────── gateway (nginx) ────────┐      Docker
-               │   /            /api, /ws        │
-               ▼                ▼                │
-          frontend          backend (Django ASGI)│
-         (静态 SPA)          登录 / TOTP / 代理  │
-                                 │ Unix socket   │
-               └─────────────────┼───────────────┘
-                                 ▼
-                    runner（宿主机，systemd 用户服务）
-                    读取 ~/.claude，浏览工作区文件，
-                    以 stream-json 协议驱动 claude 进程
-```
+## 核心特性
 
-Claude Code 必须运行在宿主机的真实环境中（你的工具链、凭据、文件权限），所以与会话打交道的部分是一个很小的宿主机守护进程 **runner**；它只监听一个仅当前用户可访问的 Unix socket，并要求令牌认证。前端、后端和网关都在 Docker 中运行，后端是唯一能访问 runner 的组件。
+### 无人值守与自动兜底
 
-| 目录 | 说明 |
-| --- | --- |
-| `runner/` | 宿主机守护进程（Python + aiohttp） |
-| `backend/` | Django 后端：认证、两步验证、REST/WebSocket 代理、推送通知、语音转写 |
-| `frontend/` | Vite + React + MUI 前端，PWA |
-| `nginx/` | 网关配置 |
-| `rieszctl` | 安装与运维脚本 |
+- **订阅额度自动切换与切回**：Claude 订阅用满后自动原地切到 DeepSeek API 继续跑，额度恢复后在空闲时自动切回原线路与原模型。
+- **异常中断自动续跑**：服务器重启、OOM 强杀、网络闪断或限流后自动按退避策略续跑，无需守在屏幕前。
+- **全工具僵尸轮次看门狗**：监控进程协议输出与真实子命令树，连续 20 分钟无活动且无待办任务时自动重启恢复，不误杀长耗时命令。
+- **通用权限与提问超时**：五种工具统一受超时保护，无人回应时自动拒绝并提示代理换方案继续，避免流程卡死。
+- **子代理瞬时故障自愈**：子代理遇到网络抖动、服务端报错或 OOM 时先快速重试，多次仍失败再汇总上报父会话。
+
+### 多代理协作与外设扩展
+
+- **跨工具子代理**：任何会话都可以调用 `subagent_start` / `subagent_send` 启动其他工具的子代理，网页端可实时展开只读过程并单独停止。
+- **持久化定时唤醒**：支持固定时间（含星期与随机推迟）或固定间隔唤醒会话，统一汇聚展示内置定时器，服务器重启后照常生效。
+- **服务器常驻浏览器**：宿主机维护独立持久化 Chrome，网页侧栏可直接实时投屏手动登录，全部五种工具共享同一登录态。
+- **受控个人电脑节点（`riesz-node`）**：用一次性配对码把自己的 Windows / macOS / Linux 电脑临时接入单个会话；零私钥落盘，权限与目录白名单完全由本地端把关，支持命令执行与双向大文件流式传输。
+- **会话浮动便签**：代理可通过便签工具在顶栏维护精简的待办、待审阅和关键结论，不随长对话滚走。
+
+### 顺手的对话与移动体验
+
+- **完整富媒体对话**：Markdown、代码高亮、数学公式、思考块、diff 卡片与上下文用量环；`Read` 工具展开即可直接内联预览图片、音频、PDF、HTML 和代码，`send_file` 每次保留独立快照防缓存串图。
+- **随时排队与终端互通**：运行中随时发消息排队、`Esc` 中断并立刻发送、`@` 引用文件、`/` 调斜杠命令；终端里的 Claude 会话可实时旁观、一键接管或分叉。
+- **推送通知与手机 PWA**：支持端到端加密 Web Push（不依赖第三方账号）、横滑抽屉手势、相册多图上传、HEIC 自动转码与服务端语音转写。
+- **莉思玩偶（可选）**：桌面角落与手机边缘的看板娘，集中展示各订阅用量、第三方 API 余额（DeepSeek / OpenRouter / NovelAI）与多设备共享快捷短语。
+
+---
+
+## 代理自带的统一工具（MCP）
+
+由 Riesz Manager 托管的五种工具均自动挂载同一套 MCP 工具：
+
+| 类别 | 工具名 | 用途 |
+| :--- | :--- | :--- |
+| **子代理** | `subagent_start` · `subagent_send` | 启动跨工具子代理并持续对话，完成后自动回调 |
+| **跨会话** | `session_list` · `session_new` · `session_send` · `session_reply` | 查看在线会话、新开托管会话、互发消息并取回回复 |
+| **定时唤醒** | `schedule_add` · `schedule_list` · `schedule_change` | 创建、查看、暂停、立即触发或删除持久化定时 |
+| **文件与便签** | `send_file` · `note_write` · `note_list` · `note_delete` | 向对话发送文件快照；在会话顶栏读写浮动便签 |
+| **个人电脑节点** | `node_info` · `node_exec` · `node_push` · `node_pull` | 查看已绑定的本地电脑，受控执行命令与收发大文件 |
+| **服务器浏览器** | `chrome-devtools-mcp`（全局挂载） | 操作宿主机常驻 Chrome 浏览网页、截图与交互 |
+
+---
 
 ## 快速开始
 
-需要：Linux、已登录的 Claude Code（`claude` 可用）、Python ≥ 3.10、Docker 与 Docker Compose v2。
+需要：**Linux（带 systemd）**、**Python ≥ 3.10**、**Docker 与 Docker Compose v2**，以及至少一个已登录或配好 API key 的代理工具（如 `claude`）。
 
 ```bash
 git clone https://github.com/RieszProjects/RieszManager.git && cd RieszManager
-./rieszctl init              # 生成 .env（随机密钥和临时密码）
+./rieszctl init              # 生成 .env（随机密钥与临时密码）
 $EDITOR .env                 # 至少设置 WORKSPACE_ROOT 和 RIESZ_PUBLIC_ORIGIN
-./rieszctl runner install    # 安装并启动宿主机 runner
+./rieszctl runner install    # 安装并启动宿主机 runner（systemd 用户服务）
 ./rieszctl up                # 构建并启动容器
-./rieszctl status            # 检查各组件
+./rieszctl status            # 检查各组件与健康状态
 ```
 
-然后在 TLS 反向代理（推荐 Cloudflare Tunnel）里把你的域名指向 `http://127.0.0.1:18573`。完整步骤、HTTPS 方案、升级与排错见[部署教程](https://rieszprojects.github.io/RieszManager/deploy.html)。
+本机试用可将 `RIESZ_PUBLIC_ORIGIN` 设为 `http://127.0.0.1:18573`；外网或手机访问请配合 Cloudflare Tunnel、Caddy 或 nginx 配置 HTTPS。完整步骤见 [快速上手](https://rieszprojects.github.io/RieszManager/quickstart.html) 与 [部署教程](https://rieszprojects.github.io/RieszManager/deploy.html)。
+
+---
+
+## 架构与目录
+
+```text
+浏览器 / 手机 PWA ──HTTPS──▶ TLS 终端（Cloudflare Tunnel / Caddy / nginx）
+                                   │
+                                   ▼  127.0.0.1:18573
+                     ┌─────── gateway (nginx) ────────┐    Docker
+                     │   /             /api, /ws      │
+                     ▼                  ▼             │
+                frontend         backend (Django ASGI)│
+               (静态 PWA)        认证 / TOTP / 推送 / 代理
+                                        │ Unix socket │
+                     └──────────────────┼─────────────┘
+                                        ▼
+                       runner（宿主机 systemd 用户服务）
+            Claude · Codex · dsh · Gemini · Antigravity
+            定时唤醒 · 自动续跑 · 常驻 Chrome · riesz-node 网关
+```
+
+| 目录 | 说明 |
+| :--- | :--- |
+| `runner/` | 宿主机守护进程（Python + aiohttp），驱动五种代理、MCP 工具、浏览器与节点网关 |
+| `backend/` | Django ASGI 后端：认证、TOTP、接口与 WebSocket 代理、Web Push、语音转写 |
+| `frontend/` | Vite + React + MUI 前端，支持桌面端与手机 PWA |
+| `client/riesz-node/` | 跨平台受控个人电脑节点客户端（Windows / macOS / Linux / WSL） |
+| `nginx/` | 容器网关配置 |
+| `docs/` | GitHub Pages 中英双语文档站（源文件在 `docs/_src/`） |
+| `rieszctl` | 一体化安装、平滑重载、会话操作与运维脚本 |
+
+---
 
 ## 常用命令
 
 ```bash
-./rieszctl hash-password     # 生成密码哈希，写入 RIESZ_PASSWORD_HASH
-./rieszctl reset-totp        # 丢失验证器时关闭两步验证
-./rieszctl revoke-sessions   # 让所有设备重新登录
+./rieszctl runner reload     # 等所有托管会话空闲后平滑重载 runner（推荐）
 ./rieszctl runner logs       # 查看 runner 日志
-./rieszctl logs backend      # 查看容器日志
-./rieszctl session --help    # 从其他会话开新的托管会话、发消息、等结果
+./rieszctl logs backend      # 查看后端容器日志
+./rieszctl hash-password     # 生成密码哈希写入 RIESZ_PASSWORD_HASH
+./rieszctl reset-totp        # 丢失验证器时关闭两步验证
+./rieszctl revoke-sessions   # 强制所有设备重新登录
+./rieszctl session --help    # 在脚本或终端中创建会话、发消息、设定定时
 ```
 
-## 安全
+---
 
-- **认证与访问控制**：没有注册功能，账号密码写在服务器的 `.env` 中；支持 TOTP 两步验证、恢复码、登录限流、设备管理与登录记录。
-- **网络暴露面**：网关默认只监听本机，需要放在 TLS 终端（如 Cloudflare Tunnel、Caddy）后面提供访问。
-- **进程与组件隔离**：runner 只监听仅当前用户可访问的 Unix socket 并校验令牌，后端是唯一能访问 runner 的组件。
-- **文件与预览安全**：项目文件以只读方式提供；HTML 文件在隔离的沙箱里渲染预览。
-- **权限提醒**：任何能登录的人都能以宿主机用户身份让 Claude 执行命令，因此请务必使用强密码并开启两步验证。
+## 安全与开发
 
-更多安全细节请参见[部署教程：安全说明](https://rieszprojects.github.io/RieszManager/deploy.html#security)。
+- **访问安全**：单用户自托管设计，密码与密钥保存在服务器 `.env`，支持 TOTP 两步验证与设备管理；网关默认只监听 `127.0.0.1`，runner 仅暴露同用户可访问的 Unix socket 并校验令牌。
+- **预览与节点隔离**：HTML 预览运行在匿名沙箱中并拦截 `.env` / `.git` / 密钥文件；`riesz-node` 每次启动生成内存临时密钥对，具备服务端硬熔断与本地端目录白名单多层防护。详见 [部署教程：安全说明](https://rieszprojects.github.io/RieszManager/deploy.html#security)。
+- **本地开发**：分别运行 `runner`、`backend`、`frontend` 即可联调；接入新代理工具的完整规范见 [`runner/riesz_runner/drivers/README.md`](runner/riesz_runner/drivers/README.md)；修改文档站后运行 `python3 docs/_src/build.py` 重新生成静态页。
 
-## 开发
-
-接入新的 agent（harness）要走的完整流程见 [`runner/riesz_runner/drivers/README.md`](runner/riesz_runner/drivers/README.md)；`runner/tests/test_conformance.py` 会检查每个已登记的 harness 有没有走完。
-
-文档站的页面正文在 `docs/_src/zh/` 和 `docs/_src/en/`，修改后执行 `python3 docs/_src/build.py` 重新生成 `docs/` 下的页面。
-
-三个部分各开一个终端，在仓库根目录下执行：
+<details>
+<summary>展开查看本地开发启动命令</summary>
 
 ```bash
-# runner
+# 1. runner
 cd runner && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m riesz_runner --env-file ../.env
 
-# backend（RIESZ_ENV_FILE 指向一个开发用 .env，其中 RUNNER_CONTAINER_SOCKET 指向 runner 的 socket）
+# 2. backend（RIESZ_ENV_FILE 指向开发用 .env，RUNNER_CONTAINER_SOCKET 指向 runner socket）
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 RIESZ_ENV_FILE=../.env.dev .venv/bin/python manage.py migrate
 RIESZ_ENV_FILE=../.env.dev .venv/bin/uvicorn riesz.asgi:application --port 18601 --lifespan on
 
-# frontend（/api 与 /ws 代理到 RIESZ_DEV_BACKEND，默认 http://127.0.0.1:18601）
+# 3. frontend（/api 与 /ws 代理到 RIESZ_DEV_BACKEND，默认 http://127.0.0.1:18601）
 cd frontend && npm install && npm run dev
 ```
 
-开发服务器（`npm run dev`）不启用 Service Worker，推送通知和应用更新需要用 `npm run build && npx vite preview` 在 `localhost` 上测试。
+开发服务器不启用 Service Worker；测试推送通知与应用自动更新请使用 `npm run build && npx vite preview`。
+
+</details>
+
+---
 
 ## 许可
 
-本项目以 [Apache License 2.0](LICENSE) 发布。
-
-莉思玩偶的捏捏音效剪自 [Freesound](https://freesound.org/) 上以 CC0（公有领域）发布的一段录音，来源见 [`frontend/public/doll/sounds/CREDITS.md`](frontend/public/doll/sounds/CREDITS.md)。
+本项目以 [Apache License 2.0](LICENSE) 发布。莉思玩偶的捏捏音效来源于 [Freesound](https://freesound.org/) 的 CC0 录音，详见 [`frontend/public/doll/sounds/CREDITS.md`](frontend/public/doll/sounds/CREDITS.md)。

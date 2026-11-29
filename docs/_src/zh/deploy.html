@@ -5,7 +5,7 @@
 <p>Riesz Manager由宿主机上的runner和三个Docker容器组成：</p>
 <div class="wrap"><table style="--first-col: 6em">
 <tr><th>组件</th><th>运行位置</th><th>说明</th></tr>
-<tr><td><code>runner</code></td><td>宿主机（systemd用户服务）</td><td>读取<code>~/.claude</code>、浏览工作区、启动和驱动<code>claude</code>进程</td></tr>
+<tr><td><code>runner</code></td><td>宿主机（systemd用户服务）</td><td>读取<code>~/.claude</code>、浏览工作区，驱动 Claude Code / Codex / dsh / Gemini CLI / Antigravity 进程，并管理定时唤醒、自动恢复、常驻浏览器与本地电脑节点网关</td></tr>
 <tr><td><code>backend</code></td><td>Docker</td><td>Django（ASGI/uvicorn），负责登录、两步验证、API与WebSocket代理、推送通知</td></tr>
 <tr><td><code>frontend</code></td><td>Docker</td><td>构建好的静态前端（nginx）</td></tr>
 <tr><td><code>gateway</code></td><td>Docker</td><td>nginx网关，监听<code>RIESZ_BIND:RIESZ_PORT</code>（默认<code>127.0.0.1:18573</code>）</td></tr>
@@ -14,7 +14,7 @@
 <p>部署主机需要满足以下条件：</p>
 <ul>
   <li><b>Linux与systemd</b>：systemd用于管理runner的用户服务。</li>
-  <li><b>Claude Code已安装并登录</b>：在要使用的用户下执行<code>claude</code>能正常对话。</li>
+  <li><b>至少一种支持的代理工具</b>：例如已安装并登录的 Claude Code（在当前用户下执行<code>claude</code>能正常对话）；也可按需安装 Codex、DeepSeek Harness、Gemini CLI 或 Antigravity。</li>
   <li><b>Python ≥ 3.10</b>：供runner使用。</li>
   <li><b>Docker Engine与Docker Compose v2</b>：运行<code>rieszctl</code>的用户需要能执行<code>docker</code>（加入<code>docker</code>组后重新登录）。</li>
   <li><b>一个TLS终端</b>：Cloudflare Tunnel、Caddy、带证书的nginx等。不要把网关端口直接暴露到公网。</li>
@@ -46,6 +46,8 @@ cd RieszManager
 <tr><td><code>RUNNER_DEFAULT_PERMISSION_MODE</code></td><td>新会话的权限模式，见<a href="guide.html#modes">权限模式和模型</a></td></tr>
 <tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td>是否允许在网页中切换到「跳过权限」模式</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td>网页端会话是否连接Claude in Chrome：<code>auto</code>（跟随你在终端里<code>/chrome</code>的默认设置）、<code>on</code>、<code>off</code></td></tr>
+<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td>是否启用宿主机常驻 Chrome（全局挂载为<code>chrome-devtools-mcp</code>并在侧栏投屏），默认<code>true</code></td></tr>
+<tr><td><code>RIESZ_NODE_DOWNLOAD_TOKEN</code></td><td>可选，用于保护<code>riesz-node</code>引导脚本与客户端包下载；留空时首次使用自动生成</td></tr>
 <tr><td><code>OPENAI_API_KEY</code></td><td>可选，启用服务端语音转写</td></tr>
 <tr><td><code>RIESZ_VAPID_PRIVATE_KEY</code></td><td>可选，推送通知的签名密钥；留空时首次使用会自动生成，保存在<code>data/backend/vapid_private.pem</code></td></tr>
 </table></div>
@@ -67,7 +69,7 @@ cd RieszManager
 ./rieszctl runner logs
 ./rieszctl runner reload      <span class="c"># 应用新代码或修改后的 .env：等所有托管会话空闲后再重载</span>
 ./rieszctl runner restart     <span class="c"># 立即重启：会中断正在工作的会话</span></code></pre>
-<p><code>reload</code>会等到runner托管的所有Claude会话都空闲（没有进行中的回合、待确认的权限和排队消息，也没有仍在运行的后台命令、子代理或监视任务）时，才结束这些空闲进程并重新加载自己；会话记录都在磁盘上，下次发消息时会自动恢复。<code>restart</code>则立即生效，正在工作的会话会被打断，一般只在runner卡住时使用。完整子命令还包括<code>start</code>、<code>stop</code>、<code>uninstall</code>和<code>run</code>（在前台直接运行）。</p>
+<p><code>reload</code>会等到runner托管的全部会话（涵盖五种工具）都空闲（没有进行中的回合、待确认的权限和排队消息，也没有仍在运行的后台命令、子代理或监视任务）时，才结束这些空闲进程并重新加载自己；会话记录都在磁盘上，下次发消息时会自动恢复。<code>restart</code>则立即生效，正在工作的会话会被打断，一般只在runner卡住时使用。完整子命令还包括<code>start</code>、<code>stop</code>、<code>uninstall</code>和<code>run</code>（在前台直接运行）。</p>
 
 <h2 id="containers">启动容器</h2>
 <p>构建并启动三个容器，然后检查整体状态：</p>
@@ -167,6 +169,22 @@ cd RieszManager
 </ul>
 <p>「设置 → 模型 API」里的key保存在runner状态目录：用命令获取的只记命令（<code>credentials.json</code>），直接粘贴的key写在<code>keys/</code>里，只有runner的用户能读。工具启动时才取key：Claude Code通过它的<code>apiKeyHelper</code>设置拿到，其他工具通过只给那个进程的环境变量拿到；Codex、DeepSeek Harness和Gemini CLI运行的命令里都看不到这些变量。</p>
 
+<h2 id="browser">服务器浏览器</h2>
+<p>默认开启（<code>RUNNER_BROWSER_ENABLED=true</code>）时，runner 会在宿主机维护一个常驻的独立 Chrome 实例（用户数据保存在<code>~/.local/state/riesz-manager/browser-profile</code>），并自动通过 <code>chrome-devtools-mcp</code> 挂载进全部五种代理工具。调试端口仅绑定 <code>127.0.0.1</code>（默认 <code>19222</code>），不对外暴露。</p>
+<ul>
+  <li><b>依赖</b>：宿主机安装 Chrome 或 Chromium，以及 Node.js / <code>chrome-devtools-mcp</code>（可用 <code>RUNNER_BROWSER_BIN</code>、<code>RUNNER_BROWSER_MCP_BIN</code> 显式指定路径）。</li>
+  <li><b>无头与真窗口模式</b>：<code>RUNNER_BROWSER_HEADLESS=auto</code> 时若宿主机安装了 <code>Xvfb</code>，会优先在私有虚拟显示中启动完整窗口模式（降低网站风控拦截），否则回退到 <code>--headless=new</code>。</li>
+  <li><b>手动登录与网页投屏</b>：在网页左边栏点地球图标，即可通过 WebSocket（<code>/ws/browser</code>）实时查看并操作这个浏览器完成站点登录，之后所有代理会话都能复用其中的登录状态。</li>
+</ul>
+
+<h2 id="nodes">本地电脑节点（<code>riesz-node</code>）</h2>
+<p>如果你希望远端服务器上的某个会话能受控操作自己的个人电脑（Windows、macOS、Linux 或 WSL），可以在会话顶栏的「本地电脑」弹窗里获取一次性配对码与一键引导命令，详见<a href="guide.html#nodes">使用指南：本地电脑节点</a>。</p>
+<ul>
+  <li><b>下载令牌门禁</b>：引导脚本 <code>/api/nodes/bootstrap.py</code> 与客户端压缩包 <code>/api/nodes/client.zip</code> 均需要携带下载令牌（未配置时返回 <code>404</code>）。可在 <code>.env</code> 中通过 <code>RIESZ_NODE_DOWNLOAD_TOKEN</code> 固定，或留空由后端首次使用时自动生成到 <code>data/backend/node_download_token</code>（权限 <code>600</code>）。</li>
+  <li><b>反向代理与 WebSocket</b>：客户端经 <code>/ws/node</code> 反向连接后端；使用 nginx 或 Cloudflare 时确认允许 WebSocket 透传且不拦截自定义 <code>User-Agent</code>。</li>
+  <li><b>零持久密钥与客户端控权</b>：客户端每次启动仅在内存中生成临时 Ed25519 密钥对，不落盘任何私钥，断开即销毁服务端状态；权限模式与目录白名单完全由本地电脑终端把关，服务端无法越权提权。</li>
+</ul>
+
 <h2 id="upgrade">升级</h2>
 <p>拉取新代码后，依次更新runner和容器：</p>
 <pre><code>git pull
@@ -188,7 +206,8 @@ cd RieszManager
   <li><b>Cloudflare IP头信任条件</b>：<code>RIESZ_TRUST_CF_HEADER=true</code>只应在流量确实经由Cloudflare转发、且网关只监听本机时开启；否则客户端可以伪造<code>CF-Connecting-IP</code>请求头，绕过按IP的登录限流。</li>
   <li><b>runner通信隔离</b>：runner只监听Unix socket（目录权限<code>0750</code>，socket文件权限<code>0660</code>），并且每次请求都会校验<code>RUNNER_TOKEN</code>。</li>
   <li><b>项目文件只读与路径限制</b>：网页中的项目文件浏览器以只读方式提供文件，路径会解析符号链接并严格限制在当前项目目录内；下载或查看原始文件时响应带有<code>Content-Security-Policy: sandbox</code>，不会在本站源下执行脚本。</li>
-  <li><b>HTML渲染预览隔离</b>：预览HTML文件时通过<code>/api/view/&lt;令牌&gt;/&lt;路径&gt;</code>加载。令牌是带签名的只读凭证，只对单个项目有效、一小时后过期；响应头带<code>Content-Security-Policy: sandbox</code>（不含<code>allow-same-origin</code>），因此页面内的脚本运行在匿名来源中，拿不到本站的Cookie、本地存储或API权限。不过被预览的页面仍可以加载外部网络资源，因此它最多能读到并外发的是该项目目录内的其他文件。</li>
+  <li><b>HTML渲染预览隔离</b>：预览HTML文件时通过<code>/api/view/&lt;令牌&gt;/&lt;路径&gt;</code>加载。令牌是带签名的只读凭证，只对单个项目有效、一小时后过期；响应头带<code>Content-Security-Policy: sandbox</code>（不含<code>allow-same-origin</code>），因此页面内的脚本运行在匿名来源中，拿不到本站的Cookie、本地存储或API权限。预览器还会按解析符号链接后的真实路径拦截 <code>.env*</code>、<code>.git/</code>、数据库与密钥文件（返回 403）。</li>
+  <li><b>服务器浏览器与本地电脑节点隔离</b>：宿主机常驻 Chrome 调试端口仅绑定 <code>127.0.0.1</code>；<code>riesz-node</code> 采用「服务端硬熔断与只读/分类器检查 + 客户端目录白名单与高危确认 + 一次性签名流式传输（200 MB 上限、SHA-256 校验）」三层防线，且单次会话临时绑定、断开即清零。</li>
   <li><b>推送内容加密</b>：Web Push负载使用浏览器端生成的密钥做端到端加密，途经的浏览器厂商推送服务看不到通知正文。</li>
   <li><b>套餐用量查询</b>：莉思玩偶显示的套餐用量来自runner定期在本地执行的<code>claude -p /usage</code>，这是Claude Code的内置命令，不调用模型、不消耗额度，也不会留下会话记录。</li>
 </ul>
@@ -233,6 +252,7 @@ cd RieszManager
 <tr><th>变量</th><th>默认值</th><th>说明</th></tr>
 <tr><td><code>RIESZ_SECRET_KEY</code></td><td>空（<code>init</code>自动生成）</td><td>Django后端密钥</td></tr>
 <tr><td><code>RUNNER_TOKEN</code></td><td>空（<code>init</code>自动生成）</td><td>backend与runner之间通信的共享密钥</td></tr>
+<tr><td><code>RIESZ_NODE_DOWNLOAD_TOKEN</code></td><td>空（首次使用自动生成）</td><td>访问 <code>/api/nodes/bootstrap.py</code> 与 <code>/api/nodes/client.zip</code> 所需的下载令牌；留空时自动生成并保存在 <code>data/backend/node_download_token</code>（<code>0600</code>）</td></tr>
 </table></div>
 
 <h3 id="env-network">网络</h3>
@@ -260,9 +280,15 @@ cd RieszManager
 <tr><td><code>RUNNER_IDLE_TIMEOUT</code></td><td><code>1800</code></td><td><code>claude</code>进程空闲多少秒后自动停止（下次发消息时会自动恢复）。还有后台命令、子代理或监视任务在运行的进程不算空闲；设置了「保持运行」的会话不受此限制</td></tr>
 <tr><td><code>RUNNER_LOGIN_SHELL</code></td><td><code>true</code></td><td>是否通过登录shell启动<code>claude</code>，使它看到与你终端相同的环境</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td><code>auto</code></td><td>从网页端运行的会话是否连接Claude in Chrome：<code>auto</code>（跟随<code>~/.claude.json</code>里的<code>/chrome</code>默认设置）、<code>on</code>或<code>off</code>。非交互式<code>claude</code>只有带<code>--chrome</code>参数时才会连接</td></tr>
+<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td><code>true</code></td><td>是否启用宿主机常驻 Chrome（经 <code>chrome-devtools-mcp</code> 挂载进全部五种工具，并支持侧栏投屏）</td></tr>
+<tr><td><code>RUNNER_BROWSER_BIN</code></td><td>空（自动检测）</td><td>宿主机 Chrome / Chromium 可执行文件路径</td></tr>
+<tr><td><code>RUNNER_BROWSER_PORT</code></td><td><code>19222</code></td><td>常驻 Chrome 远程调试端口（仅监听 <code>127.0.0.1</code>）</td></tr>
+<tr><td><code>RUNNER_BROWSER_PROFILE</code></td><td><code>&lt;RUNNER_STATE_DIR&gt;/browser-profile</code></td><td>常驻 Chrome 的持久化用户配置目录</td></tr>
+<tr><td><code>RUNNER_BROWSER_MCP_BIN</code></td><td>空（自动检测）</td><td><code>chrome-devtools-mcp</code> 可执行文件路径</td></tr>
+<tr><td><code>RUNNER_BROWSER_HEADLESS</code></td><td><code>auto</code></td><td>显示模式：<code>auto</code>（有 <code>Xvfb</code> 时优先走私有虚拟窗口，否则回退 <code>--headless=new</code>）、<code>true</code> 或 <code>false</code></td></tr>
 <tr><td><code>RUNNER_CROSS_SESSION_INBOUND</code></td><td><code>accept</code></td><td>网页端会话如何处理来自其他会话的消息（Claude Code的<code>crossSessionInbound</code>设置）。权限模式不同的会话之间，消息默认会扣住等用户批准，但无头运行的会话没有人能批准，消息会过期作废；设为<code>accept</code>直接接收。也可以设为<code>hold</code>、<code>refuse</code>；留空则沿用你自己的Claude Code设置</td></tr>
 <tr><td><code>RUNNER_BALANCES_FILE</code></td><td>（空）</td><td>莉思玩偶显示的其他服务余额的配置文件，默认是<code>RUNNER_STATE_DIR</code>下的<code>balances.json</code>，见<a href="#balances">其他服务的余额</a>。</td></tr>
-<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>确认请求或提问多少秒没人回应就自动拒绝，并告诉Claude用户暂时不在、让它换别的办法继续；<code>0</code>表示一直等。</td></tr>
+<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>权限请求或提问多少秒无人回应就自动拒绝，并告知代理用户暂时不在、让它换方案继续；覆盖全部五种代理工具，设为 <code>0</code> 表示一直等待。</td></tr>
 <tr><td><code>RUNNER_CODEX_BIN</code>、<code>RUNNER_DSH_BIN</code>、<code>RUNNER_GEMINI_BIN</code>、<code>RUNNER_AGY_BIN</code></td><td>空（自动检测）</td><td><code>codex</code>、<code>dsh</code>、<code>gemini</code>、<code>agy</code>可执行文件的路径，见<a href="#harnesses">其他工具</a></td></tr>
 <tr><td><code>RUNNER_AUTO_ALLOW_REMOVALS</code></td><td><code>false</code></td><td>在「跳过权限」模式下，Claude Code排除不了危险删除时仍会弹出确认。打开后这类确认自动放行，除非命令可能删到系统文件：删除的东西必须都在工作区里、<code>/tmp</code>或<code>/var/tmp</code>里，或者家目录里不带点的地方；删除目标算不出来的（比如以未知变量开头的路径、<code>xargs rm</code>）也留给你确认。</td></tr>
 <tr><td><code>RUNNER_ALLOW_EXTERNAL_FILES</code></td><td><code>false</code></td><td>是否允许浏览目录位于<code>WORKSPACE_ROOT</code>之外的会话的文件</td></tr>

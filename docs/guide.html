@@ -29,7 +29,7 @@
     <div class="toc-title">文档</div>
     <ul class="toc-site"><li><a href="index.html">前言</a></li><li><a href="quickstart.html">快速上手</a></li><li><a href="guide.html" class="current">使用指南</a></li><li><a href="deploy.html">部署教程</a></li></ul>
     <div class="toc-title">本页</div>
-    <ul class="toc-page"><li class="l2"><a href="#layout">界面总览</a></li><li class="l2"><a href="#conversation">对话</a></li><li class="l2"><a href="#composer">输入框</a></li><li class="l2"><a href="#modes">权限模式和模型</a></li><li class="l2"><a href="#harnesses">Codex、DeepSeek Harness、Gemini CLI 与 Antigravity</a></li><li class="l2"><a href="#apis">模型API与订阅</a></li><li class="l3"><a href="#handoff">转到其他工具继续</a></li><li class="l2"><a href="#prompts">确认和提问</a></li><li class="l2"><a href="#context">上下文用量</a></li><li class="l2"><a href="#sessions">会话管理</a></li><li class="l2"><a href="#terminal">终端里的会话</a></li><li class="l2"><a href="#spawn">让会话开新会话</a></li><li class="l2"><a href="#schedules">定时唤醒</a></li><li class="l2"><a href="#tools">会话自带的工具</a></li><li class="l2"><a href="#files">项目文件</a></li><li class="l2"><a href="#push">推送通知</a></li><li class="l2"><a href="#doll">莉思玩偶</a></li><li class="l2"><a href="#mobile">在手机上用</a></li><li class="l2"><a href="#settings">设置页</a></li><li class="l2"><a href="#shortcuts">快捷键</a></li><li class="l2"><a href="#faq">常见问题</a></li></ul>
+    <ul class="toc-page"><li class="l2"><a href="#layout">界面总览</a></li><li class="l2"><a href="#conversation">对话</a></li><li class="l2"><a href="#composer">输入框</a></li><li class="l2"><a href="#modes">权限模式和模型</a></li><li class="l2"><a href="#harnesses">Codex、DeepSeek Harness、Gemini CLI 与 Antigravity</a></li><li class="l2"><a href="#apis">模型API与订阅</a></li><li class="l3"><a href="#handoff">转到其他工具继续</a></li><li class="l2"><a href="#autonomy">无人值守与自动恢复</a></li><li class="l2"><a href="#prompts">确认和提问</a></li><li class="l2"><a href="#context">上下文用量</a></li><li class="l2"><a href="#sessions">会话管理</a></li><li class="l2"><a href="#terminal">终端里的会话</a></li><li class="l2"><a href="#spawn">让会话开新会话</a></li><li class="l2"><a href="#schedules">定时唤醒</a></li><li class="l2"><a href="#tools">会话自带的工具</a></li><li class="l2"><a href="#browser">服务器浏览器</a></li><li class="l2"><a href="#nodes">本地电脑节点（riesz-node）</a></li><li class="l2"><a href="#notes">读者便签</a></li><li class="l2"><a href="#files">项目文件</a></li><li class="l2"><a href="#push">推送通知</a></li><li class="l2"><a href="#doll">莉思玩偶</a></li><li class="l2"><a href="#mobile">在手机上用</a></li><li class="l2"><a href="#settings">设置页</a></li><li class="l2"><a href="#shortcuts">快捷键</a></li><li class="l2"><a href="#faq">常见问题</a></li></ul>
   </aside>
   <article>
 <h1>使用指南</h1>
@@ -40,13 +40,13 @@
 <figure><img class="shot" src="assets/shots/layout.webp" alt="Riesz Manager 的主界面，左边栏、对话区、输入框、项目面板四个区域用橙色框标出" loading="lazy"><figcaption>主界面。四个部分的用途见下表。</figcaption></figure>
 <div class="wrap"><table style="--first-col: 6em">
 <tr><th>位置</th><th>用途</th></tr>
-<tr><td>左边栏</td><td>顶部是Riesz Manager的标志（点它回到首页）和「新会话」按钮；下面是「搜索会话或项目」搜索框，以及「项目」「最近」两个标签。左下角显示连接状态（「已连接」）和设置按钮（齿轮）。点标志右侧的按钮可以把左边栏收起成窄条，窄条上保留回到首页、展开、新会话和设置按钮。</td></tr>
-<tr><td>对话区</td><td>顶部显示会话标题、所在项目和git分支；右上角「⋯」是会话菜单，见<a href="#sessions">会话管理</a>。中间是对话内容。</td></tr>
+<tr><td>左边栏</td><td>顶部是Riesz Manager的标志（点它回到首页）和「新会话」按钮；下面是「搜索会话或项目」搜索框，以及「项目」「最近」两个标签。左下角显示连接状态（「已连接」）、<a href="#browser">服务器浏览器</a>按钮（地球图标）和设置按钮（齿轮）。点标志右侧的按钮可以把左边栏收起成窄条，窄条上保留回到首页、展开、新会话和设置按钮。</td></tr>
+<tr><td>对话区</td><td>顶部显示会话标题、所在项目、git分支与工具/线路标签；右侧依次提供<a href="#notes">浮动便签</a>、<a href="#nodes">本地电脑节点</a>、项目面板切换按钮，以及右上角「⋯」会话菜单，见<a href="#sessions">会话管理</a>。中间是对话内容。</td></tr>
 <tr><td>输入框</td><td>发消息、运行斜杠命令、引用文件、切换权限模式和模型的地方，见<a href="#composer">输入框</a>。</td></tr>
 <tr><td>项目面板</td><td>有「文件」「会话」两个标签。「文件」是当前项目的文件树（只读，带git状态标记），见<a href="#files">项目文件</a>；「会话」列出这个项目的全部会话。屏幕不够宽时右边面板会自动收起，点标题栏右侧的按钮可以打开。</td></tr>
 </table></div>
 <p>首页（点左上角的Riesz Manager标志回到这里）上，莉思会按时间跟你打招呼，并说一句现在的情况：有几个会话在运行，或者有会话在等你确认；有会话在等你时，后面会出现「去看看「会话名」」按钮，点它直接跳过去。</p>
-<p>如果服务器重启、runner意外停止时有会话正在工作，这些会话会出现在首页的「被中断的会话」里，会话列表里也会在它旁边显示一个小红点。点「恢复」会让Claude先查看中断前做到哪一步，再接着完成；点「忽略」则去掉标记。给这个会话发任何消息，标记也会自动消失。</p>
+<p>如果服务器重启、runner 意外停止时有会话正在工作，这些会话会出现在首页的「被中断的会话」里，会话列表里也会在它旁边显示一个小红点。对于主会话，Riesz Manager 会在重启 20 秒后自动排队发送续跑指令让它先确认中断前做到了哪一步再继续完成，送达后自动清除红点；被中断的子代理则会自动通知空闲中的父会话。你也可以随时点「恢复」立刻续跑或点「忽略」去掉标记，详见<a href="#autonomy">无人值守与自动恢复</a>。</p>
 <p>设置了<a href="#schedules">定时唤醒</a>时，首页下方的「定时唤醒」列出所有定时和下次运行的时间，可以直接开关，点一条打开它所在会话的定时设置。</p>
 <p>左边栏的两个标签用来按不同方式查找会话，会话旁边的绿色小圆点表示它正在运行：</p>
 <ul>
@@ -59,10 +59,10 @@
 <h2 id="conversation">对话</h2>
 <p>对话区完整渲染Claude Code的对话内容，包括Markdown、代码高亮、数学公式、可折叠的思考过程、上下文压缩记录和图片。往上滚动会自动加载更早的消息；离开底部后，右下角会出现回到底部的按钮。</p>
 <p>如果某条回复不是你选的模型给的（比如Opus 5.5的安全审核拒绝回答后，Claude Code改由Opus 4.8回答，并且之后的消息会一直用它，直到你切回去），这一轮第一条这样的回复上方会标出实际回答的模型。</p>
-<p>Claude的工具调用会显示成卡片，包括执行的命令和输出、文件修改的diff、新写入的文件、待办清单、子代理、网页抓取、MCP工具等。点卡片标题可以展开或收起详情。</p>
+<p>代理的工具调用会显示成卡片，包括执行的命令和输出、文件修改的 diff、新写入的文件、待办清单、子代理、网页抓取、MCP 工具等。点卡片标题可以展开或收起详情。其中 <code>Read</code> 工具读取工作区内的图片、音频、Markdown、代码、HTML 或 PDF 时，展开卡片就能直接在对话里内联预览内容，不用额外切窗口。</p>
 <p>对话里的图片（你发的附件、Claude读到的截图等）点一下会全屏打开。电脑上用滚轮缩放、按住拖动，双击在放大和原始大小之间切换，同一条消息里有多张图时用方向键或两侧的按钮切换；手机上双指缩放、双击放大，左右滑动切换，往下滑或按返回键关闭。右上角可以下载原图。</p>
 <p>子代理（Agent）的卡片下面还有一行。子代理运行时，这里显示它的进度：调用了几次工具、用了多少token、正在用哪个工具。点「查看过程」可以打开子代理自己的对话，看它每一步做了什么，运行中会自动刷新。网页里运行的会话还可以「停止」某个子代理（要点两次确认），主会话不受影响；如果子代理在前台运行（主会话正在等它），还可以「转到后台」，让主会话先接着处理你的消息。不过网页里运行的会话，Claude Code通常会直接把子代理放到后台。</p>
-<p>开过子代理的会话，在会话列表里，行的右下角有一个子代理按钮，数字是正在运行的和10分钟内刚跑完的子代理数。数字为0时，左边栏（和手机首页）不显示这个按钮，右边面板的「会话」标签里照常显示。点它在会话下面展开子代理列表：这些子代理直接列出，更早跑完的收在「已完成 N 个」里，点它才展开；点其中一个直接打开它的过程。有子代理在运行或刚跑完时，列表会自动展开，之后自动收起；你手动展开或收起过的，以你的选择为准。</p>
+<p>开过子代理的会话（包括 Claude Code 与 Antigravity 的内置子代理，以及经 <code>subagent_start</code> 启动的跨工具子代理），在会话列表里，行的右下角有一个子代理按钮，数字是正在运行的和 10 分钟内刚跑完的子代理数。数字为 0 时，左边栏（和手机首页）不显示这个按钮，右边面板的「会话」标签里照常显示。点它在会话下面展开子代理列表：这些子代理直接列出，更早跑完的收在「已完成 N 个」里，点它才展开；点其中一个直接打开实时过程视图。有子代理在运行或刚跑完时，列表会自动展开，之后自动收起；你手动展开或收起过的，以你的选择为准。</p>
 <p>Claude工作时，对话底部会有一行带看板娘小人的状态提示（如「斟酌中」「思索中」），并显示已用时间；在等待命令或子任务跑完时会显示「等待命令执行完成」「等待子代理完成」之类，后台任务也会在这里显示。如果一个会话上次运行没有正常结束，底部会显示「已终止 · 上次运行没有完成」。</p>
 
 <h2 id="composer">输入框</h2>
@@ -111,7 +111,7 @@
   <li>Codex工作时发出的消息会并入正在进行的这一轮；DeepSeek Harness、Gemini CLI和Antigravity则排到这一轮结束之后。</li>
   <li>Codex和Gemini CLI的确认卡片多一个「允许，本会话不再询问」。</li>
   <li>DeepSeek Harness的回复是一步一整段出现的，不会逐字显示；中断时它会重启进程再接着这个会话。换模型或推理强度也要重启：空闲时马上换，正在工作时等这一轮结束。</li>
-  <li>斜杠命令：<code>/compact</code>在所有工具里都表示压缩对话，各用各的压缩方式（Gemini CLI在这种模式下没有压缩命令，会提示）；输入<code>/</code>还会列出这个工具自己的命令。分叉、「保持运行」也都能用；子代理列表只有Claude Code有。「复制终端恢复命令」给出的是<code>codex resume</code>、<code>dsh tui --resume</code>或<code>agy --conversation</code>（Gemini CLI没有按会话ID恢复的命令）。</li>
+  <li>斜杠命令：<code>/compact</code>在所有工具里都表示压缩对话，各用各的压缩方式（Gemini CLI在这种模式下没有压缩命令，会提示）；输入<code>/</code>还会列出这个工具自己的命令。分叉、「保持运行」和跨工具子代理全部工具都能用；内置子代理实时追踪支持 Claude Code 与 Antigravity。「复制终端恢复命令」给出的是<code>codex resume</code>、<code>dsh tui --resume</code>或<code>agy --conversation</code>（Gemini CLI没有按会话ID恢复的命令）。</li>
 </ul>
 
 <h2 id="apis">模型API与订阅</h2>
@@ -126,6 +126,7 @@
 </table></div>
 <p>新会话默认用第一条可用的线路，也就是有订阅就用订阅。模型菜单按线路分组列出模型，选另一组里的模型就换到那条线路；不是默认线路的会话，标题下方会有「DeepSeek API」这样的标签。已有会话也可以换：Claude Code和DeepSeek Harness的会话会在空闲时重启到新线路，对话接着进行；Codex的会话固定在创建时的线路上（Codex不允许把已有对话换到别的服务商），要换就新开一个会话。</p>
 <p>订阅只在各工具自己的程序里使用：Claude订阅给Claude Code，ChatGPT订阅给Codex，Google AI订阅给Antigravity。DeepSeek Harness虽然也能登录别家的订阅，但在别的软件里用这些订阅违反服务商的条款，所以它只走API key。Gemini CLI的Google账号登录也不用（个人账号已于2026年6月转到Antigravity CLI）。</p>
+<p><b>Claude 订阅额度自动切 DeepSeek 兜底</b>：如果你同时在「设置 → 模型 API」里配置了 DeepSeek API key，当使用 Claude 订阅的 Claude Code 会话触及额度上限时，Riesz Manager 会自动原地把它切到 DeepSeek API（默认使用 <code>deepseek-flash</code>）继续执行，不中断任务；之后后台定期探测订阅恢复情况，一旦额度恢复就在该会话空闲时自动切回 Claude 订阅和原来的模型。如果 <code>/usage</code> 探测持续不可用且没有重置时间，满 5.5 小时也会盲试切回一次，避免长期停留在付费 API 上。期间如果你手动切换了线路，自动切回会自动取消。</p>
 
 <h3 id="handoff">转到其他工具继续</h3>
 <p>点输入框下方显示工具名的标签（如「Claude Code」），选「转到 …… 继续」；或者用会话菜单里的「转到其他工具继续」。这会把这段对话交给另一个工具接着做，界面上还是同一个会话：原来的对话照常显示，中间一条「从这里起改用 …… 继续」，后面接着新工具的回复；会话列表里只留一个，打开旧链接也会跳到这里。交给新工具的是改写过的历史：思考过程不转，工具调用和结果只保留文字摘录，需要细节时新工具会重新查看文件或运行命令。</p>
@@ -136,15 +137,25 @@
   <li>对话很长时，只交接最后一次压缩之后的部分（压缩摘要加之后的对话）；还是太长、而原来是Claude Code会话的话，会先让它压缩一次。再放不下就只交最近的部分，并告诉新工具完整记录文件的位置。</li>
 </ul>
 
+<h2 id="autonomy">无人值守与自动恢复</h2>
+<p>为了保证长周期任务在你离开电脑甚至过夜时也能持续推进，Riesz Manager 内置了五层自动恢复与防卡死机制：</p>
+<ul>
+  <li><b>额度、限流与网络故障自动续跑</b>：当主会话因限流、服务端 5xx、网络断开、余额不足或额度耗尽失败时，runner 会自动按退避策略或已知的额度重置时间（重置后 +60 秒）重新发起续跑；Claude 订阅配额耗尽且已配置 DeepSeek key 时会优先原地切 DeepSeek 继续跑。你随时发消息、点停止或取消续跑都会立刻接管。</li>
+  <li><b>服务器重启或崩溃中断自动续跑</b>：每 5 秒记录一次正在工作的会话快照（正常平滑重载前清空）。如果主机重启或 runner 意外退出，重启后会自动为被中断的主会话安排 20 秒后续跑，并通知空闲中的父会话其子代理被中断。</li>
+  <li><b>五工具统一的僵尸轮次看门狗</b>：定期检查所有处于「工作中」状态的会话。只有同时满足「连续 20 分钟无任何协议输出、无待答复权限、无后台任务、无运行中子代理，且进程树下没有真实活动子命令（自动过滤常驻 MCP 伴生进程）」时，才判定为僵尸连接，自动终止并交给自动续跑拉起，避免误杀长耗时编译或测试命令。</li>
+  <li><b>全工具权限与提问超时</b>：Claude Code、Codex、DeepSeek Harness、Gemini CLI 与 Antigravity 统一受 <code>RUNNER_PERMISSION_TIMEOUT</code>（默认 30 分钟）保护，超时自动拒绝并提示代理换方案继续，不会因弹出一张卡片而整夜停摆。</li>
+  <li><b>子代理瞬时故障快速自愈与失败升级</b>：子代理遇到网络闪断、服务端报错、限流或内存不足（OOM）强杀时，会先自动进行最多 2 次快速重试（15 秒、45 秒），重试期间暂缓上报父会话；恢复成功后照常回传最终结果，2 次仍失败才把完整错误原因上报给父会话决策。</li>
+</ul>
+
 <h2 id="prompts">确认和提问</h2>
-<p>当Claude要执行需要许可的操作时，对话底部会出现确认卡片（例如「允许 命令?」），上面有三个按钮：</p>
+<p>当代理要执行需要许可的操作时，对话底部会出现确认卡片（例如「允许 命令?」），上面有三个按钮：</p>
 <ul>
   <li><b>「允许」</b>：同意这一次操作。</li>
   <li><b>「允许，且不再询问 …」</b>：同意操作，并把这条规则加入本地设置，以后同类操作不再询问。</li>
-  <li><b>「拒绝」</b>：拒绝操作，拒绝时可以附上理由告诉Claude。</li>
+  <li><b>「拒绝」</b>：拒绝操作，拒绝时可以附上理由告诉代理。</li>
 </ul>
-<p>在「计划模式」下，Claude写好计划后也会在这里请你审批计划。</p>
-<p>确认卡片和提问不会一直挡住对话：如果30分钟内没人回应，就会自动拒绝，并告诉Claude你暂时不在，让它换一种办法继续，做不到的部分在最后说明（等多久由部署者的<code>RUNNER_PERMISSION_TIMEOUT</code>决定）。另外，即使在「跳过权限」模式下，Claude Code对一些删除操作仍会要你确认；部署者打开<code>RUNNER_AUTO_ALLOW_REMOVALS</code>后，这类确认会自动放行，只有可能删到系统文件的命令仍然留给你确认。</p>
+<p>在「计划模式」下，代理写好计划后也会在这里请你审批计划。</p>
+<p>确认卡片和提问不会一直挡住对话：全部五种代理工具统一受超时保护，如果 30 分钟内没人回应，就会自动拒绝并告诉代理你暂时不在，让它按合理假设或替代方案继续推进，做不到的部分在最后说明（等待时长由部署者的 <code>RUNNER_PERMISSION_TIMEOUT</code> 决定）。另外，即使在「跳过权限」模式下，Claude Code 对一些删除操作仍会要你确认；部署者打开 <code>RUNNER_AUTO_ALLOW_REMOVALS</code> 后，这类确认会自动放行，只有可能删到系统文件的命令仍然留给你确认。</p>
 <figure><img class="shot" src="assets/shots/permission.webp" alt="对话底部的命令确认卡片，显示要执行的命令以及允许、不再询问、拒绝按钮" loading="lazy"><figcaption>Claude请求执行命令时的确认卡片。</figcaption></figure>
 <p>当Claude使用提问工具向你提问时，底部会出现选项卡片。你可以直接点选项（多选题可以选多个），或者在「其他（自行输入）」里写自己的回答，然后点「提交回答」；不想回答也可以点「跳过」。</p>
 <figure><img class="shot" src="assets/shots/question.webp" alt="Claude 向用户提问的选项卡片，包含预设选项和自行输入框" loading="lazy"><figcaption>Claude向你提问时的选项卡片。</figcaption></figure>
@@ -211,7 +222,7 @@ rieszctl session stop 1a2b3c4d   # 用完关掉它的进程</code></pre>
 <tr><td>错过时补跑一次</td><td>服务器关机等原因错过了时间（晚了10分钟以上）时，打开这项会在恢复后补发一次；不打开就跳过这一次，等下一次。</td></tr>
 <tr><td>发送内容</td><td>发给会话的消息。其中的<code>{now}</code>会换成发送时的时间。</td></tr>
 </table></div>
-<p>有定时的会话在会话列表里标题旁有一个闹钟图标，对话标题栏显示「定时」，鼠标悬停可以看到下次运行的时间，点它打开定时设置。如果上一次发的消息还在排队没送达，这一次会跳过，不会越积越多。</p>
+<p>有定时的会话在会话列表里标题旁有一个闹钟图标，对话标题栏显示「定时」，鼠标悬停可以看到下次运行的时间，点它打开定时设置。如果上一次发的消息还在排队没送达，这一次会跳过，不会越积越多；首页与定时列表也会统一汇总展示 Antigravity 的 <code>schedule</code> 与 Claude Code 的 <code>ScheduleWakeup</code> / <code>CronCreate</code> 等运行中内置定时器（只读展示），方便一处掌握所有定时任务。</p>
 <p>Claude Code自带的定时（<code>/loop</code>、<code>CronCreate</code>等）只存在于会话的进程里，进程一结束就没有了；需要长期使用的定时请用这里的定时唤醒。会话可以用<code>schedule_add</code>工具自己设定，用<code>schedule_list</code>、<code>schedule_change</code>查看和修改。脚本和终端里用命令行：</p>
 <pre><code># 每天13:00和22:30，随机推迟至多20分钟
 rieszctl session schedule add --at 13:00,22:30 --jitter 20m "例行检查（{now}）"
@@ -230,16 +241,39 @@ rieszctl session schedule pause ID       # 暂停；resume 重新打开，run �
 <p>Riesz Manager托管的会话，不管用的是Claude Code、Codex、DeepSeek Harness、Gemini CLI还是Antigravity，都有同一组Riesz Manager工具（名字以<code>mcp__riesz__</code>开头），会话可以自己调用：</p>
 <div class="wrap"><table style="--first-col: 10em">
 <tr><th>工具</th><th>作用</th></tr>
-<tr><td><code>subagent_start</code>、<code>subagent_send</code></td><td>开一个子代理：用指定的工具（Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity都行）开一个会话替它做事，等这一轮做完把回复交回来；之后可以接着跟它说话。子代理的权限和发起它的会话一样宽松，不单独出现在会话列表里，而是挂在发起会话的子代理列表下（流程图标，带工具名），点开就是这个会话。最多等8分钟，超过的话做完后回复作为一条消息发回去。子代理不能再开子代理。</td></tr>
-<tr><td><code>send_file</code></td><td>把文件发给你：图片直接显示在对话里，其他文件显示成卡片，点开在文件查看器里看，也可以下载。发出的是一份副本，原文件后来改了或删了也不影响。</td></tr>
+<tr><td><code>subagent_start</code>、<code>subagent_send</code></td><td>开一个子代理：用指定的工具（Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity都行）开一个会话替它做事，等这一轮做完把回复交回来；之后可以接着跟它说话。子代理的权限和发起它的会话一样宽松，不单独出现在会话列表里，而是挂在发起会话的子代理列表下（流程图标，带工具名），点开即可查看完整只读过程。最多等8分钟，超过的话做完后回复作为一条消息发回去；若遇瞬时故障会先自动快速重试。子代理不能再开子代理。</td></tr>
+<tr><td><code>send_file</code></td><td>把文件发给你：图片直接显示在对话里，其他文件显示成卡片，点开在文件查看器里看，也可以下载。每次发送会保留独立内容快照，原文件后续覆盖修改或同名重发都不会串图或缓存错乱。</td></tr>
+<tr><td><code>note_write</code>、<code>note_list</code>、<code>note_delete</code></td><td>在会话顶栏的<a href="#notes">浮动便签窗</a>里创建、更新、列出或删除精简便签，适合固定展示待办、待审阅报告或关键参数。</td></tr>
+<tr><td><code>node_info</code>、<code>node_exec</code>、<code>node_push</code>、<code>node_pull</code></td><td>查看当前会话绑定的<a href="#nodes">本地电脑节点</a>，在对方允许的目录与权限模式内执行命令或双向流式收发文件（最高 200 MB，带 SHA-256 校验）。</td></tr>
 <tr><td><code>schedule_add</code></td><td>给自己（或别的会话）加一个<a href="#schedules">定时唤醒</a>，和网页上的定时是同一套，网页上能看到、能改。</td></tr>
 <tr><td><code>schedule_list</code>、<code>schedule_change</code></td><td>列出定时；暂停、恢复、立即发送一次、删除。</td></tr>
 <tr><td><code>session_list</code></td><td>列出正在运行和保持运行的会话，以及各自用的工具。</td></tr>
 <tr><td><code>session_send</code>、<code>session_reply</code></td><td>给另一个会话发消息；查看它的状态和最后一条回复。</td></tr>
 <tr><td><code>session_new</code></td><td>开一个由Riesz Manager托管的新会话，可以指定用哪个工具。</td></tr>
 </table></div>
+<p>此外，如果部署者开启了<a href="#browser">服务器浏览器</a>，全部五种工具还会自动挂载 <code>chrome-devtools-mcp</code>（<code>mcp__browser__*</code>），可以直接操作宿主机上的常驻 Chrome。</p>
 <p>回复里指向本机文件的链接（<code>file:///…</code>）也能点开：工作区里的文件直接在查看器里打开，Antigravity写在它自己目录里的计划等文件会先复制一份再打开，其他位置的文件打不开。</p>
 <p>定时和会话这几个工具做的事和<code>rieszctl session</code>一样，只是不经过命令行。调用时要不要你确认，由各工具自己的权限模式决定。DeepSeek Harness自己也带定时工具，那种定时不经过Riesz Manager，会话进程关掉后不会触发；要长期使用，请让它用<code>mcp__riesz__schedule_add</code>。</p>
+
+<h2 id="browser">服务器浏览器</h2>
+<p>启用后，宿主机上会常驻一个专用的 Chrome 实例，并自动挂载给全部五种代理工具。当代理需要登录需要验证码或二次验证的网站，或者你想亲自看一眼它打开的页面时，点左边栏左下角的地球图标即可打开浏览器投屏窗口：</p>
+<ul>
+  <li><b>实时交互</b>：直接在网页窗口里点击、输入、滚轮滚动和切换标签页，完成人工登录或验证码。</li>
+  <li><b>持久化登录态</b>：Cookie 与站点数据保留在宿主机的独立目录中，你登录一次之后，所有代理工具都能直接复用，不需要重复登录。</li>
+  <li><b>共享视图</b>：任何时候都可以打开窗口实时旁观代理在浏览器里执行的操作。</li>
+</ul>
+
+<h2 id="nodes">本地电脑节点（<code>riesz-node</code>）</h2>
+<p>当你需要远端服务器上的代理帮你调试本机项目、整理本地文件或跑只有个人电脑才有的工具时，可以通过 <code>riesz-node</code> 把自己的 Windows、macOS、Linux 或 WSL 电脑临时安全地接入当前会话。</p>
+<ul>
+  <li><b>一键临时绑定</b>：点会话顶栏的「本地电脑」按钮生成一次性 5 分钟配对码，复制弹窗里的一行 Python 启动命令在本地终端运行，输入配对码即可绑定到当前会话。不需要在本地提前配置持久密钥。</li>
+  <li><b>会话级隔离与单向继承</b>：每个节点只对绑定的单个会话可见，关闭终端即立刻断开并销毁服务端状态。由该会话启动的子代理（含跨工具子代理与内置子代理）会单向继承访问权限，而父会话与兄弟会话互相不可见。</li>
+  <li><b>权限完全由本地掌控</b>：在本地客户端终端里按 <kbd>e</kbd> 管理允许访问的目录白名单、按 <kbd>m</kbd> 切换权限模式（<code>readonly</code> / <code>ask</code> / <code>auto</code> / <code>full</code>）、按 <kbd>r</kbd> 自定义节点名称、按 <kbd>y</kbd>/<kbd>n</kbd> 实时审批命令、按 <kbd>k</kbd> 终止运行中的命令。网页端无法越权提高本地权限。</li>
+  <li><b>三层安全防线与大文件收发</b>：命令经服务端硬熔断与风险分类器检查后，再由本地端校验目录白名单与高危确认；文件推拉（<code>node_push</code> / <code>node_pull</code>）走一次性签名流式传输，支持最高 200 MB 与 SHA-256 完整性校验。</li>
+</ul>
+
+<h2 id="notes">读者便签</h2>
+<p>长对话滚过几十轮后，待审阅的报告、正在推进的子任务或关键端口参数很容易被淹没。代理可以调用 <code>note_write</code> 在会话顶栏的浮动便签窗里维护多条精炼便签（支持 Markdown 与四色标示：重点、完成/参考、参数/信息、注意/警告）。点会话顶栏的便签图标即可随时展开或收起，跨工具交接后便签也会随会话保留。</p>
 
 <h2 id="files">项目文件</h2>
 <p>右边面板的「文件」标签展示当前项目的文件树（只读），修改、新增等文件带有git状态标记，被git忽略的文件和文件夹显示为灰色。点任意文件可以打开预览窗口：</p>
@@ -302,9 +336,10 @@ rieszctl session schedule pause ID       # 暂停；resume 重新打开，run �
 </ul>
 
 <h2 id="settings">设置页</h2>
-<p>点左边栏左下角的齿轮按钮打开设置，里面有三个标签：</p>
+<p>点左边栏左下角的齿轮按钮打开设置，里面有四个标签：</p>
 <ul>
   <li><b>「通用」</b>：管理「推送通知」、「显示已归档的会话和项目」、「语音输入的麦克风」、「莉思玩偶」、（浏览器支持安装时）「安装应用」，底部显示当前工作区路径和登录账号，以及「退出登录」按钮。</li>
+  <li><b>「模型 API」</b>：查看 Claude、ChatGPT 与 Google AI 订阅的本机登录状态，并为 Anthropic、OpenAI、Google Gemini 和 DeepSeek 配置共享 API key（支持直接粘贴或填写读取命令）；配置 DeepSeek key 后还可自动作为 Claude 订阅额度耗尽时的兜底线路。</li>
   <li><b>「安全」</b>：管理两步验证。点「开始设置」，用验证器应用（Google Authenticator、1Password、Aegis等）扫描二维码或手动输入密钥，再输入6位验证码点「启用」；随后会显示8个恢复码，请务必保存好。已启用两步验证时，可以在这里「重新生成恢复码」或「关闭两步验证」（需要输入当前验证码或一个恢复码；如果部署者在服务器配置中要求必须启用两步验证，则不能关闭）。</li>
   <li><b>「设备」</b>：「已登录的设备」列出所有登录中的会话（含浏览器、系统、IP、最近活动时间），你可以让某台设备退出，或点「退出其他所有设备」；下方还会列出「最近的登录尝试」。</li>
 </ul>

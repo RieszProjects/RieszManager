@@ -5,7 +5,7 @@
 <p>Riesz Manager consists of a runner on the host and three Docker containers:</p>
 <div class="wrap"><table style="--first-col: 6em">
 <tr><th>Component</th><th>Where it runs</th><th>Description</th></tr>
-<tr><td><code>runner</code></td><td>Host (systemd user service)</td><td>Reads <code>~/.claude</code>, browses the workspace, and spawns and drives <code>claude</code> processes</td></tr>
+<tr><td><code>runner</code></td><td>Host (systemd user service)</td><td>Reads <code>~/.claude</code>, browses the workspace, drives Claude Code / Codex / dsh / Gemini CLI / Antigravity processes, and manages schedules, auto-recovery, the persistent server browser, and the local node gateway</td></tr>
 <tr><td><code>backend</code></td><td>Docker</td><td>Django (ASGI/uvicorn); handles sign-in, two-factor authentication, API and WebSocket proxying, and push notifications</td></tr>
 <tr><td><code>frontend</code></td><td>Docker</td><td>Pre-built static frontend served by nginx</td></tr>
 <tr><td><code>gateway</code></td><td>Docker</td><td>nginx gateway listening on <code>RIESZ_BIND:RIESZ_PORT</code> (<code>127.0.0.1:18573</code> by default)</td></tr>
@@ -14,7 +14,7 @@
 <p>The host machine needs:</p>
 <ul>
   <li><b>Linux with systemd</b>: systemd manages the runner's user service.</li>
-  <li><b>Claude Code installed and signed in</b>: running <code>claude</code> as the target user should work normally.</li>
+  <li><b>At least one supported agent tool</b>: for example Claude Code installed and signed in (running <code>claude</code> works as the target user); Codex, DeepSeek Harness, Gemini CLI, and Antigravity can be installed as needed.</li>
   <li><b>Python ≥ 3.10</b>: used by the runner.</li>
   <li><b>Docker Engine and Docker Compose v2</b>: the user running <code>rieszctl</code> must be able to run <code>docker</code> (add the user to the <code>docker</code> group and log back in).</li>
   <li><b>A TLS terminator</b>: Cloudflare Tunnel, Caddy, nginx with a certificate, or similar. Do not expose the gateway port directly to the public internet.</li>
@@ -46,6 +46,8 @@ cd RieszManager
 <tr><td><code>RUNNER_DEFAULT_PERMISSION_MODE</code></td><td>Default permission mode for new sessions; see <a href="guide.html#modes">Permission modes and models</a></td></tr>
 <tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td>Whether sessions can be switched to “Bypass permissions” (跳过权限) mode from the web UI</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td>Whether web sessions connect to Claude in Chrome: <code>auto</code> (follows your <code>/chrome</code> default from the terminal), <code>on</code>, or <code>off</code></td></tr>
+<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td>Whether to run the persistent host-side Chrome mounted via <code>chrome-devtools-mcp</code> and viewable from the sidebar (default <code>true</code>)</td></tr>
+<tr><td><code>RIESZ_NODE_DOWNLOAD_TOKEN</code></td><td>Optional; protects <code>riesz-node</code> bootstrap and client archive downloads (auto-generated on first use when empty)</td></tr>
 <tr><td><code>OPENAI_API_KEY</code></td><td>Optional; enables server-side voice transcription</td></tr>
 <tr><td><code>RIESZ_VAPID_PRIVATE_KEY</code></td><td>Optional; signing key for push notifications. If left empty, one is generated on first use and saved to <code>data/backend/vapid_private.pem</code></td></tr>
 </table></div>
@@ -67,7 +69,7 @@ cd RieszManager
 ./rieszctl runner logs
 ./rieszctl runner reload      <span class="c"># Apply new code or .env changes: reloads once all managed sessions are idle</span>
 ./rieszctl runner restart     <span class="c"># Restart immediately: interrupts any session currently running a turn</span></code></pre>
-<p><code>reload</code> waits until every Claude session managed by the runner is idle (no turn in progress, no pending permission prompt, no queued messages, and no background commands, subagents or monitors still running), then stops those idle processes and reloads itself; session history lives on disk and resumes automatically on the next message. <code>restart</code> takes effect immediately and interrupts active turns, so it is normally only needed if the runner is stuck. Other subcommands include <code>start</code>, <code>stop</code>, <code>uninstall</code>, and <code>run</code> (run in the foreground).</p>
+<p><code>reload</code> waits until every hosted session managed by the runner (across all five tools) is idle (no turn in progress, no pending permission prompt, no queued messages, and no background commands, subagents, or monitors still running), then stops those idle processes and reloads itself; session history lives on disk and resumes automatically on the next message. <code>restart</code> takes effect immediately and interrupts active turns, so it is normally only needed if the runner is stuck. Other subcommands include <code>start</code>, <code>stop</code>, <code>uninstall</code>, and <code>run</code> (run in the foreground).</p>
 
 <h2 id="containers">Start the containers</h2>
 <p>Build and start the three containers, then check overall status:</p>
@@ -167,6 +169,22 @@ cd RieszManager
 </ul>
 <p>Keys from Settings → Model APIs are kept in the runner's state directory: for a command only the command is recorded (<code>credentials.json</code>); a pasted key is written under <code>keys/</code>, readable by the runner's user only. A tool gets the key when it starts: Claude Code through its <code>apiKeyHelper</code> setting, the others through an environment variable of that process alone; the commands that Codex, DeepSeek Harness and Gemini CLI run do not see these variables.</p>
 
+<h2 id="browser">Server browser</h2>
+<p>When enabled (<code>RUNNER_BROWSER_ENABLED=true</code> by default), the runner maintains a dedicated persistent Chrome instance on the host (profile stored in <code>~/.local/state/riesz-manager/browser-profile</code>) and mounts it into all five harnesses via <code>chrome-devtools-mcp</code>. The debugging port binds only to <code>127.0.0.1</code> (default <code>19222</code>) and is never exposed externally.</p>
+<ul>
+  <li><b>Requirements</b>: Chrome or Chromium plus Node.js / <code>chrome-devtools-mcp</code> installed on the host (override paths with <code>RUNNER_BROWSER_BIN</code> and <code>RUNNER_BROWSER_MCP_BIN</code> if needed).</li>
+  <li><b>Headful vs headless</b>: With <code>RUNNER_BROWSER_HEADLESS=auto</code>, the runner prefers a private <code>Xvfb</code> display when available (reducing bot-detection friction) and falls back to <code>--headless=new</code> otherwise.</li>
+  <li><b>Live view for manual sign-in</b>: Click the globe icon in the bottom-left sidebar to view and interact with the browser over WebSocket (<code>/ws/browser</code>), sign into sites once, and let all five agent tools reuse that login state.</li>
+</ul>
+
+<h2 id="nodes">Local computer nodes (<code>riesz-node</code>)</h2>
+<p>When you want a specific remote session to run controlled commands or transfer files with your personal computer (Windows, macOS, Linux, or WSL), open the “Local computer” (本地电脑) dialog in the session header to obtain a one-time pairing code and bootstrap command. See <a href="guide.html#nodes">User Guide: Local computer nodes</a>.</p>
+<ul>
+  <li><b>Download token gate</b>: Both <code>/api/nodes/bootstrap.py</code> and <code>/api/nodes/client.zip</code> require a download token (returning <code>404</code> otherwise). Set a fixed value via <code>RIESZ_NODE_DOWNLOAD_TOKEN</code> in <code>.env</code>, or leave it empty so the backend generates one automatically into <code>data/backend/node_download_token</code> (mode <code>600</code>).</li>
+  <li><b>Reverse proxy &amp; WebSocket</b>: Clients connect outbound to <code>/ws/node</code>; make sure nginx or Cloudflare passes WebSockets through and does not block custom <code>User-Agent</code> headers.</li>
+  <li><b>Ephemeral keys &amp; client-side authority</b>: Every launch generates a fresh in-memory Ed25519 keypair with zero private keys written to disk, and closing the client destroys all server-side state immediately. Allowed directories and permission modes are enforced strictly on the client machine; the web UI cannot elevate them.</li>
+</ul>
+
 <h2 id="upgrade">Upgrading</h2>
 <p>After pulling new code, update the runner and the containers in order:</p>
 <pre><code>git pull
@@ -188,7 +206,8 @@ cd RieszManager
   <li><b>When to trust the Cloudflare IP header</b>: only set <code>RIESZ_TRUST_CF_HEADER=true</code> when traffic genuinely arrives through Cloudflare and the gateway is bound to localhost; otherwise a client could spoof the <code>CF-Connecting-IP</code> header and bypass per-IP login rate limiting.</li>
   <li><b>Runner socket isolation</b>: the runner listens only on a Unix socket (directory mode <code>0750</code>, socket mode <code>0660</code>) and verifies <code>RUNNER_TOKEN</code> on every request.</li>
   <li><b>Read-only project files and path confinement</b>: the project file browser in the web UI serves files read-only, resolves symlinks, and strictly confines paths to the current project directory; raw file downloads and views carry <code>Content-Security-Policy: sandbox</code> so scripts cannot execute under the site's origin.</li>
-  <li><b>Sandboxed HTML preview</b>: rendered HTML previews load through <code>/api/view/&lt;token&gt;/&lt;path&gt;</code>. The token is a signed, read-only credential scoped to a single project and expires after one hour; responses carry <code>Content-Security-Policy: sandbox</code> (without <code>allow-same-origin</code>), so scripts on the page run in an opaque origin with no access to the site's cookies, local storage, or APIs. Because a previewed page can still load external network resources, the most it can read and exfiltrate is other files within that same project directory.</li>
+  <li><b>Sandboxed HTML preview</b>: rendered HTML previews load through <code>/api/view/&lt;token&gt;/&lt;path&gt;</code>. The token is a signed, read-only credential scoped to a single project and expires after one hour; responses carry <code>Content-Security-Policy: sandbox</code> (without <code>allow-same-origin</code>), so scripts on the page run in an opaque origin with no access to the site's cookies, local storage, or APIs. The viewer also resolves symlinks and blocks <code>.env*</code>, <code>.git/</code>, databases, and key files (returning 403).</li>
+  <li><b>Server browser &amp; local node isolation</b>: the persistent host Chrome binds its remote debugging port strictly to <code>127.0.0.1</code>; <code>riesz-node</code> applies three defense layers—server-side hard-deny &amp; fail-closed risk classifier, client-side directory allowlists &amp; local high-risk confirmation, and signed single-use streaming file transfer (200 MB cap, SHA-256 verification)—with ephemeral per-session pairing.</li>
   <li><b>Encrypted push payloads</b>: Web Push payloads are end-to-end encrypted with keys generated by the browser, so the browser vendor's push service cannot read notification contents in transit.</li>
   <li><b>Plan usage queries</b>: the plan usage shown by the Riesz doll comes from the runner periodically running <code>claude -p /usage</code> locally. This is a built-in Claude Code command: it does not call the model, consumes no quota, and leaves no session history.</li>
 </ul>
@@ -233,6 +252,7 @@ cd RieszManager
 <tr><th>Variable</th><th>Default</th><th>Description</th></tr>
 <tr><td><code>RIESZ_SECRET_KEY</code></td><td>empty (generated by <code>init</code>)</td><td>Django secret key</td></tr>
 <tr><td><code>RUNNER_TOKEN</code></td><td>empty (generated by <code>init</code>)</td><td>Shared secret authenticating requests between backend and runner</td></tr>
+<tr><td><code>RIESZ_NODE_DOWNLOAD_TOKEN</code></td><td>empty (auto-generated on first use)</td><td>Token required by <code>/api/nodes/bootstrap.py</code> and <code>/api/nodes/client.zip</code>; when empty, generated into <code>data/backend/node_download_token</code> (mode <code>0600</code>)</td></tr>
 </table></div>
 
 <h3 id="env-network">Networking</h3>
@@ -260,9 +280,15 @@ cd RieszManager
 <tr><td><code>RUNNER_IDLE_TIMEOUT</code></td><td><code>1800</code></td><td>Seconds of inactivity before an idle <code>claude</code> process is stopped (it resumes automatically on the next message). A process that still has background commands, subagents or monitors running is not idle; sessions set to “Keep running” (保持运行) are never stopped this way.</td></tr>
 <tr><td><code>RUNNER_LOGIN_SHELL</code></td><td><code>true</code></td><td>Whether to launch <code>claude</code> through a login shell so it sees the same environment as your terminal</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td><code>auto</code></td><td>Whether sessions started from the web UI connect to Claude in Chrome: <code>auto</code> (follows the <code>/chrome</code> default in <code>~/.claude.json</code>), <code>on</code>, or <code>off</code>. Non-interactive <code>claude</code> only connects when passed <code>--chrome</code></td></tr>
+<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td><code>true</code></td><td>Whether to run the persistent host-side Chrome (mounted into all five harnesses via <code>chrome-devtools-mcp</code> and interactive from the sidebar)</td></tr>
+<tr><td><code>RUNNER_BROWSER_BIN</code></td><td>empty (auto-detected)</td><td>Path to the host Chrome / Chromium executable</td></tr>
+<tr><td><code>RUNNER_BROWSER_PORT</code></td><td><code>19222</code></td><td>Remote debugging port for the persistent Chrome (bound to <code>127.0.0.1</code> only)</td></tr>
+<tr><td><code>RUNNER_BROWSER_PROFILE</code></td><td><code>&lt;RUNNER_STATE_DIR&gt;/browser-profile</code></td><td>Persistent Chrome user data directory</td></tr>
+<tr><td><code>RUNNER_BROWSER_MCP_BIN</code></td><td>empty (auto-detected)</td><td>Path to the <code>chrome-devtools-mcp</code> executable</td></tr>
+<tr><td><code>RUNNER_BROWSER_HEADLESS</code></td><td><code>auto</code></td><td>Display mode: <code>auto</code> (prefers a private <code>Xvfb</code> display when available, else <code>--headless=new</code>), <code>true</code>, or <code>false</code></td></tr>
 <tr><td><code>RUNNER_CROSS_SESSION_INBOUND</code></td><td><code>accept</code></td><td>How sessions run from the web UI treat messages from other sessions (Claude Code's <code>crossSessionInbound</code> setting). Between sessions in different permission modes, messages are held for the user's approval by default, but a headless session has nobody to approve them, so they expire; <code>accept</code> delivers them. <code>hold</code> and <code>refuse</code> are also accepted; leave it empty to use your own Claude Code setting</td></tr>
 <tr><td><code>RUNNER_BALANCES_FILE</code></td><td>(empty)</td><td>Configuration of the other services' balances shown by the doll; defaults to <code>balances.json</code> in <code>RUNNER_STATE_DIR</code>. See <a href="#balances">Balances of other services</a>.</td></tr>
-<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>Seconds a permission request or question may wait for an answer before it is declined and Claude is told the user is away and should find another way; <code>0</code> waits forever.</td></tr>
+<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>Seconds a permission request or question may wait before automatically declining and telling the agent the user is away; applies across all five harnesses (<code>0</code> waits forever).</td></tr>
 <tr><td><code>RUNNER_CODEX_BIN</code>, <code>RUNNER_DSH_BIN</code>, <code>RUNNER_GEMINI_BIN</code>, <code>RUNNER_AGY_BIN</code></td><td>empty (detected)</td><td>Paths of the <code>codex</code>, <code>dsh</code>, <code>gemini</code> and <code>agy</code> executables; see <a href="#harnesses">Other tools</a></td></tr>
 <tr><td><code>RUNNER_AUTO_ALLOW_REMOVALS</code></td><td><code>false</code></td><td>In “Bypass permissions” mode Claude Code still asks when it cannot rule out a dangerous removal. Approve such prompts unless the command may remove system files: what it removes must lie in the workspace, <code>/tmp</code> or <code>/var/tmp</code>, or non-hidden entries of the home folder; removals whose target cannot be worked out (a path starting with an unknown variable, <code>xargs rm</code>) are left to you too.</td></tr>
 <tr><td><code>RUNNER_ALLOW_EXTERNAL_FILES</code></td><td><code>false</code></td><td>Whether to allow browsing files for sessions whose working directory is outside <code>WORKSPACE_ROOT</code></td></tr>

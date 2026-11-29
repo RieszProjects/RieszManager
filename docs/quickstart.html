@@ -39,7 +39,7 @@
 <p>开始之前，请确认你要安装Riesz Manager的机器满足以下条件：</p>
 <ul>
   <li><b>操作系统</b>：Linux，带有systemd。</li>
-  <li><b>Claude Code</b>：已经安装并完成登录，在当前用户下运行<code>claude</code>能正常对话。</li>
+  <li><b>代理工具</b>：至少安装好一种支持的代理工具（本篇以 Claude Code 为例，确认当前用户下运行<code>claude</code>能正常对话；Codex、DeepSeek Harness、Gemini CLI 和 Antigravity 的安装见<a href="deploy.html#harnesses">部署教程：其他工具</a>）。</li>
   <li><b>Python</b>：3.10或更新版本。</li>
   <li><b>Docker</b>：已安装Docker Engine和Docker Compose v2，并且当前用户可以直接执行<code>docker</code>命令（将用户加入<code>docker</code>组后需要重新登录）。</li>
 </ul>
@@ -122,8 +122,8 @@ cd RieszManager</code></pre>
   <li><b>换掉临时密码</b>：在终端运行<code>./rieszctl hash-password</code>生成<code>RIESZ_PASSWORD_HASH</code>，把它写进<code>.env</code>并删掉明文的<code>RIESZ_PASSWORD</code>，然后运行<code>./rieszctl restart</code>生效。也可以在网页里开启两步验证，详见<a href="deploy.html#account">账号与两步验证</a>。</li>
   <li><b>配置HTTPS后从手机或外网访问</b>：网关默认只监听本机回环地址。想在出门时用手机访问，请配置反向代理与HTTPS证书，详见<a href="deploy.html#https">配置HTTPS</a>。</li>
   <li><b>把网页安装到手机主屏幕</b>：配置好HTTPS后，可以把Riesz Manager添加到手机桌面，像原生应用一样全屏使用，见<a href="guide.html#mobile">在手机上用</a>。</li>
-  <li><b>开启推送通知</b>：让Claude在完成任务或停下来等你确认时往手机发通知，见<a href="guide.html#push">推送通知</a>。</li>
-  <li><b>了解全部功能</b>：阅读完整的<a href="guide.html">使用指南</a>，了解权限模式、终端里的会话、文件预览、推送通知、莉思玩偶等全部功能。</li>
+  <li><b>开启推送通知</b>：让代理在完成任务或停下来等你确认时往手机发通知，见<a href="guide.html#push">推送通知</a>。</li>
+  <li><b>了解全部功能</b>：阅读完整的<a href="guide.html">使用指南</a>，了解多工具切换与交接、无人值守自动恢复、服务器浏览器、本地电脑节点、读者便签、文件预览与莉思玩偶。</li>
 </ul>
     <nav class="pager"><a class="prev" href="index.html"><span class="dir">上一篇</span><span class="name">前言</span></a><a class="next" href="guide.html"><span class="dir">下一篇</span><span class="name">使用指南</span></a></nav>
   </article>

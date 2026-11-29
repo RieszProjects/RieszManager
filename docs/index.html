@@ -29,9 +29,9 @@
   <div>
     <div class="hero-title">
       <img class="hero-logo" src="assets/head.webp" alt="">
-      <div class="hero-words"><h1>Riesz Manager</h1><div class="tagline">在浏览器里管理Claude Code会话</div></div>
+      <div class="hero-words"><h1>Riesz Manager</h1><div class="tagline">在浏览器里统一管理多种 AI 编程代理</div></div>
     </div>
-    <p class="hero-text">Riesz Manager是一个自部署的网页应用，用来在浏览器里查看和操控一台机器上的全部Claude Code会话。无论是坐在电脑前还是只带着手机，你都可以随时打开网页查看进度、回复确认、发起新任务。</p>
+    <p class="hero-text">Riesz Manager 是一个自部署的网页控制台，用来在浏览器里统一查看和操控一台 Linux 主机上的 Claude Code、Codex、DeepSeek Harness、Gemini CLI 与 Antigravity 会话。无论在电脑前还是只带手机，你都可以随时查看进度、跨工具交接任务，并让长周期任务在无人值守下自动运行。</p>
     <div class="buttons">
       <a class="btn" href="quickstart.html">快速上手</a>
       <a class="btn ghost" href="guide.html">使用指南</a>
@@ -48,43 +48,39 @@
 </section>
 
 <section class="home-sheet">
-  <h2 id="what">Riesz Manager是什么</h2>
-  <p>Riesz Manager是一个自部署的网页应用，用来在浏览器里集中查看和操控一台机器上的全部Claude Code会话。电脑和手机都能用，手机上还可以安装到主屏幕当成独立应用（PWA）使用。</p>
-  <p>网页里看到的、发出的消息，都直接对应机器上<code>~/.claude</code>里的会话记录，并不是另起炉灶的副本。在终端里聊了一半的会话可以直接在网页上接着聊；反过来，在网页上继续过的会话，回到终端用<code>claude --resume &lt;会话ID&gt;</code>也能无缝接上。</p>
-  <p>因为Claude Code必须运行在宿主机的真实环境里（需要用到你的工具链、凭据和文件权限），Riesz Manager分成宿主机和容器两部分协同工作：宿主机上运行一个叫runner的小守护进程（systemd用户服务），负责读取<code>~/.claude</code>、浏览工作区文件，并以<code>stream-json</code>协议驱动<code>claude</code>进程，它只监听仅当前用户可访问的Unix socket；Django后端、前端网页（PWA）和网关则在Docker容器里运行，负责登录鉴权、TOTP两步验证、接口与实时连接的转发以及推送通知。</p>
-  <p>如果你经常同时在几个项目里跑Claude Code，或者希望离开电脑时用手机看一眼任务跑完没有、顺手点个权限确认，Riesz Manager就是为这种场景准备的。</p>
+  <h2 id="what">Riesz Manager 是什么</h2>
+  <p>Riesz Manager 是一个自部署的网页控制台，把一台 Linux 主机上的多种 AI 编程代理会话收进同一个浏览器界面。电脑和手机都能使用，手机上还可以安装到主屏幕作为独立应用（PWA）。</p>
+  <p>目前支持 <b>Claude Code</b>、<b>Codex</b>、<b>DeepSeek Harness（dsh）</b>、<b>Gemini CLI</b> 与 <b>Antigravity（agy）</b> 五种工具，并支持在任意工具之间一键交接继续同一段对话。对于 Claude Code，网页里的会话直接对应本机 <code>~/.claude</code> 中的真实记录，随时可以和终端无缝互通。</p>
+  <p>因为编程代理必须运行在宿主机的真实环境里（需要你的工具链、凭据和文件权限），Riesz Manager 分成宿主机和容器两部分协同工作：宿主机运行一个名为 runner 的轻量化守护进程（systemd 用户服务），负责驱动五种代理进程、执行定时唤醒与自动恢复、托管服务器常驻浏览器和本地电脑节点网关，并仅监听当前用户可访问的 Unix socket；Django 后端、前端网页（PWA）和网关运行在 Docker 容器里，负责登录鉴权、TOTP 两步验证、代理转发与 Web Push 推送。</p>
   <div class="gallery">
-    <figure><img class="shot" src="assets/shots/chat.webp" alt="桌面浏览器里的Riesz Manager界面：左侧按项目列出会话，中间是带代码高亮和工具卡片的对话，右侧是项目的文件面板" loading="lazy"><figcaption>电脑上的界面：左侧按项目归类全部会话，中间完整渲染对话和工具调用卡片，右侧是项目文件。</figcaption></figure>
-    <figure><img class="shot" src="assets/shots/mobile.webp" alt="四张手机截图：首页、会话、左侧会话列表、右侧项目面板" loading="lazy"><figcaption>手机上的界面：横滑打开会话列表和项目面板，可以安装到主屏幕。</figcaption></figure>
+    <figure><img class="shot" src="assets/shots/chat.webp" alt="桌面浏览器里的 Riesz Manager 界面：左侧按项目列出会话，中间是带代码高亮和工具卡片的对话，右侧是项目的文件面板" loading="lazy"><figcaption>电脑端界面：左侧按项目归类全部会话，中间完整渲染对话与工具调用卡片，右侧是项目文件树。</figcaption></figure>
+    <figure><img class="shot" src="assets/shots/mobile.webp" alt="四张手机截图：首页、会话、左侧会话列表、右侧项目面板" loading="lazy"><figcaption>手机端界面：横滑打开会话列表和项目面板，支持安装到主屏幕。</figcaption></figure>
   </div>
   <h2 id="features">能做什么</h2>
   <ul>
-    <li><b>会话总览与状态跟踪</b>：按项目归类列出机器上的全部会话，实时标出哪些正在运行、哪些停下来等待你的确认。</li>
-    <li><b>完整渲染对话细节</b>：清晰展示Markdown文本、代码块、工具调用卡片和文件修改diff；发送按钮旁的小圆圈显示上下文用量。</li>
-    <li><b>丰富的输入与控制</b>：支持在Claude运行时随时发送排队消息、按<kbd>Esc</kbd>中断运行、使用斜杠命令、用<code>@</code>引用项目文件，还可以上传附件和语音输入。</li>
-    <li><b>处理权限确认与提问</b>：当Claude请求执行命令、修改文件的权限或向你提问时，直接在网页里点击批准、拒绝或作答。</li>
-    <li><b>接管终端会话</b>：正在终端里运行的Claude Code会话，可以随时从网页端接管过来继续操作。</li>
-    <li><b>会话之间协作</b>：网页里的会话能和其他Claude Code会话互发消息；需要随时在线的会话可以「保持运行」；会话还能用Riesz Manager的工具自己开新会话（可以选用哪个工具）、分派任务、取回结果。</li>
-    <li><b>定时唤醒</b>：按设定的时间或间隔给会话发消息，由Riesz Manager保存执行，服务器重启后照常运行；到点时会话没在运行会先启动它。</li>
-    <li><b>项目文件树与预览</b>：直接在网页里浏览工作区的文件目录树并查看文件内容，HTML文件还能直接渲染成网页预览。</li>
-    <li><b>推送通知</b>：支持浏览器与手机Web Push通知，就算把网页或PWA关掉，任务完成或需要确认时也能收到提醒。</li>
-    <li><b>手机适配与安全防护</b>：针对手机屏幕设计了顺手的触摸手势与PWA支持；登录支持TOTP两步验证，配合HTTPS从外网访问也有保障。</li>
+    <li><b>五种代理统一托管与跨工具交接</b>：按项目归类全部会话，随时切换模型、推理强度和线路，并可一键将对话无缝交接给另一种工具继续完成。</li>
+    <li><b>无人值守自主运行与兜底恢复</b>：Claude 订阅额度用尽自动切到 DeepSeek API 并在恢复后自动切回；服务重启中断自动续跑；僵尸轮次看门狗与全工具权限超时避免流程永久卡死；子代理遇瞬时故障先快速自愈再上报。</li>
+    <li><b>跨工具子代理与协作</b>：五种工具均挂载同一套 Riesz MCP 工具，支持互开跨工具子代理（网页可实时展开只读过程）、跨会话收发消息与「保持运行」。</li>
+    <li><b>持久化定时唤醒</b>：支持固定时间或固定间隔自动唤醒会话，统一汇聚展示内置定时器，服务器重启后照常生效。</li>
+    <li><b>服务器常驻浏览器与受控本地电脑节点</b>：网页侧栏可直接投屏操作宿主机常驻 Chrome 并让全部代理共享登录态；通过 <code>riesz-node</code> 一次性配对码可把个人电脑安全接入单个会话，受控执行命令与收发大文件。</li>
+    <li><b>富媒体对话、文件预览与浮动便签</b>：完整展示代码、公式、diff、思考块与上下文用量环；<code>Read</code> 工具展开直接内联预览图片、音频、PDF、HTML 和代码；支持会话顶栏浮动便签记录待办与结论。</li>
+    <li><b>终端无缝接管与推送通知</b>：终端里的 Claude 会话可实时旁观、一键接管或分叉；支持端到端加密 Web Push、语音输入、手机手势与可选看板娘「莉思」。</li>
   </ul>
   <h2 id="before">在开始之前</h2>
   <ul class="req">
-    <li><b>一台Linux机器</b><span>需要带有systemd，并且已经在当前用户下安装、登录好Claude Code。</span></li>
-    <li><b>Python与Docker环境</b><span>宿主机需安装Python 3.10+（运行runner），以及Docker与Docker Compose v2（运行后端、前端和网关）。</span></li>
+    <li><b>一台 Linux 机器</b><span>需要带有 systemd，并且至少已经安装并配置好一种支持的代理工具（如已登录的 Claude Code，其余工具可按需安装）。</span></li>
+    <li><b>Python 与 Docker 环境</b><span>宿主机需安装 Python 3.10+（运行 runner），以及 Docker 与 Docker Compose v2（运行后端、前端和网关）。</span></li>
     <li><b>工作区文件夹</b><span>准备一个统一的目录存放代码，它下面的每一个一级子文件夹会被识别为一个项目。</span></li>
-    <li><b>域名与TLS终端（外网访问时）</b><span>网关默认只监听本机。如果只在本机浏览器试用，不需要域名；如果想从手机或外网访问，需要准备一个域名并配置TLS终端（如Cloudflare Tunnel、Caddy或nginx）。</span></li>
+    <li><b>域名与 TLS 终端（外网访问时）</b><span>网关默认只监听本机。仅在本机试用不需要域名；从手机或外网访问需准备域名并配置 TLS 终端（如 Cloudflare Tunnel、Caddy 或 nginx）。</span></li>
   </ul>
-  <p>准备好上面的环境后，可以根据你的需要选择下面的章节开始阅读：</p>
+  <p>准备好上面的环境后，可以按需要选择下面的章节继续阅读：</p>
   <div class="cards">
-    <a class="card" href="quickstart.html"><div class="n">I</div><div class="t">快速上手</div><p>在一台Linux机器上装好Riesz Manager，在本机打开网页，完成第一次对话。</p></a>
-    <a class="card" href="guide.html"><div class="n">II</div><div class="t">使用指南</div><p>详细介绍会话接管、文件预览、推送通知、手机手势与莉思玩偶等全部功能。</p></a>
-    <a class="card" href="deploy.html"><div class="n">III</div><div class="t">部署教程</div><p>从零安装runner与Docker容器，配置HTTPS与外网访问。</p></a>
+    <a class="card" href="quickstart.html"><div class="n">I</div><div class="t">快速上手</div><p>在一台 Linux 机器上装好 Riesz Manager，在本机打开网页，完成第一次对话。</p></a>
+    <a class="card" href="guide.html"><div class="n">II</div><div class="t">使用指南</div><p>详细介绍多工具交接、无人值守兜底、服务器浏览器、本地电脑节点、便签、推送与莉思玩偶。</p></a>
+    <a class="card" href="deploy.html"><div class="n">III</div><div class="t">部署教程</div><p>从零安装 runner 与 Docker 容器，配置 HTTPS、多工具线路、浏览器、节点安全与环境变量。</p></a>
   </div>
   <h2 id="lisi">关于莉思</h2>
-  <p>莉思是Riesz Manager的看板娘——就是应用图标和登录页上那位灰绿色头发、长着猫耳、总是一副没睡醒样子的少女。你可以在设置里把她请到屏幕角落当桌面玩偶，平时戳一戳她、看一眼套餐用量，或者点她快速填入常用短语，详见<a href="guide.html#doll">莉思玩偶</a>。</p>
+  <p>莉思是 Riesz Manager 的看板娘——就是应用图标和登录页上那位灰绿色头发、长着猫耳、总是一副没睡醒样子的少女。你可以在设置里把她请到屏幕角落当桌面玩偶，平时戳一戳她、看一眼各订阅用量与 API 余额，或者点她快速填入常用短语，详见<a href="guide.html#doll">莉思玩偶</a>。</p>
 </section>
 </main>
 <footer class="foot">Riesz Manager 以 <a href="https://github.com/RieszProjects/RieszManager/blob/main/LICENSE">Apache License 2.0</a> 开源。界面截图来自演示数据。 <a href="https://github.com/RieszProjects/RieszManager">GitHub</a></footer>

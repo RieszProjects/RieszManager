@@ -2,9 +2,9 @@
   <div>
     <div class="hero-title">
       <img class="hero-logo" src="assets/head.webp" alt="">
-      <div class="hero-words"><h1>Riesz Manager</h1><div class="tagline">Manage Claude Code sessions from your browser</div></div>
+      <div class="hero-words"><h1>Riesz Manager</h1><div class="tagline">Unified browser console for AI coding agents</div></div>
     </div>
-    <p class="hero-text">Riesz Manager is a self-hosted web application for viewing and controlling all Claude Code sessions on a machine from your browser. Whether you are at your desk or away with just your phone, you can open the page at any time to check progress, approve prompts, or start new tasks.</p>
+    <p class="hero-text">Riesz Manager is a self-hosted web console for viewing and controlling Claude Code, Codex, DeepSeek Harness, Gemini CLI, and Antigravity sessions on a Linux host from one browser interface. Whether at your desk or away on your phone, you can check progress, hand off conversations across tools, and let long-running tasks keep going unattended.</p>
     <div class="buttons">
       <a class="btn" href="quickstart.html">Quickstart</a>
       <a class="btn ghost" href="guide.html">User Guide</a>
@@ -22,40 +22,36 @@
 
 <section class="home-sheet">
   <h2 id="what">What is Riesz Manager</h2>
-  <p>Riesz Manager is a self-hosted web app that lets you view and control all Claude Code sessions on a single machine from one place in your browser. It works on both desktop and mobile, and on mobile you can install it to your home screen as a standalone app (PWA).</p>
-  <p>Messages you see and send in the browser map directly to the session logs in <code>~/.claude</code> on your machine—they are not separate copies. You can pick up a conversation started in the terminal right in the browser; conversely, after continuing a session in the browser, you can head back to the terminal and resume it seamlessly with <code>claude --resume &lt;session-id&gt;</code>.</p>
-  <p>Because Claude Code needs to run in the host's real environment (with access to your toolchain, credentials, and file permissions), Riesz Manager splits its work between the host and containers. A small daemon called the runner (a systemd user service) runs on the host to read <code>~/.claude</code>, browse workspace files, and drive <code>claude</code> processes over the <code>stream-json</code> protocol, listening only on a Unix socket accessible to the current user. Meanwhile, the Django backend, frontend web app (PWA), and gateway run inside Docker containers, handling authentication, TOTP two-factor verification, API and real-time connection proxying, and push notifications.</p>
-  <p>If you often run Claude Code across several projects at once, or want to check on a task from your phone and tap through permission prompts while away from your desk, Riesz Manager is built for you.</p>
+  <p>Riesz Manager is a self-hosted web console that brings all AI coding agent sessions on a Linux host into a single browser interface. It works on desktop and mobile, and installs to your home screen as a standalone app (PWA).</p>
+  <p>It currently supports five tools—<b>Claude Code</b>, <b>Codex</b>, <b>DeepSeek Harness (dsh)</b>, <b>Gemini CLI</b>, and <b>Antigravity (agy)</b>—with one-click handoff to continue the same conversation in another tool. For Claude Code, sessions map directly to your real transcripts in <code>~/.claude</code> and stay seamlessly interoperable with the terminal.</p>
+  <p>Because coding agents need the host's real environment (your toolchain, credentials, and file permissions), Riesz Manager splits its work between the host and containers: a lightweight host daemon called the runner (a systemd user service) drives all five agent harnesses, runs scheduled wake-ups and automatic recovery, hosts the persistent server browser, and manages the local computer node gateway, listening only on a Unix socket accessible to your user. The Django backend, frontend PWA, and nginx gateway run in Docker containers for sign-in, TOTP two-factor authentication, proxying, and Web Push notifications.</p>
   <div class="gallery">
-    <figure><img class="shot" src="assets/shots/chat.webp" alt="Riesz Manager in a desktop browser: sessions grouped by project on the left, conversation with syntax highlighting and tool cards in the center, and the project file panel on the right" loading="lazy"><figcaption>Desktop interface: all sessions grouped by project on the left, full conversation and tool call cards in the middle, and project files on the right.</figcaption></figure>
-    <figure><img class="shot" src="assets/shots/mobile.webp" alt="Four mobile screenshots: home view, session view, left session list, and right project panel" loading="lazy"><figcaption>Mobile interface: swipe horizontally to open the session list and project panel, or install it to the home screen.</figcaption></figure>
+    <figure><img class="shot" src="assets/shots/chat.webp" alt="Riesz Manager in a desktop browser: sessions grouped by project on the left, conversation with syntax highlighting and tool cards in the center, and the project file panel on the right" loading="lazy"><figcaption>Desktop interface: sessions grouped by project on the left, full conversation and tool cards in the middle, and project files on the right.</figcaption></figure>
+    <figure><img class="shot" src="assets/shots/mobile.webp" alt="Four mobile screenshots: home view, session view, left session list, and right project panel" loading="lazy"><figcaption>Mobile interface: swipe horizontally to open the session list and project panel, or install to your home screen.</figcaption></figure>
   </div>
   <h2 id="features">Features</h2>
   <ul>
-    <li><b>Session overview and live status</b>: Lists all sessions on the machine grouped by project, showing in real time which ones are running and which are waiting for your confirmation.</li>
-    <li><b>Full conversation rendering</b>: Cleanly displays Markdown text, code blocks, tool call cards, and file diffs; a small ring next to the send button shows context usage.</li>
-    <li><b>Rich input and controls</b>: Queue messages while Claude is running, press <kbd>Esc</kbd> to interrupt a run, use slash commands, reference project files with <code>@</code>, upload attachments, and use voice input.</li>
-    <li><b>Permission prompts and questions</b>: When Claude asks for permission to run a command or edit a file, or asks you a question, approve, deny, or answer right in the browser.</li>
-    <li><b>Take over terminal sessions</b>: Hand off a Claude Code session currently running in a terminal to the web UI at any time and keep working from there.</li>
-    <li><b>Sessions working together</b>: Web sessions can message other Claude Code sessions, sessions that must stay reachable can be kept running, and a session can start new hosted sessions (in any of the tools) with Riesz Manager's tools to hand off tasks and collect the results.</li>
-    <li><b>Scheduled wake-ups</b>: Send a session a message at set times or intervals. Riesz Manager keeps the schedules, so they keep running after a server restart, and a session that is not running is started when one is due.</li>
-    <li><b>Project file tree and preview</b>: Browse the workspace directory tree and inspect file contents in the browser, with live webpage previews for HTML files.</li>
-    <li><b>Push notifications</b>: Supports browser and mobile Web Push notifications, so you get alerted when a task finishes or needs approval even if the tab or PWA is closed.</li>
-    <li><b>Mobile-friendly and secure</b>: Designed with touch gestures and PWA support for phones; protects sign-in with TOTP two-factor authentication for safe access over HTTPS from outside your network.</li>
+    <li><b>Five harnesses in one place with seamless handoff</b>: Group all sessions by project, switch models, reasoning effort, and API routes freely, and hand off any conversation to another tool in one click.</li>
+    <li><b>Unattended autonomy and automatic recovery</b>: Automatically switches Claude subscription sessions to DeepSeek API on quota exhaustion and restores them once quota recovers; auto-resumes sessions interrupted by server restarts; detects hung turns across all five tools via a zombie watchdog; enforces permission/question timeouts everywhere; and self-recovers transient subagent failures before escalating.</li>
+    <li><b>Cross-tool subagents and collaboration</b>: Every hosted tool mounts the same Riesz MCP toolset for spawning cross-tool subagents (with live read-only inspection), cross-session messaging, and “Keep running” sessions.</li>
+    <li><b>Persistent scheduled wake-ups</b>: Wake sessions at fixed times or intervals, unified with active built-in timers, surviving server restarts.</li>
+    <li><b>Persistent server browser and local computer nodes</b>: Interact with a host-side persistent Chrome directly from the sidebar so all five tools share login state; pair your personal Windows, macOS, or Linux machine to a single session via <code>riesz-node</code> one-time codes with zero persistent keys on disk.</li>
+    <li><b>Rich conversation, inline previews, and sticky notes</b>: Full Markdown, code, math, diffs, thinking blocks, and context usage ring; inline previews inside expanded <code>Read</code> cards for images, audio, PDFs, HTML, and code; plus floating sticky notes in the session header.</li>
+    <li><b>Terminal takeover, push notifications, and mobile PWA</b>: Watch, take over, or fork live terminal Claude sessions; receive end-to-end encrypted Web Push alerts; and optionally enable the Riesz mascot doll for quick phrases and quota/balance tracking.</li>
   </ul>
   <h2 id="before">Before You Begin</h2>
   <ul class="req">
-    <li><b>A Linux machine</b><span>Must run systemd and have Claude Code already installed and signed in under your current user account.</span></li>
+    <li><b>A Linux machine</b><span>Must run systemd and have at least one supported agent tool installed and configured (such as Claude Code; other tools can be added anytime).</span></li>
     <li><b>Python and Docker</b><span>The host needs Python 3.10+ (for the runner) along with Docker and Docker Compose v2 (for the backend, frontend, and gateway).</span></li>
     <li><b>A workspace directory</b><span>Prepare a single parent directory for your code; each top-level subfolder inside it is recognized as a project.</span></li>
-    <li><b>Domain and TLS termination (for external access)</b><span>The gateway listens only on localhost by default. You do not need a domain to try it locally, but to access it from a phone or over the internet you will need a domain and a TLS terminator (such as Cloudflare Tunnel, Caddy, or nginx).</span></li>
+    <li><b>Domain and TLS termination (for external access)</b><span>The gateway listens only on localhost by default. You do not need a domain to try it locally, but external or phone access requires a domain and TLS terminator (such as Cloudflare Tunnel, Caddy, or nginx).</span></li>
   </ul>
   <p>Once your environment is ready, pick a section below to get started:</p>
   <div class="cards">
     <a class="card" href="quickstart.html"><div class="n">I</div><div class="t">Quickstart</div><p>Install Riesz Manager on a Linux machine, open it locally in your browser, and send your first message.</p></a>
-    <a class="card" href="guide.html"><div class="n">II</div><div class="t">User Guide</div><p>A complete tour of session takeover, file preview, push notifications, mobile gestures, the Riesz mascot doll, and more.</p></a>
-    <a class="card" href="deploy.html"><div class="n">III</div><div class="t">Deployment</div><p>Install the runner and Docker containers from scratch, and set up HTTPS for external access.</p></a>
+    <a class="card" href="guide.html"><div class="n">II</div><div class="t">User Guide</div><p>Full tour of multi-tool handoff, unattended recovery, server browser, local computer nodes, sticky notes, push, and the Riesz doll.</p></a>
+    <a class="card" href="deploy.html"><div class="n">III</div><div class="t">Deployment</div><p>Install the runner and Docker containers, configure HTTPS, multiple tools, server browser, node security, and all environment variables.</p></a>
   </div>
   <h2 id="riesz">About Riesz</h2>
-  <p>Riesz (莉思) is the mascot of Riesz Manager—the sleepy-looking girl with gray-green hair and cat ears on the app icon and sign-in page. You can enable her in Settings as a desktop doll in the corner of the screen: poke her, check your plan usage at a glance, or tap her to insert quick phrases. See <a href="guide.html#doll">Riesz doll</a> for details.</p>
+  <p>Riesz (莉思) is the mascot of Riesz Manager—the sleepy-looking girl with gray-green hair and cat ears on the app icon and sign-in page. You can enable her in Settings as a desktop doll in the corner of the screen: poke her, check your plan usage and API balances at a glance, or tap her to insert quick phrases. See <a href="guide.html#doll">Riesz doll</a> for details.</p>
 </section>
