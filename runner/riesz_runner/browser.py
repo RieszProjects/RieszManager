@@ -280,6 +280,8 @@ class ServerBrowser:
             ]
             if use_headless:
                 args.append("--headless=new")
+            if Path("/.dockerenv").exists():
+                args.extend(["--no-sandbox", "--disable-setuid-sandbox"])
             args.append("about:blank")
 
             log.info("starting server browser on 127.0.0.1:%d (%s)", self.port,

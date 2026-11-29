@@ -51,7 +51,7 @@
   <h2 id="what">What is Riesz Manager</h2>
   <p>Riesz Manager is a self-hosted web console that brings all AI coding agent sessions on a Linux host into a single browser interface. It works on desktop and mobile, and installs to your home screen as a standalone app (PWA).</p>
   <p>It currently supports five tools—<b>Claude Code</b>, <b>Codex</b>, <b>DeepSeek Harness (dsh)</b>, <b>Gemini CLI</b>, and <b>Antigravity (agy)</b>—with one-click handoff to continue the same conversation in another tool. For Claude Code, sessions map directly to your real transcripts in <code>~/.claude</code> and stay seamlessly interoperable with the terminal.</p>
-  <p>Because coding agents need the host's real environment (your toolchain, credentials, and file permissions), Riesz Manager splits its work between the host and containers: a lightweight host daemon called the runner (a systemd user service) drives all five agent harnesses, runs scheduled wake-ups and automatic recovery, hosts the persistent server browser, and manages the local computer node gateway, listening only on a Unix socket accessible to your user. The Django backend, frontend PWA, and nginx gateway run in Docker containers for sign-in, TOTP two-factor authentication, proxying, and Web Push notifications.</p>
+  <p>Riesz Manager supports two launch modes side by side: <b>Linux Host Mode</b> (default) runs the lightweight <code>runner</code> daemon directly on the Linux host so agents can use your full local toolchain and interoperate with terminal sessions; <b>Docker Isolated Mode</b> runs the <code>runner</code> and bundled agent CLIs inside Docker, confining access strictly to your mounted workspace directory and running across Linux, macOS, and Windows Docker Desktop.</p>
   <div class="gallery">
     <figure><img class="shot" src="../assets/shots/chat.webp" alt="Riesz Manager in a desktop browser: sessions grouped by project on the left, conversation with syntax highlighting and tool cards in the center, and the project file panel on the right" loading="lazy"><figcaption>Desktop interface: sessions grouped by project on the left, full conversation and tool cards in the middle, and project files on the right.</figcaption></figure>
     <figure><img class="shot" src="../assets/shots/mobile.webp" alt="Four mobile screenshots: home view, session view, left session list, and right project panel" loading="lazy"><figcaption>Mobile interface: swipe horizontally to open the session list and project panel, or install to your home screen.</figcaption></figure>
@@ -68,8 +68,8 @@
   </ul>
   <h2 id="before">Before You Begin</h2>
   <ul class="req">
-    <li><b>A Linux machine</b><span>Must run systemd and have at least one supported agent tool installed and configured (such as Claude Code; other tools can be added anytime).</span></li>
-    <li><b>Python and Docker</b><span>The host needs Python 3.10+ (for the runner) along with Docker and Docker Compose v2 (for the backend, frontend, and gateway).</span></li>
+    <li><b>Docker and Docker Compose v2</b><span>Required for both modes. In <b>Docker Isolated Mode</b>, Docker alone is enough to run everything on Linux, macOS, or Windows (Docker Desktop).</span></li>
+    <li><b>Linux host environment (Host Mode only)</b><span>To let agents use your full host toolchain and take over live terminal sessions, you need Linux with systemd, Python 3.10+, and at least one installed agent CLI.</span></li>
     <li><b>A workspace directory</b><span>Prepare a single parent directory for your code; each top-level subfolder inside it is recognized as a project.</span></li>
     <li><b>Domain and TLS termination (for external access)</b><span>The gateway listens only on localhost by default. You do not need a domain to try it locally, but external or phone access requires a domain and TLS terminator (such as Cloudflare Tunnel, Caddy, or nginx).</span></li>
   </ul>

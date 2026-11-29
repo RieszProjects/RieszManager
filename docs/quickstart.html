@@ -36,12 +36,10 @@
 <p class="lede">这一篇带你在一台Linux机器上把Riesz Manager跑起来，先在本机（或通过SSH转发）打开网页试用，并完成第一次对话；想从手机或外网访问、配置HTTPS等，看<a href="deploy.html">部署教程</a>。</p>
 
 <h2 id="before">准备工作</h2>
-<p>开始之前，请确认你要安装Riesz Manager的机器满足以下条件：</p>
+<p>Riesz Manager 支持两种启动模式：<b>Docker 隔离模式</b>（跨平台，支持 Linux / macOS / Windows Docker Desktop，代理只访问显式挂载的工作区目录）和 <b>Linux 宿主机直启模式</b>（默认，直接复用宿主机全部工具链与终端会话）。</p>
 <ul>
-  <li><b>操作系统</b>：Linux，带有systemd。</li>
-  <li><b>代理工具</b>：至少安装好一种支持的代理工具（本篇以 Claude Code 为例，确认当前用户下运行<code>claude</code>能正常对话；Codex、DeepSeek Harness、Gemini CLI 和 Antigravity 的安装见<a href="deploy.html#harnesses">部署教程：其他工具</a>）。</li>
-  <li><b>Python</b>：3.10或更新版本。</li>
-  <li><b>Docker</b>：已安装Docker Engine和Docker Compose v2，并且当前用户可以直接执行<code>docker</code>命令（将用户加入<code>docker</code>组后需要重新登录）。</li>
+  <li><b>Docker 隔离模式</b>：只需安装 Docker Engine / Docker Desktop（含 Docker Compose v2）。初始化时加 <code>--docker</code>，启动时直接跳过宿主机 runner 安装，运行 <code>./rieszctl up</code> 即可。</li>
+  <li><b>Linux 宿主机直启模式</b>：需要 Linux（带 systemd）、Python ≥ 3.10、Docker 与 Docker Compose v2，以及至少一种已安装好的代理 CLI（本篇以 Claude Code 为例，确认当前用户下运行<code>claude</code>能正常对话；Codex、DeepSeek Harness、Gemini CLI 和 Antigravity 的安装见<a href="deploy.html#harnesses">部署教程：其他工具</a>）。</li>
 </ul>
 <p>你可以在终端里运行下面几条命令来检查环境是否就绪：</p>
 <pre><code>claude --version
@@ -57,8 +55,9 @@ docker compose version</code></pre>
 cd RieszManager</code></pre>
   </li>
   <li>
-    <p>运行初始化脚本：</p>
-    <pre><code>./rieszctl init</code></pre>
+    <p>运行初始化脚本（Linux 宿主机模式直接运行 <code>./rieszctl init</code>；Docker 隔离模式运行 <code>./rieszctl init --docker</code>）：</p>
+    <pre><code>./rieszctl init              <span class="c"># Linux 宿主机模式（默认）</span>
+./rieszctl init --docker     <span class="c"># Docker 隔离模式（Linux / macOS / Windows）</span></code></pre>
     <p>这个命令会从<code>.env.example</code>生成权限为<code>600</code>的<code>.env</code>文件，并自动完成以下配置：</p>
     <ul>
       <li>随机生成<code>RIESZ_SECRET_KEY</code>和<code>RUNNER_TOKEN</code>。</li>
@@ -81,7 +80,7 @@ cd RieszManager</code></pre>
 <h2 id="start">启动</h2>
 <ol class="steps">
   <li>
-    <p>安装并启动runner服务：</p>
+    <p>（仅 Linux 宿主机模式）安装并启动宿主机 runner 服务；若使用 Docker 隔离模式请直接跳到下一步 <code>./rieszctl up</code>：</p>
     <pre><code>./rieszctl runner install</code></pre>
     <p>这条命令会在<code>runner/.venv</code>下创建Python虚拟环境并安装依赖，接着写入systemd用户服务<code>riesz-runner</code>并启动它。脚本还会尝试执行<code>loginctl enable-linger</code>，让服务在你注销SSH会话或机器重启后也能继续运行；如果当前用户没有权限执行这一步，终端会给出提示，按提示手动用<code>sudo</code>运行一次即可。</p>
   </li>

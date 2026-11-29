@@ -20,6 +20,18 @@
   <li><b>一个TLS终端</b>：Cloudflare Tunnel、Caddy、带证书的nginx等。不要把网关端口直接暴露到公网。</li>
 </ul>
 
+<h2 id="modes">两种启动模式：宿主机模式与 Docker 隔离模式</h2>
+<p>Riesz Manager 提供两套独立的 Compose 编排文件，由 <code>.env</code> 中的 <code>RIESZ_MODE</code>（或命令行参数 <code>--host</code> / <code>--docker</code>）切换，互不干扰：</p>
+<div class="wrap"><table style="--first-col: 10em">
+<tr><th>对比项</th><th>宿主机直启模式（<code>RIESZ_MODE=host</code>，默认）</th><th>Docker 隔离模式（<code>RIESZ_MODE=docker</code>）</th></tr>
+<tr><td>编排文件</td><td><code>docker-compose.yml</code> + 宿主机 systemd <code>riesz-runner</code></td><td><code>docker-compose.docker.yml</code>（4 个容器含 <code>runner</code>）</td></tr>
+<tr><td>支持平台</td><td>Linux（含 WSL2）</td><td>Linux、macOS（含 Apple Silicon）、Windows Docker Desktop</td></tr>
+<tr><td>文件访问边界</td><td>宿主机当前用户有权访问的全部目录与工具链</td><td>仅能访问挂载进 <code>/workspace</code> 的 <code>WORKSPACE_ROOT</code> 目录，天然隔离宿主机其他文件</td></tr>
+<tr><td>终端会话互通</td><td>支持实时旁观与一键接管宿主机终端里的 Claude Code 会话</td><td>仅管理容器内启动的会话；如需操作宿主机软件可配合 <code>riesz-node</code></td></tr>
+<tr><td>平滑重载与登录</td><td><code>./rieszctl runner reload</code></td><td><code>./rieszctl runner reload</code>（发 <code>SIGHUP</code> 原地重载）；<code>./rieszctl runner shell</code> 进入容器完成订阅登录</td></tr>
+</table></div>
+<p>Docker 隔离模式下，<code>runner</code> 与 <code>backend</code> 通过 Docker 命名卷 <code>runner_run</code> 共享 Unix socket，无需宿主机 socket 挂载；容器内的会话记录、定时唤醒、自动续跑状态与 CLI 凭据均持久化在仓库下的 <code>data/runner/</code> 目录中。构建时可通过 <code>RIESZ_DOCKER_CLAUDE</code>、<code>RIESZ_DOCKER_CODEX</code>、<code>RIESZ_DOCKER_DSH</code>、<code>RIESZ_DOCKER_GEMINI</code>、<code>RIESZ_DOCKER_AGY</code> 与 <code>RIESZ_DOCKER_BROWSER</code> 控制容器内预装的工具。</p>
+
 <h2 id="get-code">获取代码</h2>
 <p>克隆仓库并执行<code>init</code>生成初始配置文件：</p>
 <pre><code>git clone https://github.com/RieszProjects/RieszManager.git RieszManager
@@ -236,9 +248,11 @@ cd RieszManager
 <h2 id="env">环境变量参考</h2>
 <p>下面是<code>.env.example</code>中全部变量的说明。所有配置都写在同一份<code>.env</code>里，含有<code>$</code>的值必须用单引号包起来。</p>
 
-<h3 id="env-account">账号</h3>
+<h3 id="env-account">启动模式与账号</h3>
 <div class="wrap"><table style="--first-col: 16em">
 <tr><th>变量</th><th>默认值</th><th>说明</th></tr>
+<tr><td><code>RIESZ_MODE</code></td><td><code>host</code></td><td>启动模式：<code>host</code>（Linux 宿主机 runner，使用 <code>docker-compose.yml</code>）或 <code>docker</code>（全 Docker 隔离模式，使用 <code>docker-compose.docker.yml</code>）</td></tr>
+<tr><td><code>RIESZ_DOCKER_*</code></td><td>Claude/Codex/dsh/Gemini <code>true</code>；AGY/Browser <code>false</code></td><td>仅在 <code>docker</code> 模式构建 <code>runner</code> 镜像时生效，按需开关预装 CLI 与容器内 Chromium（<code>RIESZ_DOCKER_CLAUDE</code> / <code>CODEX</code> / <code>DSH</code> / <code>GEMINI</code> / <code>AGY</code> / <code>BROWSER</code>）</td></tr>
 <tr><td><code>RIESZ_USERNAME</code></td><td><code>admin</code></td><td>登录用户名</td></tr>
 <tr><td><code>RIESZ_PASSWORD</code></td><td><code>change-me-please</code></td><td>明文登录密码（<code>./rieszctl init</code>会生成随机临时密码）</td></tr>
 <tr><td><code>RIESZ_PASSWORD_HASH</code></td><td>（注释，未启用）</td><td>推荐使用的密码哈希，由<code>./rieszctl hash-password</code>生成；设置后优先于<code>RIESZ_PASSWORD</code></td></tr>

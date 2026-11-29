@@ -51,7 +51,7 @@
   <h2 id="what">Riesz Manager 是什么</h2>
   <p>Riesz Manager 是一个自部署的网页控制台，把一台 Linux 主机上的多种 AI 编程代理会话收进同一个浏览器界面。电脑和手机都能使用，手机上还可以安装到主屏幕作为独立应用（PWA）。</p>
   <p>目前支持 <b>Claude Code</b>、<b>Codex</b>、<b>DeepSeek Harness（dsh）</b>、<b>Gemini CLI</b> 与 <b>Antigravity（agy）</b> 五种工具，并支持在任意工具之间一键交接继续同一段对话。对于 Claude Code，网页里的会话直接对应本机 <code>~/.claude</code> 中的真实记录，随时可以和终端无缝互通。</p>
-  <p>因为编程代理必须运行在宿主机的真实环境里（需要你的工具链、凭据和文件权限），Riesz Manager 分成宿主机和容器两部分协同工作：宿主机运行一个名为 runner 的轻量化守护进程（systemd 用户服务），负责驱动五种代理进程、执行定时唤醒与自动恢复、托管服务器常驻浏览器和本地电脑节点网关，并仅监听当前用户可访问的 Unix socket；Django 后端、前端网页（PWA）和网关运行在 Docker 容器里，负责登录鉴权、TOTP 两步验证、代理转发与 Web Push 推送。</p>
+  <p>Riesz Manager 提供两种部署模式，按需选择：<b>Linux 宿主机直启模式</b>（默认）在宿主机运行轻量级 <code>runner</code> 守护进程，完整复用宿主机工具链并与终端会话互通；<b>Docker 隔离模式</b>把 <code>runner</code> 与内置代理 CLI 一并放进容器，只访问显式挂载的工作区目录，兼顾安全隔离与跨平台（Linux、macOS 与 Windows Docker Desktop 均可直接启动）。</p>
   <div class="gallery">
     <figure><img class="shot" src="assets/shots/chat.webp" alt="桌面浏览器里的 Riesz Manager 界面：左侧按项目列出会话，中间是带代码高亮和工具卡片的对话，右侧是项目的文件面板" loading="lazy"><figcaption>电脑端界面：左侧按项目归类全部会话，中间完整渲染对话与工具调用卡片，右侧是项目文件树。</figcaption></figure>
     <figure><img class="shot" src="assets/shots/mobile.webp" alt="四张手机截图：首页、会话、左侧会话列表、右侧项目面板" loading="lazy"><figcaption>手机端界面：横滑打开会话列表和项目面板，支持安装到主屏幕。</figcaption></figure>
@@ -68,8 +68,8 @@
   </ul>
   <h2 id="before">在开始之前</h2>
   <ul class="req">
-    <li><b>一台 Linux 机器</b><span>需要带有 systemd，并且至少已经安装并配置好一种支持的代理工具（如已登录的 Claude Code，其余工具可按需安装）。</span></li>
-    <li><b>Python 与 Docker 环境</b><span>宿主机需安装 Python 3.10+（运行 runner），以及 Docker 与 Docker Compose v2（运行后端、前端和网关）。</span></li>
+    <li><b>Docker 与 Docker Compose v2</b><span>两种模式都需要。若使用 <b>Docker 隔离模式</b>，在 Linux、macOS 或 Windows（Docker Desktop）上只需安装 Docker 即可全部运行。</span></li>
+    <li><b>Linux 宿主机环境（仅宿主机直启模式）</b><span>如果希望代理直接使用宿主机全部工具链并接管终端会话，需要 Linux（带 systemd）、Python 3.10+ 以及至少一个已安装的代理 CLI。</span></li>
     <li><b>工作区文件夹</b><span>准备一个统一的目录存放代码，它下面的每一个一级子文件夹会被识别为一个项目。</span></li>
     <li><b>域名与 TLS 终端（外网访问时）</b><span>网关默认只监听本机。仅在本机试用不需要域名；从手机或外网访问需准备域名并配置 TLS 终端（如 Cloudflare Tunnel、Caddy 或 nginx）。</span></li>
   </ul>

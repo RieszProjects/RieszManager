@@ -81,14 +81,32 @@
 
 ## 快速开始
 
-需要：**Linux（带 systemd）**、**Python ≥ 3.10**、**Docker 与 Docker Compose v2**，以及至少一个已登录或配好 API key 的代理工具（如 `claude`）。
+提供**两种启动模式**，互不干扰，按需选择：
+
+### 模式 A：Docker 隔离模式（Linux / macOS / Windows 通用）
+
+`runner` 与全部 Web 服务均运行在 Docker 中，容器只访问你显式挂载的 `WORKSPACE_ROOT` 目录，天然隔离宿主机其他文件，且支持 Apple Silicon Mac 与 Windows Docker Desktop。只需安装 **Docker 与 Docker Compose v2**：
 
 ```bash
 git clone https://github.com/RieszProjects/RieszManager.git && cd RieszManager
-./rieszctl init              # 生成 .env（随机密钥与临时密码）
+./rieszctl init --docker     # 生成 .env（RIESZ_MODE=docker，自动生成随机密钥与临时密码）
+$EDITOR .env                 # 设置 WORKSPACE_ROOT（本机代码目录）和 RIESZ_PUBLIC_ORIGIN
+./rieszctl up                # 构建并启动全部 4 个容器（runner + backend + frontend + gateway）
+./rieszctl status            # 检查健康状态
+```
+
+> Windows（无 Bash 时）可直接从 `.env.example` 复制为 `.env`，设 `RIESZ_MODE=docker`、`WORKSPACE_ROOT` 与随机密钥后执行 `docker compose -f docker-compose.docker.yml up -d --build`。如需在容器内登录 Claude / Codex 订阅，执行 `./rieszctl runner shell` 即可进入容器完成登录（持久化保存在 `./data/runner/`）；只用 API key 则直接在网页「设置 → 模型 API」中配置。
+
+### 模式 B：Linux 宿主机直启模式（默认，完整宿主机环境）
+
+`runner` 直接运行在 Linux 宿主机（`systemd` 用户服务），可直接使用宿主机全部工具链、凭据，并与终端里的 Claude Code 会话无缝互通。需要 **Linux（带 systemd）**、**Python ≥ 3.10**、**Docker 与 Docker Compose v2** 及至少一个代理 CLI：
+
+```bash
+git clone https://github.com/RieszProjects/RieszManager.git && cd RieszManager
+./rieszctl init              # 生成 .env（RIESZ_MODE=host，随机密钥与临时密码）
 $EDITOR .env                 # 至少设置 WORKSPACE_ROOT 和 RIESZ_PUBLIC_ORIGIN
 ./rieszctl runner install    # 安装并启动宿主机 runner（systemd 用户服务）
-./rieszctl up                # 构建并启动容器
+./rieszctl up                # 构建并启动 Web 容器
 ./rieszctl status            # 检查各组件与健康状态
 ```
 
@@ -122,15 +140,17 @@ $EDITOR .env                 # 至少设置 WORKSPACE_ROOT 和 RIESZ_PUBLIC_ORIG
 | `frontend/` | Vite + React + MUI 前端，支持桌面端与手机 PWA |
 | `client/riesz-node/` | 跨平台受控个人电脑节点客户端（Windows / macOS / Linux / WSL） |
 | `nginx/` | 容器网关配置 |
+| `docker-compose.yml` / `docker-compose.docker.yml` | Linux 宿主机模式与跨平台全 Docker 隔离模式的编排文件 |
 | `docs/` | GitHub Pages 中英双语文档站（源文件在 `docs/_src/`） |
-| `rieszctl` | 一体化安装、平滑重载、会话操作与运维脚本 |
+| `rieszctl` | 一体化安装、双模式管理、平滑重载与运维脚本 |
 
 ---
 
 ## 常用命令
 
 ```bash
-./rieszctl runner reload     # 等所有托管会话空闲后平滑重载 runner（推荐）
+./rieszctl runner reload     # 等所有托管会话空闲后平滑重载 runner（两种模式均支持）
+./rieszctl runner shell      # （Docker 模式）进入 runner 容器交互终端，用于登录订阅等
 ./rieszctl runner logs       # 查看 runner 日志
 ./rieszctl logs backend      # 查看后端容器日志
 ./rieszctl hash-password     # 生成密码哈希写入 RIESZ_PASSWORD_HASH

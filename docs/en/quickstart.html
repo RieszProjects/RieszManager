@@ -36,12 +36,10 @@
 <p class="lede">This guide walks you through getting Riesz Manager running on a Linux machine, opening the web UI locally (or over SSH port forwarding), and starting your first conversation. To access it from your phone or over the internet, or to set up HTTPS, see the <a href="deploy.html">Deployment Guide</a>.</p>
 
 <h2 id="before">Prerequisites</h2>
-<p>Before you begin, make sure the machine where you are installing Riesz Manager meets these requirements:</p>
+<p>Riesz Manager supports two launch modes: <b>Docker Isolated Mode</b> (cross-platform across Linux, macOS, and Windows Docker Desktop; agents only see the mounted workspace directory) and <b>Linux Host Mode</b> (default; full host toolchain and terminal session takeover).</p>
 <ul>
-  <li><b>Operating system</b>: Linux with systemd.</li>
-  <li><b>Agent tool</b>: At least one supported tool installed and configured (this guide uses Claude Code as the example—make sure running <code>claude</code> works as the current user; see <a href="deploy.html#harnesses">Deployment: Other tools</a> for Codex, DeepSeek Harness, Gemini CLI, and Antigravity).</li>
-  <li><b>Python</b>: 3.10 or newer.</li>
-  <li><b>Docker</b>: Docker Engine and Docker Compose v2 installed, and the current user can run <code>docker</code> commands directly (log out and back in after adding your user to the <code>docker</code> group).</li>
+  <li><b>Docker Isolated Mode</b>: Only Docker Engine / Docker Desktop with Docker Compose v2 is required. Pass <code>--docker</code> to <code>./rieszctl init</code>, skip host runner installation, and start everything with <code>./rieszctl up</code>.</li>
+  <li><b>Linux Host Mode</b>: Linux with systemd, Python 3.10+, Docker and Docker Compose v2, and at least one supported agent CLI installed (this guide uses Claude Code as the example—make sure running <code>claude</code> works as the current user; see <a href="deploy.html#harnesses">Deployment: Other tools</a> for Codex, DeepSeek Harness, Gemini CLI, and Antigravity).</li>
 </ul>
 <p>You can run these commands in a terminal to check your environment:</p>
 <pre><code>claude --version
@@ -57,8 +55,9 @@ docker compose version</code></pre>
 cd RieszManager</code></pre>
   </li>
   <li>
-    <p>Run the initialization script:</p>
-    <pre><code>./rieszctl init</code></pre>
+    <p>Run the initialization script (use <code>./rieszctl init</code> for Linux Host Mode, or <code>./rieszctl init --docker</code> for Docker Isolated Mode):</p>
+    <pre><code>./rieszctl init              <span class="c"># Linux Host Mode (default)</span>
+./rieszctl init --docker     <span class="c"># Docker Isolated Mode (Linux / macOS / Windows)</span></code></pre>
     <p>This creates a <code>.env</code> file (mode <code>600</code>) from <code>.env.example</code> and automatically configures the following:</p>
     <ul>
       <li>Generates random values for <code>RIESZ_SECRET_KEY</code> and <code>RUNNER_TOKEN</code>.</li>
@@ -81,7 +80,7 @@ cd RieszManager</code></pre>
 <h2 id="start">Start the Services</h2>
 <ol class="steps">
   <li>
-    <p>Install and start the runner service:</p>
+    <p>(Linux Host Mode only) Install and start the host runner service; in Docker Isolated Mode skip straight to <code>./rieszctl up</code>:</p>
     <pre><code>./rieszctl runner install</code></pre>
     <p>This creates a Python virtual environment under <code>runner/.venv</code>, installs its dependencies, writes the systemd user service <code>riesz-runner</code>, and starts it. The script also tries to run <code>loginctl enable-linger</code> so the service keeps running after you close your SSH session or reboot the machine. If your user doesn't have permission for that step, the terminal will print instructions on how to run it once manually with <code>sudo</code>.</p>
   </li>
