@@ -12,7 +12,7 @@ import { Markdown } from "@/components/Markdown";
 import { languageFor } from "@/lib/language";
 import { toast, useUi } from "@/store/ui";
 import { useSessionContext } from "../SessionContext";
-import { ReadBody, ReadInlinePreview, ReadOpenButton } from "./ReadPreview";
+import { ReadBody } from "./ReadPreview";
 import { isSendFile, SentFiles } from "./SentFiles";
 import { mcpParts, toolMeta } from "./toolMeta";
 
@@ -206,7 +206,7 @@ function body(tool: ToolBlockType): ReactNode {
     case "Agent":
       return <TaskBody input={input} result={result} />;
     case "Read":
-      return <ReadBody input={input} result={result} />;
+      return <ReadBody toolId={tool.id} input={input} result={result} />;
     case "Grep":
     case "Glob":
     case "WebSearch":
@@ -390,21 +390,17 @@ function ToolBlockImpl({ tool }: { tool: ToolBlockType }) {
   const mcp = mcpParts(tool.name);
   return (
     <div className={`rz-tool${error ? " error" : ""}${pending ? " pending" : ""}${terminated ? " terminated" : ""}${open ? " open" : ""}`}>
-      <div className="rz-tool-head-row">
-        <button type="button" className="rz-tool-head" onClick={() => setOpen(!open)}>
-          <span className="rz-tool-icon">
-            {pending ? <LoaderCircle size={15} className="spin" /> : terminated ? <CircleSlash size={15} /> : error ? <TriangleAlert size={15} /> : <Icon size={15} />}
-          </span>
-          <span className="rz-tool-label">{rieszLabel(tool.name) ?? meta.label}</span>
-          {mcp && !rieszLabel(tool.name) && <span className="rz-tool-server">{mcp.server}</span>}
-          <span className="rz-tool-summary mono">{meta.summary}</span>
-          {terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
-          <ChevronRight size={14} className="rz-chevron" />
-        </button>
-        {tool.name === "Read" && <ReadOpenButton tool={tool} />}
-      </div>
+      <button type="button" className="rz-tool-head" onClick={() => setOpen(!open)}>
+        <span className="rz-tool-icon">
+          {pending ? <LoaderCircle size={15} className="spin" /> : terminated ? <CircleSlash size={15} /> : error ? <TriangleAlert size={15} /> : <Icon size={15} />}
+        </span>
+        <span className="rz-tool-label">{rieszLabel(tool.name) ?? meta.label}</span>
+        {mcp && !rieszLabel(tool.name) && <span className="rz-tool-server">{mcp.server}</span>}
+        <span className="rz-tool-summary mono">{meta.summary}</span>
+        {terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
+        <ChevronRight size={14} className="rz-chevron" />
+      </button>
       {(tool.name === "Agent" || tool.name === "Task") && <SubagentBar tool={tool} />}
-      {tool.name === "Read" && <ReadInlinePreview tool={tool} />}
       {isSendFile(tool.name) && <SentFiles tool={tool} />}
       {rieszTool(tool.name) === "note_write" && <NoteShortcut tool={tool} />}
       {(rieszTool(tool.name) === "browser_task" || rieszTool(tool.name)?.startsWith("subagent_")) && <ChildSessionLink tool={tool} />}

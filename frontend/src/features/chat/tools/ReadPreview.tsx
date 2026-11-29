@@ -1,17 +1,20 @@
 /**
- * Rich previews and parsed rendering for files an agent opens with the Read tool:
- * - Images and audio preview inline directly under the tool card (even when the harness omits base64 data).
- * - HTML and PDF files show a one-click preview button opening in FileViewer.
- * - Text, Markdown, and code files strip harness line-number prefixes and render as Markdown or highlighted code.
+ * Parsed, inline rendering inside an expanded Read tool card:
+ * - Images render directly in the expanded body (clickable to zoom in Gallery), resolving workspace
+ *   paths synchronously via /api/files/raw and non-workspace artifact files via open-file.
+ * - Audio renders an inline <audio> player; HTML and PDF render directly in an inline preview frame.
+ * - Markdown renders formatted content (with source toggle); code renders syntax-highlighted with real startLine.
  */
-import { Code2, ExternalLink, Eye, FileText, Globe } from "lucide-react";
-import { useState } from "react";
-import { api, imageUrl, readPreviewUrl } from "@/api/client";
-import type { ToolBlock, ToolResult } from "@/api/types";
+import { Code2, Eye } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, fileRawUrl, imageUrl, readPreviewUrl } from "@/api/client";
+import type { ToolResult } from "@/api/types";
 import { CodeBlock } from "@/components/CodeBlock";
 import { Markdown } from "@/components/Markdown";
 import { languageFor } from "@/lib/language";
-import { toast, useUi } from "@/store/ui";
+import { PREVIEW_SANDBOX, viewUrl } from "@/lib/viewLink";
+import { useApp } from "@/store/app";
+import { useUi } from "@/store/ui";
 import { useSessionContext } from "../SessionContext";
 import { normalizePath } from "./SentFiles";
 
@@ -35,6 +38,18 @@ export function resolveReadPath(input: Record<string, unknown>, cwd: string | nu
   return normalizePath(raw);
 }
 
+/** Map an absolute path inside workspaceRoot directly to `{ project, path }` for /api/files/raw. */
+function workspaceTarget(absPath: string, workspaceRoot: string | null | undefined): { project: string; path: string } | null {
+  if (!workspaceRoot || !absPath.startsWith("/")) return null;
+  const root = normalizePath(workspaceRoot).replace(/\/$/, "");
+  if (!root || !absPath.startsWith(`${root}/`)) return null;
+  const rel = absPath.slice(root.length + 1);
+  if (!rel) return null;
+  const slash = rel.indexOf("/");
+  if (slash < 0) return { project: "__root__", path: rel };
+  return { project: rel.slice(0, slash), path: rel.slice(slash + 1) };
+}
+
 interface ParsedRead {
   content: string;
   startLine: number;
@@ -46,9 +61,8 @@ const NUMBERED_LINE = /^\s*(\d+)(?:→|: |\t)(.*)$/;
 
 export function parseReadOutput(raw: string, offsetHint?: unknown): ParsedRead {
   let text = raw.replace(/\r\n/g, "\n");
-  // Strip Claude Code's appended <system-reminder> metadata block if present.
   text = text.replace(/\n*<system-reminder>[\s\S]*?<\/system-reminder>\s*$/g, "");
-  // Strip Antigravity timestamps / range header lines.
+
   let rangeLabel: string | null = null;
   let startLine = typeof offsetHint === "number" && Number.isFinite(offsetHint) && offsetHint > 0 ? Math.floor(offsetHint) : 1;
 
@@ -70,7 +84,6 @@ export function parseReadOutput(raw: string, offsetHint?: unknown): ParsedRead {
     return { content: "", startLine, rangeLabel, isBinaryNotice: true };
   }
 
-  // Strip leading line numbers only when lines consistently match numbered output.
   const nonEmpty = bodyLines.filter((l) => l.length > 0);
   if (nonEmpty.length > 0) {
     const parsed: { num: number; rest: string }[] = [];
@@ -113,58 +126,51 @@ export function parseReadOutput(raw: string, offsetHint?: unknown): ParsedRead {
   return { content: bodyText, startLine, rangeLabel, isBinaryNotice: false };
 }
 
-async function openReadFile(sessionId: string, absPath: string, openFile: (t: { project: string; path: string }) => void) {
-  try {
-    const res = await api<{ project: string; path: string }>(`sessions/${sessionId}/open-file`, { body: { path: absPath } });
-    openFile(res);
-  } catch (err) {
-    toast((err as Error).message || "无法打开文件", "error");
-  }
+/** Resolve `{ project, path }` for a Read file path: workspace files synchronously, artifacts via open-file. */
+function useResolvedTarget(sessionId: string, absPath: string, enabled: boolean): { target: { project: string; path: string } | null; failed: boolean } {
+  const workspaceRoot = useApp((s) => s.config?.workspaceRoot);
+  const direct = enabled ? workspaceTarget(absPath, workspaceRoot) : null;
+  const [resolved, setResolved] = useState<{ project: string; path: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!enabled || direct || !sessionId || !absPath.startsWith("/")) {
+      setResolved(null);
+      setFailed(false);
+      return;
+    }
+    let active = true;
+    setResolved(null);
+    setFailed(false);
+    api<{ project: string; path: string }>(`sessions/${sessionId}/open-file`, { body: { path: absPath } })
+      .then((res) => { if (active) setResolved(res); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [sessionId, absPath, enabled, direct]);
+
+  return { target: direct ?? resolved, failed };
 }
 
-/** Compact button on a Read tool header row to open the file in FileViewer. */
-export function ReadOpenButton({ tool }: { tool: ToolBlock }) {
-  const { sessionId, cwd } = useSessionContext();
-  const openFile = useUi((s) => s.openFile);
-  const absPath = resolveReadPath((tool.input ?? {}) as Record<string, unknown>, cwd);
-  if (!sessionId || !absPath.startsWith("/") || tool.result?.isError) return null;
-  return (
-    <button
-      type="button"
-      className="rz-tool-head-action"
-      title="在文件查看器中打开"
-      onClick={() => void openReadFile(sessionId, absPath, openFile)}
-    >
-      <ExternalLink size={12} />
-      <span>查看</span>
-    </button>
-  );
-}
-
-/** Inline preview rendered directly under a Read card (visible without expanding). */
-export function ReadInlinePreview({ tool }: { tool: ToolBlock }) {
-  const { sessionId, cwd } = useSessionContext();
+function ReadImageBody({ sessionId, absPath, toolId, result }: { sessionId: string; absPath: string; toolId: string; result: ToolResult }) {
   const openGallery = useUi((s) => s.openGallery);
-  const openFile = useUi((s) => s.openFile);
-  const [broken, setBroken] = useState(false);
+  const hasEmbedded = Boolean(result.images?.length);
+  const { target, failed } = useResolvedTarget(sessionId, absPath, !hasEmbedded);
+  const [imgError, setImgError] = useState(false);
+  const fileName = absPath.split("/").pop() || "图片";
 
-  const result = tool.result;
-  if (!result || result.isError) return null;
+  useEffect(() => {
+    setImgError(false);
+  }, [absPath, toolId, target?.project, target?.path]);
 
-  const absPath = resolveReadPath((tool.input ?? {}) as Record<string, unknown>, cwd);
-  const fileName = absPath.split("/").pop() || "文件";
-
-  // 1. Images embedded directly in the tool result (e.g. Claude Code / ACP).
-  if (result.images?.length) {
+  if (hasEmbedded) {
     const urls = result.images.map((m) => imageUrl(sessionId, m.ref));
     return (
-      <div className="rz-sent rz-read-inline">
+      <div className="rz-tool-images">
         {result.images.map((img, i) => (
           <button
             key={img.ref}
             type="button"
-            className="rz-sent-image"
-            title={fileName}
+            className="rz-image-thumb"
             aria-label={`查看大图：${fileName}`}
             onClick={() => openGallery({ urls, index: i })}
           >
@@ -175,54 +181,117 @@ export function ReadInlinePreview({ tool }: { tool: ToolBlock }) {
     );
   }
 
-  if (!absPath.startsWith("/") || !sessionId) return null;
+  const url = target
+    ? fileRawUrl(target.project, target.path, false, toolId)
+    : failed && sessionId && absPath.startsWith("/")
+      ? readPreviewUrl(sessionId, absPath, toolId)
+      : null;
 
-  // 2. Image file read by harnesses that don't embed base64 in tool_result (Antigravity, Codex, dsh).
-  if (IMAGE_EXT.test(absPath) && !broken) {
-    const url = readPreviewUrl(sessionId, absPath, tool.id);
-    return (
-      <div className="rz-sent rz-read-inline">
-        <button
-          type="button"
-          className="rz-sent-image"
-          title={fileName}
-          aria-label={`查看大图：${fileName}`}
-          onClick={() => openGallery({ urls: [url], index: 0 })}
-        >
-          <img src={url} alt={fileName} loading="lazy" onError={() => setBroken(true)} />
-        </button>
-      </div>
-    );
+  if (!url || imgError) {
+    return <div className="rz-tool-empty">{imgError || failed ? "图片文件不存在或无法预览" : "加载图片中…"}</div>;
   }
 
-  // 3. Audio file read by the agent.
-  if (AUDIO_EXT.test(absPath) && !broken) {
-    const url = readPreviewUrl(sessionId, absPath, tool.id);
-    return (
-      <div className="rz-read-audio">
-        <audio controls preload="metadata" src={url} onError={() => setBroken(true)} />
-      </div>
-    );
-  }
-
-  // 4. HTML or PDF file: compact one-click preview bar into FileViewer.
-  if (HTML_EXT.test(absPath) || PDF_EXT.test(absPath)) {
-    const isHtml = HTML_EXT.test(absPath);
-    return (
-      <button type="button" className="rz-child-link" onClick={() => void openReadFile(sessionId, absPath, openFile)}>
-        {isHtml ? <Globe size={13} /> : <FileText size={13} />}
-        <span>{isHtml ? "打开网页预览" : "打开 PDF 预览"} · {fileName}</span>
+  return (
+    <div className="rz-tool-images">
+      <button
+        type="button"
+        className="rz-image-thumb"
+        aria-label={`查看大图：${fileName}`}
+        onClick={() => openGallery({ urls: [url], index: 0 })}
+      >
+        <img src={url} alt={fileName} loading="lazy" onError={() => setImgError(true)} />
       </button>
-    );
-  }
-
-  return null;
+    </div>
+  );
 }
 
-/** Parsed body shown when the user expands a Read tool card. */
-export function ReadBody({ input, result }: { input: Record<string, unknown>; result: ToolResult | null }) {
+function ReadAudioBody({ sessionId, absPath, toolId }: { sessionId: string; absPath: string; toolId: string }) {
+  const { target, failed } = useResolvedTarget(sessionId, absPath, true);
+  const [broken, setBroken] = useState(false);
+  const url = target
+    ? fileRawUrl(target.project, target.path, false, toolId)
+    : failed && sessionId && absPath.startsWith("/")
+      ? readPreviewUrl(sessionId, absPath, toolId)
+      : null;
+
+  if (!url || broken) {
+    return <div className="rz-tool-empty">{broken || failed ? "音频文件不存在或无法播放" : "加载音频中…"}</div>;
+  }
+  return (
+    <div className="rz-read-audio">
+      <audio controls preload="metadata" src={url} onError={() => setBroken(true)} />
+    </div>
+  );
+}
+
+function ReadPdfBody({ sessionId, absPath, toolId }: { sessionId: string; absPath: string; toolId: string }) {
+  const { target, failed } = useResolvedTarget(sessionId, absPath, true);
+  if (failed) return <div className="rz-tool-empty">PDF 文件不存在或无法预览</div>;
+  if (!target) return <div className="rz-tool-empty">加载 PDF 中…</div>;
+  return (
+    <iframe
+      className="rz-read-iframe"
+      src={fileRawUrl(target.project, target.path, false, toolId)}
+      title={absPath.split("/").pop() || "PDF"}
+    />
+  );
+}
+
+function ReadHtmlBody({
+  sessionId,
+  absPath,
+  parsed,
+}: {
+  sessionId: string;
+  absPath: string;
+  parsed: ParsedRead;
+}) {
+  const { target, failed } = useResolvedTarget(sessionId, absPath, true);
+  const [pageUrl, setPageUrl] = useState<string | null>(null);
+  const [showSource, setShowSource] = useState(false);
+
+  useEffect(() => {
+    if (!target) {
+      setPageUrl(null);
+      return;
+    }
+    let active = true;
+    viewUrl(target.project, target.path)
+      .then((u) => { if (active) setPageUrl(u); })
+      .catch(() => { if (active) setPageUrl(null); });
+    return () => { active = false; };
+  }, [target]);
+
+  const canRender = Boolean(pageUrl && !failed);
+  return (
+    <>
+      {canRender && (
+        <div className="rz-read-bar">
+          {parsed.rangeLabel && <span className="rz-tool-note">{parsed.rangeLabel}</span>}
+          <span className="rz-spacer" />
+          <button type="button" className="rz-subagent-btn" onClick={() => setShowSource((v) => !v)}>
+            {showSource ? <><Eye size={12} /> 渲染网页</> : <><Code2 size={12} /> 查看源码</>}
+          </button>
+        </div>
+      )}
+      {canRender && !showSource && pageUrl ? (
+        <iframe
+          className="rz-read-iframe"
+          src={pageUrl}
+          sandbox={PREVIEW_SANDBOX}
+          title={absPath.split("/").pop() || "HTML"}
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <CodeBlock code={parsed.content} language="xml" lineNumbers startLine={parsed.startLine} maxHeight={420} />
+      )}
+    </>
+  );
+}
+
+/** Parsed body shown directly inside an expanded Read tool card. */
+export function ReadBody({ toolId, input, result }: { toolId: string; input: Record<string, unknown>; result: ToolResult | null }) {
   const { sessionId, cwd } = useSessionContext();
-  const openFile = useUi((s) => s.openFile);
   const [showSource, setShowSource] = useState(false);
 
   if (!result) return null;
@@ -232,20 +301,21 @@ export function ReadBody({ input, result }: { input: Record<string, unknown>; re
 
   const absPath = resolveReadPath(input, cwd);
   const parsed = parseReadOutput(result.text ?? "", input.offset ?? input.StartLine);
-  const isMedia = Boolean(result.images?.length) || IMAGE_EXT.test(absPath) || AUDIO_EXT.test(absPath);
+
+  if (result.images?.length || IMAGE_EXT.test(absPath)) {
+    return <ReadImageBody sessionId={sessionId} absPath={absPath} toolId={toolId} result={result} />;
+  }
+  if (AUDIO_EXT.test(absPath)) {
+    return <ReadAudioBody sessionId={sessionId} absPath={absPath} toolId={toolId} />;
+  }
+  if (PDF_EXT.test(absPath) && (parsed.isBinaryNotice || !parsed.content.trim())) {
+    return <ReadPdfBody sessionId={sessionId} absPath={absPath} toolId={toolId} />;
+  }
+  if (HTML_EXT.test(absPath)) {
+    return <ReadHtmlBody sessionId={sessionId} absPath={absPath} parsed={parsed} />;
+  }
 
   if (parsed.isBinaryNotice || !parsed.content.trim()) {
-    if (isMedia) {
-      return absPath.startsWith("/") ? (
-        <div className="rz-read-bar">
-          <span className="rz-tool-note">{absPath}</span>
-          <span className="rz-spacer" />
-          <button type="button" className="rz-subagent-btn" onClick={() => void openReadFile(sessionId, absPath, openFile)}>
-            在查看器中打开
-          </button>
-        </div>
-      ) : null;
-    }
     return <div className="rz-tool-empty">（无输出）</div>;
   }
 
