@@ -276,6 +276,25 @@ class ElicitationTest(unittest.IsolatedAsyncioTestCase):
         await driver.flush()
         self.assertIn('"action": "decline"', driver.last_assistant_text())
 
+    async def test_permission_timeout_auto_declines_without_hanging(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(
+            agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass",
+            permission_timeout=0.3,
+        )
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+        await driver.send("question")
+        deadline = time.time() + 10
+        while not driver.sink.of("result"):
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await driver.flush()
+        self.assertEqual(driver.permissions, {})
+        self.assertIn('"action": "decline"', driver.last_assistant_text())
+        notices = [it["text"] for it in driver.items.items if it.get("kind") == "notice"]
+        self.assertTrue(any("没有回答" in n or "没有回应" in n for n in notices), notices)
+
 
 class QueueAndInterruptTest(unittest.IsolatedAsyncioTestCase):
     async def test_coalesces_multiple_queued_messages_into_one_turn_and_supports_cancel(self):

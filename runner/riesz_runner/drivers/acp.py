@@ -726,7 +726,9 @@ class AcpDriver(Driver):
     async def _notification(self, method: str, params: Any) -> None:
         if method != "session/update":
             return
-        self._last_update = time.monotonic()
+        now_mono = time.monotonic()
+        self._last_update = now_mono
+        self.last_event_at = now_mono
         u = (params or {}).get("update") or {}
         kind = u.get("sessionUpdate")
         if (kind in ("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan")

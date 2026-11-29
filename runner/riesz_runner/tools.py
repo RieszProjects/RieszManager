@@ -548,6 +548,7 @@ class SubagentWatcher:
         self._deferred: dict[str, dict[str, Any]] = {}
         self._known_prompted: set[str] = set()
         self._last_parent_msg: dict[str, tuple[str, str]] = {}
+        self._recovery_failed_at: dict[str, float] = {}
         self._last_sweep = 0.0
         self._locks: dict[str, asyncio.Lock] = {}
         self._in_flight: set[str] = set()
@@ -648,8 +649,8 @@ class SubagentWatcher:
         start = time.time()
         seen_work = False
         while time.time() - start < seconds:
-            if self.hub.quota_fallback.resuming(child):
-                # Its turn failed on quota and is being carried on (on DeepSeek): the reply is still to come.
+            if self.hub.quota_fallback.resuming(child) or self.hub.auto_resume.is_recovering(child):
+                # Its turn hit quota or a transient crash and is being carried on automatically: keep waiting.
                 seen_work = True
                 await asyncio.sleep(1.5)
                 continue
@@ -707,6 +708,8 @@ class SubagentWatcher:
         if not parent:
             return
         _announce(self.hub, parent)
+        if self.hub.auto_resume.is_recovering(child):
+            return                                  # auto-resume is retrying this transient failure
         ev = self._sync.get(child)
         if ev is not None:
             self._sync_saw_result.add(child)
@@ -720,12 +723,44 @@ class SubagentWatcher:
         if not parent:
             return
         _announce(self.hub, parent)
+        if self.hub.auto_resume.is_recovering(child):
+            return                                  # auto-resume is restarting this crashed/OOM'd subagent
+        if time.monotonic() - self._recovery_failed_at.get(child, 0.0) < 5.0:
+            return                                  # notify_recovery_failed already escalated this exact exit
         ev = self._sync.get(child)
         if ev is not None:
             self._sync_saw_result.add(child)
             ev.set()
             return
         _keep(asyncio.get_running_loop().create_task(self._deliver_exit(child, event)))
+
+    def notify_recovery_failed(self, child: str, reason: str) -> bool:
+        """Escalates to the parent once bounded automatic subagent retries are exhausted."""
+        parent, pref = self._parent_of(child)
+        if not parent:
+            return False
+        self._deferred.pop(child, None)
+        self._recovery_failed_at[child] = time.monotonic()
+        ev = self._sync.get(child)
+        if ev is not None:
+            self._sync_saw_result.add(child)
+            ev.set()
+            return True
+        label = "浏览器任务" if pref.get("browser") else "子代理"
+        msg = f"[{label} {child[:8]} 遇到异常（{reason}），自动重试仍未能恢复；如需继续请用 subagent_send 接着发消息]"
+        self._pending[child] = {
+            "parent": parent, "header": "", "text": msg, "key": None,
+            "is_exit_error": True, "attempts": 0, "next_at": 0.0, "created_at": time.time(),
+        }
+        self._save()
+        self._wakeup.set()
+        with contextlib.suppress(RuntimeError):
+            _keep(asyncio.get_running_loop().create_task(self._deliver_pending(child)))
+        return True
+
+    async def _deliver_pending(self, child: str) -> None:
+        async with self._lock(child):
+            await self._attempt_send(child)
 
     def notify_interrupted(self, child: str) -> bool:
         """Queue a parent callback for a subagent that was cut off by an unexpected runner restart."""
@@ -915,6 +950,8 @@ class SubagentWatcher:
             live_children = set(self.hub.hosted) | set(self.hub.harnesses.drivers)
             for child in live_children:
                 if child in self._sync or child in self._pending or child in self._in_flight or child in self._deferred:
+                    continue
+                if self.hub.auto_resume.is_recovering(child):
                     continue
                 parent, _ = self._parent_of(child)
                 if not parent or not self._had_live_turn(child):

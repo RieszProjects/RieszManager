@@ -247,6 +247,60 @@ class AutoResumeGiveUpTest(unittest.IsolatedAsyncioTestCase):
             await ar.on_result("s1", {"isError": True, "failure": failure("quota", "weekly limit")})
             self.assertAlmostEqual(ar.items["s1"]["nextAt"], reset + 60, delta=1)
 
+    async def test_interrupted_main_session_auto_resumes_and_clears_flag(self) -> None:
+        from riesz_runner.auto_resume import INTERRUPTED_DELAY, resume_text
+        from riesz_runner.session_prefs import SessionPrefs
+
+        with tempfile.TemporaryDirectory() as td:
+            hub = _fake_hub(Path(td))
+            hub.prefs = SessionPrefs(Path(td) / "prefs.json")
+            hub.prefs.set_interrupted("main-1", 1234.0)
+            hub.prefs.remember("sub-1", subagentOf="main-1")
+            ar = AutoResume(hub)
+
+            t0 = time.time()
+            self.assertFalse(ar.schedule_interrupted("sub-1", 1234.0))
+            self.assertTrue(ar.schedule_interrupted("main-1", 1234.0))
+            view = ar.view("main-1")
+            assert view is not None
+            self.assertEqual(view["cause"], "interrupted")
+            self.assertAlmostEqual(view["nextAt"], t0 + INTERRUPTED_DELAY, delta=2.0)
+            self.assertIn("服务器重启", resume_text(ar.items["main-1"]))
+
+            ar.items["main-1"]["nextAt"] = time.time() - 1
+            await ar._tick()
+            hub.delivery.send.assert_awaited_once()
+            self.assertIsNone(hub.prefs.interrupted("main-1"))
+
+    async def test_subagent_transient_failure_self_recovers_then_escalates(self) -> None:
+        from unittest.mock import MagicMock
+        from riesz_runner.auto_resume import SUBAGENT_ATTEMPTS, SUBAGENT_BACKOFF
+
+        with tempfile.TemporaryDirectory() as td:
+            hub = _fake_hub(Path(td))
+            hub.prefs = SimpleNamespace(get=lambda sid: {"subagentOf": "parent-1"} if sid == "sub-1" else {})
+            hub.subagent_watcher = SimpleNamespace(notify_recovery_failed=MagicMock())
+            ar = AutoResume(hub)
+
+            # Quota failures on subagents remain outside AutoResume.
+            await ar.on_result("sub-1", {"isError": True, "failure": failure("quota", "weekly limit")})
+            self.assertIsNone(ar.view("sub-1"))
+
+            # Transient network/exit failures get bounded fast retries.
+            t0 = time.time()
+            await ar.on_result("sub-1", {"isError": True, "failure": failure("network", "connection reset")})
+            self.assertTrue(ar.is_recovering("sub-1"))
+            self.assertAlmostEqual(ar.items["sub-1"]["nextAt"], t0 + SUBAGENT_BACKOFF[0], delta=2.0)
+
+            # Exhaust SUBAGENT_ATTEMPTS -> AutoResume drops entry and escalates to parent via subagent_watcher.
+            ar.items["sub-1"]["attempts"] = SUBAGENT_ATTEMPTS
+            await ar.on_exit("sub-1", during_turn=True, requested=False, code=-9)
+            self.assertFalse(ar.is_recovering("sub-1"))
+            hub.subagent_watcher.notify_recovery_failed.assert_called_once()
+            child_arg, reason_arg = hub.subagent_watcher.notify_recovery_failed.call_args.args
+            self.assertEqual(child_arg, "sub-1")
+            self.assertIn("OOM", reason_arg)
+
 
 if __name__ == "__main__":
     unittest.main()

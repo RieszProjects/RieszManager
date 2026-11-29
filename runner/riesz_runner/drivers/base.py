@@ -248,7 +248,8 @@ class Driver:
 
     def __init__(self, *, cwd: str, sink: Sink, session_id: str | None = None, model: str | None = None,
                  effort: str | None = None, mode: str | None = None, env: dict[str, str] | None = None,
-                 tools: ToolServer | None = None, extra_tools: tuple[ToolServer, ...] = ()) -> None:
+                 tools: ToolServer | None = None, extra_tools: tuple[ToolServer, ...] = (),
+                 permission_timeout: float = 900.0) -> None:
         self.cwd = cwd
         self.tools = tools              # Riesz Manager's tools, mounted in start() through mount_tools()
         self.extra_tools = tuple(extra_tools)
@@ -258,6 +259,7 @@ class Driver:
         self.effort = effort
         self.mode = mode
         self.env = env
+        self.permission_timeout = float(permission_timeout)
         self.items = ItemLog()
         self.alive = False
         self.ready = False
@@ -266,6 +268,7 @@ class Driver:
         self.permissions: dict[str, PendingPermission] = {}
         self.tasks: dict[str, dict[str, Any]] = {}
         self.last_task_event: float = 0.0
+        self.last_event_at: float = time.monotonic()
         self.last_result: dict[str, Any] | None = None
         self.started_at: float | None = None
         self.exit_code: int | None = None
@@ -340,9 +343,26 @@ class Driver:
         await self.sink(self, {"ev": "permission", "request": entry})
         await self.emit_state()
         try:
+            if self.permission_timeout > 0:
+                return await asyncio.wait_for(pending.future, timeout=self.permission_timeout)
             return await pending.future
+        except asyncio.TimeoutError:
+            minutes = max(1, round(self.permission_timeout / 60))
+            tool = str(entry.get("toolName") or "工具")
+            log.info("%s %s: permission/question %s timed out after %.0fs; declined",
+                     self.harness, str(self.session_id)[:8], tool, self.permission_timeout)
+            if entry.get("question") or tool == "AskUserQuestion":
+                msg = (f"用户 {minutes} 分钟内没有回答这个问题，可能暂时不在。请按你认为最合理的选项继续，"
+                       "并在这一轮最后的回复里说明你做了哪些假设。")
+            else:
+                msg = (f"用户 {minutes} 分钟内没有回应 {tool} 的权限请求，已自动拒绝以便继续推进；"
+                       "请换一种不需要这项权限的办法继续，或先完成其他能做的部分。")
+            self.items.put(notice_item(f"perm-timeout:{entry['requestId']}", msg, level="warning"))
+            await self.flush()
+            return {"allow": False, "scope": "once", "message": msg, "answers": {}, "timedOut": True}
         finally:
             self.permissions.pop(entry["requestId"], None)
+            self.last_event_at = time.monotonic()
             await self.sink(self, {"ev": "permission_resolved", "requestId": entry["requestId"]})
             await self.emit_state()
 
@@ -427,6 +447,7 @@ class Driver:
 
     def flush_soon(self) -> None:
         """Pass on changed items shortly (streamed text arrives many times a second)."""
+        self.last_event_at = time.monotonic()
         if self._flush_handle is None:
             loop = asyncio.get_running_loop()
             self._flush_handle = loop.call_later(STREAM_EMIT_SECONDS, lambda: asyncio.create_task(self.flush()))
@@ -439,6 +460,7 @@ class Driver:
     def turn_started(self) -> None:
         self.busy = True
         self._turn_started = time.time()
+        self.last_event_at = time.monotonic()
 
     def turn_finished(self, subtype: str, *, error: bool = False, stop_reason: str | None = None,
                       failure: dict[str, Any] | None = None) -> dict[str, Any]:

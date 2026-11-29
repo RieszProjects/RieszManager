@@ -45,9 +45,14 @@ CAUSES = {
     "network": "网络出错",
     "server": "服务端出错",
     "exit": "进程意外退出",
+    "interrupted": "服务重启中断",
 }
 BACKOFF = (120, 300, 900, 1800, 3600)       # seconds before attempt 1, 2, ...; then hourly
 EXIT_BACKOFF = (20, 120, 300)               # process crash/OOM: recover promptly once memory is freed
+SUBAGENT_BACKOFF = (15, 45)                 # subagents: brief self-recovery on transient errors/OOM before escalating
+SUBAGENT_ATTEMPTS = 2
+SUBAGENT_RETRY_CAUSES = frozenset({"rate_limit", "network", "server", "exit"})
+INTERRUPTED_DELAY = 20.0                    # grace window after server reboot / runner crash before auto-resuming
 AFTER_RESET = 60
 GIVE_UP_AFTER = 2 * 24 * 3600
 EXIT_ATTEMPTS = 3
@@ -225,19 +230,63 @@ class AutoResume:
 
     # ---- what happens to the session --------------------------------------------------
 
-    def _watched(self, sid: str) -> bool:
+    def _is_subagent(self, sid: str) -> bool:
         pref = self.hub.prefs.get(sid) or {}
-        if pref.get("subagentOf") or pref.get("handedOffTo"):
-            return False
+        return bool(pref.get("subagentOf"))
+
+    def _handed_off(self, sid: str) -> bool:
+        pref = self.hub.prefs.get(sid) or {}
+        if pref.get("handedOffTo"):
+            return True
         rec = self.hub.harnesses.records.get(sid)
-        if rec and rec.get("handedOffTo"):
+        return bool(rec and rec.get("handedOffTo"))
+
+    def _watched(self, sid: str, cause: str | None = None) -> bool:
+        if self._handed_off(sid):
             return False
+        if self._is_subagent(sid):
+            if cause is not None:
+                return cause in SUBAGENT_RETRY_CAUSES
+            entry = self.items.get(sid)
+            return entry is not None and entry.get("cause") in SUBAGENT_RETRY_CAUSES
         return True
 
-    async def on_result(self, sid: str, result: dict[str, Any]) -> None:
-        if not self._watched(sid):
+    def is_recovering(self, sid: str) -> bool:
+        """Whether this session currently has an automatic recovery retry in progress or scheduled."""
+        return sid in self.items
+
+    def schedule_interrupted(self, sid: str, when: float | None = None) -> bool:
+        """Queue automatic pickup for a main session that was cut off by a reboot or runner crash."""
+        if self._handed_off(sid) or self._is_subagent(sid) or sid in self.items:
+            return False
+        now = time.time()
+        self.items[sid] = {
+            "sessionId": sid,
+            "since": float(when) if when else now,
+            "attempts": 0,
+            "cause": "interrupted",
+            "message": "服务器重启或运行环境意外停止",
+            "resetsAt": None,
+            "sentAt": None,
+            "nextAt": now + INTERRUPTED_DELAY,
+        }
+        self._save()
+        log.info("auto-resume: scheduled interrupted main session %s in %.0fs", sid[:8], INTERRUPTED_DELAY)
+        return True
+
+    def _notify_subagent_gave_up(self, sid: str, entry: dict[str, Any], detail: str = "") -> None:
+        if not self._is_subagent(sid):
             return
+        watcher = getattr(self.hub, "subagent_watcher", None)
+        if watcher is not None:
+            reason = detail or entry.get("message") or describe(entry)
+            watcher.notify_recovery_failed(sid, reason)
+
+    async def on_result(self, sid: str, result: dict[str, Any]) -> None:
         fail = result.get("failure")
+        cause = fail.get("cause") if isinstance(fail, dict) else None
+        if not self._watched(sid, cause=cause):
+            return
         entry = self.items.get(sid)
         if fail:
             await self._failed(sid, fail)
@@ -259,10 +308,15 @@ class AutoResume:
         requested: bool,
         had_work: bool = False,
         code: int | None = None,
+        reason: str | None = None,
     ) -> None:
-        if requested or not (during_turn or had_work) or self.hub.closing or self.hub.reload_ready.is_set() or not self._watched(sid):
+        if requested or not (during_turn or had_work) or self.hub.closing or self.hub.reload_ready.is_set():
             return
-        if code in OOM_EXIT_CODES:
+        if not self._watched(sid, cause="exit"):
+            return
+        if reason:
+            msg = reason
+        elif code in OOM_EXIT_CODES:
             msg = f"进程被系统强制终止（代码 {code}，疑似内存不足 OOM）"
         else:
             msg = f"进程在工作中意外退出（代码 {code}）" if code is not None else "进程在这一轮中途退出"
@@ -281,23 +335,28 @@ class AutoResume:
                 resets_at = self.hub.limits.reset_time(route)
         entry.update(cause=fail.get("cause") or "server", message=fail.get("message") or "", resetsAt=resets_at, sentAt=None)
         entry.pop("sentUuid", None)
-        if now - entry["since"] > GIVE_UP_AFTER or (entry["cause"] == "exit" and entry["attempts"] >= EXIT_ATTEMPTS):
+        if self._expired(sid, entry, now):
             log.info("auto-resume of %s given up after %d attempts", sid[:8], entry["attempts"])
             self.items.pop(sid, None)
+            self._notify_subagent_gave_up(sid, entry)
             await self._changed(sid)
             return
-        entry["nextAt"] = self._next(entry, now)
+        entry["nextAt"] = self._next(sid, entry, now)
         self.items[sid] = entry
         log.info("%s stopped (%s: %s); picking it up again at %s", sid[:8], entry["cause"], entry["message"][:80],
                  datetime.fromtimestamp(entry["nextAt"]).strftime("%m-%d %H:%M"))
         await self._changed(sid)
 
-    @staticmethod
-    def _next(entry: dict[str, Any], now: float) -> float:
+    def _next(self, sid: str, entry: dict[str, Any], now: float) -> float:
         resets = entry.get("resetsAt")
         if resets and resets > now:
             return resets + AFTER_RESET
-        schedule = EXIT_BACKOFF if entry.get("cause") == "exit" else BACKOFF
+        if self._is_subagent(sid):
+            schedule = SUBAGENT_BACKOFF
+        elif entry.get("cause") in ("exit", "interrupted"):
+            schedule = EXIT_BACKOFF
+        else:
+            schedule = BACKOFF
         return now + schedule[min(entry.get("attempts", 0), len(schedule) - 1)]
 
     async def taken_over(self, sid: str) -> bool:
@@ -311,9 +370,15 @@ class AutoResume:
         await self._changed(sid)
         return True
 
-    def _expired(self, entry: dict[str, Any], now: float) -> bool:
-        return now - float(entry.get("since") or now) > GIVE_UP_AFTER or (
-            entry.get("cause") == "exit" and entry.get("attempts", 0) >= EXIT_ATTEMPTS)
+    def _expired(self, sid: str, entry: dict[str, Any], now: float) -> bool:
+        if now - float(entry.get("since") or now) > GIVE_UP_AFTER:
+            return True
+        attempts = entry.get("attempts", 0)
+        if self._is_subagent(sid):
+            return attempts >= SUBAGENT_ATTEMPTS
+        if entry.get("cause") in ("exit", "interrupted"):
+            return attempts >= EXIT_ATTEMPTS
+        return False
 
     # ---- running ---------------------------------------------------------------------------
 
@@ -330,11 +395,12 @@ class AutoResume:
         """Recover an entry left in `sentAt != None, nextAt == None` after a restart or dropped result."""
         entry["sentAt"] = None
         entry.pop("sentUuid", None)
-        if self._expired(entry, now):
+        if self._expired(sid, entry, now):
             log.info("auto-resume of %s given up during reconcile after %d attempts", sid[:8], entry.get("attempts", 0))
             self.items.pop(sid, None)
+            self._notify_subagent_gave_up(sid, entry)
             return
-        entry["nextAt"] = (now + delay) if delay is not None else self._next(entry, now)
+        entry["nextAt"] = (now + delay) if delay is not None else self._next(sid, entry, now)
 
     async def _tick(self) -> None:
         if self.hub.reload_ready.is_set():
@@ -371,24 +437,36 @@ class AutoResume:
         try:
             await self.hub.delivery.send(sid, resume_text(entry), [], message_uuid)
             log.info("auto-resume: picked %s up again (attempt %d)", sid[:8], entry["attempts"])
+            if entry.get("cause") == "interrupted":
+                if hasattr(self.hub, "clear_interrupted"):
+                    await self.hub.clear_interrupted(sid)
+                elif hasattr(self.hub.prefs, "set_interrupted"):
+                    self.hub.prefs.set_interrupted(sid, None)
         except Exception as exc:  # noqa: BLE001 - tried again later
             entry["sentAt"] = None
             entry.pop("sentUuid", None)
             now = time.time()
-            if self._expired(entry, now) or any(m in str(exc).lower() for m in PERMANENT_ERRORS):
+            if self._expired(sid, entry, now) or any(m in str(exc).lower() for m in PERMANENT_ERRORS):
                 log.warning("auto-resume of %s given up: could not message it: %s", sid[:8], exc)
                 self.items.pop(sid, None)
+                self._notify_subagent_gave_up(sid, entry, str(exc))
             else:
                 log.warning("auto-resume: could not message %s: %s", sid[:8], exc)
-                entry["nextAt"] = self._next(entry, now)
+                entry["nextAt"] = self._next(sid, entry, now)
         await self._changed(sid)
 
 
 def resume_text(entry: dict[str, Any]) -> str:
+    if entry.get("cause") == "interrupted":
+        return ("[Riesz Manager 自动续跑] 刚才服务器重启（或运行环境意外停止），你上一轮的工作被打断了，"
+                "当时在跑的命令和后台任务也都停了。请先确认中断前做到了哪一步，然后接着完成。")
     if entry.get("cause") == "exit":
         if "OOM" in (entry.get("message") or ""):
             return ("[Riesz Manager 自动续跑] 上一轮运行你的进程被系统强制终止（疑似内存不足 OOM），"
                     "当时在跑的命令、内置子代理和后台任务也都停了。请先检查已完成的部分，注意控制内存占用与并发，然后接着做完。")
+        if any(k in (entry.get("message") or "") for k in ("无响应", "无输出", "卡死", "僵尸")):
+            return ("[Riesz Manager 自动续跑] 上一轮进程长时间无任何响应（疑似连接或模型请求卡死），已被看门狗自动重启。"
+                    "请先检查已完成的部分，确认当前状态后继续完成任务。")
         return ("[Riesz Manager 自动续跑] 上一轮做到一半，运行你的进程意外退出了，当时在跑的命令和后台任务也都停了。"
                 "请先确认做到了哪一步，然后接着做完。")
     detail = f"（{entry['message']}）" if entry.get("message") else ""

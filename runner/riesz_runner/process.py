@@ -102,6 +102,7 @@ class ClaudeProcess:
         self.tasks: dict[str, dict[str, Any]] = {}
         self._tool_names: dict[str, str] = {}     # tool_use_id -> tool name (distinguishes Monitor from Bash/Agent)
         self.last_task_event = 0.0                # monotonic timestamp of latest task_notification / task completion
+        self.last_event_at = time.monotonic()     # monotonic timestamp of latest stdout/turn activity (zombie watchdog)
         # In-process Claude Code timers (ScheduleWakeup / CronCreate), cleared when fired or process exits.
         self.timers: dict[str, dict[str, Any]] = {}
         self._cron_pending: dict[str, str] = {}   # CronCreate tool_use_id -> timer key
@@ -444,6 +445,7 @@ class ClaudeProcess:
         await self._emit_state()
 
     async def _handle(self, msg: dict[str, Any]) -> None:
+        self.last_event_at = time.monotonic()
         mtype = msg.get("type")
         if mtype == "stream_event":
             if msg.get("parent_tool_use_id"):
@@ -710,6 +712,7 @@ class ClaudeProcess:
                 self._turn_compact = self._turn_compact or state == "started"
             if state == "started":
                 self.turn_active = True
+                self.last_event_at = time.monotonic()
                 if self._prune_fired_timers():
                     await self.sink(self, {"ev": "schedules_changed"})
         await self._emit_state()

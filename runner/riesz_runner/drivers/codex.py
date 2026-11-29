@@ -384,6 +384,7 @@ class CodexDriver(Driver):
         p = params or {}
         if p.get("threadId") not in (None, self.session_id):
             return                                          # another thread (sub-agents): not shown here yet
+        self.last_event_at = time.monotonic()
         if method == "turn/started":
             self.turn_id = (p.get("turn") or {}).get("id") or self.turn_id
             if not self.busy:
@@ -473,6 +474,7 @@ class CodexDriver(Driver):
     # ---- what Codex asks ----------------------------------------------------------------
 
     async def _request(self, method: str, params: Any) -> Any:
+        self.last_event_at = time.monotonic()
         p = params or {}
         item_id = str(p.get("itemId") or "")
         request_id = f"codex-{uuidlib.uuid4().hex[:12]}"

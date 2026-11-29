@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from .config import Config
 from .live import LiveProcess, scan_live
 from .process import ClaudeProcess, ControlError
+from .procs import active_child_commands, running_commands
 from .tools import SubagentWatcher, server as tools_server
 from .projects import ProjectResolver
 from .session_prefs import SessionPrefs
@@ -50,6 +51,8 @@ TAIL_INTERVAL = 0.35
 LIVE_INTERVAL = 1.5
 INDEX_INTERVAL = 3.0
 REAP_INTERVAL = 30.0
+# A busy turn with zero stdout/protocol events and zero active child commands for this long is treated as hung.
+ZOMBIE_TURN_SECONDS = 20 * 60.0
 # How often the sessions with work in progress are written down, to tell after an abrupt stop
 # (reboot, crash) which ones were interrupted.
 WORKING_SNAPSHOT_INTERVAL = 5.0
@@ -118,6 +121,7 @@ class Hub:
         self.deepseek_proxy = DeepSeekAnthropicProxy()   # Anthropic-2026 -> DeepSeek compatibility proxy
         self.auto_resume = AutoResume(self)      # retry turns that failed for quota / billing / transient errors
         self.quota_fallback = ClaudeQuotaFallback(self)  # Claude subscription -> DeepSeek API fallback & restore
+        self.zombie_timeout = ZOMBIE_TURN_SECONDS
 
     # ---- lifecycle ----------------------------------------------------------
 
@@ -325,15 +329,50 @@ class Hub:
                 except Exception:  # noqa: BLE001
                     log.exception("index loop failed")
 
+    async def _check_zombie_claude(self, sid: str, proc: ClaudeProcess, now_mono: float) -> bool:
+        """Detect and recover a Claude process wedged mid-turn with zero output and zero active child commands."""
+        if (
+            not proc.alive
+            or not proc.turn_active
+            or proc.permissions
+            or proc.has_active_tasks
+            or self.has_working_subagent(sid)
+            or self.closing
+            or self.reload_ready.is_set()
+        ):
+            return False
+        silent = now_mono - proc.last_event_at
+        if silent < self.zombie_timeout:
+            return False
+        if running_commands(proc.pid) > 0 or active_child_commands(proc.pid) > 0:
+            return False
+        reason = f"进程连续 {max(1, int(silent // 60))} 分钟无输出且无活动子进程（疑似连接或请求卡死）"
+        log.warning("zombie turn detected for claude session %s (silent %.0fs); restarting", sid[:8], silent)
+        await self.broadcast_session(
+            sid,
+            {"ev": "notice", "level": "warning", "text": f"{reason}，正在终止并自动恢复"},
+        )
+        await proc.stop()
+        await self.auto_resume.on_exit(sid, during_turn=True, requested=False, reason=reason)
+        if not self.auto_resume.is_recovering(sid):
+            self.subagent_watcher.on_exit(sid, {"duringTurn": True, "requested": False, "code": None})
+        return True
+
     async def _reap_loop(self) -> None:
         while True:
             await asyncio.sleep(REAP_INTERVAL)
             now = time.time()
+            now_mono = time.monotonic()
             for sid, proc in list(self.hosted.items()):
                 lock = self._spawn_locks.get(sid)
                 if lock is not None and lock.locked():
                     continue
                 if proc.alive and (proc.working or self.has_working_subagent(sid)):
+                    try:
+                        if await self._check_zombie_claude(sid, proc, now_mono):
+                            continue
+                    except Exception:  # noqa: BLE001
+                        log.exception("zombie check failed for claude session %s", sid)
                     # Keep the idle countdown starting from when work/subagents actually end.
                     proc.last_activity = now
                     continue
@@ -363,13 +402,16 @@ class Hub:
             if self.prefs.set_interrupted(sid, when):
                 log.info("session %s was interrupted when the runner stopped", sid[:8])
         watcher = getattr(self, "subagent_watcher", None)
-        if watcher is not None:
-            for sid in interrupted:
-                parent = (self.prefs.get(sid) or {}).get("subagentOf")
-                if isinstance(parent, str) and parent:
+        auto_resume = getattr(self, "auto_resume", None)
+        for sid in interrupted:
+            parent = (self.prefs.get(sid) or {}).get("subagentOf")
+            if isinstance(parent, str) and parent:
+                if watcher is not None:
                     target = self.final_handoff_target(parent)
                     if target not in interrupted_set:
                         watcher.notify_interrupted(sid)
+            elif auto_resume is not None:
+                auto_resume.schedule_interrupted(sid, when)
         self._save_working(set())
 
     def _save_working(self, working: set[str]) -> None:

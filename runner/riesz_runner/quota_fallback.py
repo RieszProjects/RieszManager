@@ -39,6 +39,8 @@ AFTER_RESET = 60.0
 CHECK_INTERVAL = 30.0
 PROBE_INTERVAL = 600.0
 IDLE_DRAIN_SECONDS = 2.0
+# If `/usage` stays unavailable and Anthropic gave no reset timestamp, attempt a restore after one 5h window + buffer.
+FALLBACK_MAX_BLIND_SECONDS = 5.5 * 3600
 
 FALLBACK_RESUME_TEXT = (
     "[Riesz Manager 自动切换] Claude 订阅额度已用尽，已自动切换至 DeepSeek API 继续执行；"
@@ -323,7 +325,12 @@ class ClaudeQuotaFallback:
         finally:
             self._switching.discard(sid)
 
-    async def _check_quota_recovered(self, now: float, resets_at: float | None) -> tuple[bool, float | None]:
+    async def _check_quota_recovered(
+        self,
+        now: float,
+        resets_at: float | None,
+        switched_at: float | None = None,
+    ) -> tuple[bool, float | None]:
         """Probe Claude subscription `/usage` (zero tokens) to verify whether quota is available again."""
         self._last_probe = now
         self._probe_soon = False
@@ -351,6 +358,10 @@ class ClaudeQuotaFallback:
 
         # `/usage` probe failed or returned no windows: fall back to the known Anthropic reset timestamp.
         if resets_at is not None and now >= resets_at + AFTER_RESET:
+            return True, None
+        if resets_at is None and switched_at is not None and now >= switched_at + FALLBACK_MAX_BLIND_SECONDS:
+            log.info("quota fallback: blind restore after %.1fh with no /usage data or resetsAt",
+                     (now - switched_at) / 3600.0)
             return True, None
         return False, resets_at
 
@@ -454,12 +465,23 @@ class ClaudeQuotaFallback:
             entry.get("resetsAt") is not None and now >= float(entry["resetsAt"]) + AFTER_RESET
             for _, entry in need_probe
         )
+        due_by_blind = any(
+            entry.get("resetsAt") is None
+            and entry.get("switchedAt") is not None
+            and now >= float(entry["switchedAt"]) + FALLBACK_MAX_BLIND_SECONDS
+            for _, entry in need_probe
+        )
         due_by_interval = (now - self._last_probe) >= PROBE_INTERVAL
-        if not (due_by_reset or due_by_interval or self._probe_soon):
+        if not (due_by_reset or due_by_blind or due_by_interval or self._probe_soon):
             return
 
         resets_candidates = [float(e["resetsAt"]) for _, e in need_probe if e.get("resetsAt") is not None]
-        recovered, latest_reset = await self._check_quota_recovered(now, max(resets_candidates) if resets_candidates else None)
+        switched_candidates = [float(e["switchedAt"]) for _, e in need_probe if e.get("switchedAt") is not None]
+        recovered, latest_reset = await self._check_quota_recovered(
+            now,
+            max(resets_candidates) if resets_candidates else None,
+            min(switched_candidates) if switched_candidates else None,
+        )
 
         if not recovered:
             if latest_reset is not None:

@@ -39,6 +39,7 @@ from . import handoff, routes
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
 from .process import ClaudeProcess, ControlError
+from .procs import active_child_commands
 
 if TYPE_CHECKING:
     from .hub import Hub
@@ -496,7 +497,7 @@ class Harnesses:
             if self.hub.extra_tools:
                 extra["extra_tools"] = self.hub.extra_tools
         return spec.driver(cwd=cwd, sink=self._sink, session_id=session_id, model=model, effort=effort, mode=mode,
-                              env=await self._env(harness, route), **extra)
+                              env=await self._env(harness, route), permission_timeout=self.cfg.permission_timeout, **extra)
 
     async def create(self, harness: str, cwd: str, *, model: str | None = None, effort: str | None = None,
                      mode: str | None = None, api: str | None = None, session_id: str | None = None) -> Driver:
@@ -801,6 +802,41 @@ class Harnesses:
             except Exception:  # noqa: BLE001 - one bad session must not end idle reaping and keep-alive for good
                 log.exception("harness loop tick failed")
 
+    async def _check_zombie_driver(self, sid: str, driver: Driver, now_mono: float) -> bool:
+        """Detect and recover a non-Claude driver wedged mid-turn with zero output and zero active child commands."""
+        if (
+            not driver.alive
+            or not driver.ready
+            or not driver.busy
+            or driver.permissions
+            or driver.tasks
+            or self.hub.has_working_subagent(sid)
+            or self.hub.closing
+            or self.hub.reload_ready.is_set()
+        ):
+            return False
+        timeout = float(getattr(self.hub, "zombie_timeout", 1200.0))
+        silent = now_mono - driver.last_event_at
+        if silent < timeout:
+            return False
+        if driver.harness == "antigravity" and self.hub.agy_subagents.has_active_work(
+            sid, parent_alive=True, started_at=driver.started_at, include_crons=False
+        ):
+            return False
+        if active_child_commands(driver.pid) > 0:
+            return False
+        reason = f"{driver.harness} 进程连续 {max(1, int(silent // 60))} 分钟无输出且无活动子进程（疑似连接或请求卡死）"
+        log.warning("zombie turn detected for %s session %s (silent %.0fs); restarting", driver.harness, sid[:8], silent)
+        await self.hub.broadcast_session(
+            sid,
+            {"ev": "notice", "level": "warning", "text": f"{reason}，正在终止并自动恢复"},
+        )
+        await self.stop(sid)
+        await self.hub.auto_resume.on_exit(sid, during_turn=True, requested=False, reason=reason)
+        if not self.hub.auto_resume.is_recovering(sid):
+            self.hub.subagent_watcher.on_exit(sid, {"duringTurn": True, "requested": False, "code": None})
+        return True
+
     async def _tick(self, ticks: int, failures: dict[str, tuple[float, int]],
                     agy_seen: dict[str, tuple[int, tuple[str, ...]]], agy_sched_seen: dict[str, tuple[str, ...]]) -> None:
         # Watch alive Antigravity sessions for built-in invoke_subagent starts/completions so the sidebar updates live.
@@ -824,12 +860,18 @@ class Harnesses:
         if ticks % max(1, int(REAP_INTERVAL // 3)) != 0:
             return
         now = time.time()
+        now_mono = time.monotonic()
         for sid, driver in list(self.drivers.items()):
             rec = self.records.get(sid) or {}
             lock = self._locks.get(sid)
             if not driver.alive or not driver.ready or (lock is not None and lock.locked()):
                 continue
             if self.is_working(sid) or self.hub.has_working_subagent(sid):
+                try:
+                    if await self._check_zombie_driver(sid, driver, now_mono):
+                        continue
+                except Exception:  # noqa: BLE001
+                    log.exception("zombie check failed for %s session %s", driver.harness, sid)
                 # Refresh activity while built-in tasks/subagents or Riesz subagents run, so the idle
                 # timer starts after they finish rather than killing the parent the instant they end.
                 self._active[sid] = now

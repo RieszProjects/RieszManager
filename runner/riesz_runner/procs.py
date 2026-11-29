@@ -11,6 +11,12 @@ from __future__ import annotations
 import os
 
 MARKER = b"shell-snapshots"
+_SIDECAR_MARKERS = (
+    b"tool_server.py",
+    b"chrome-devtools",
+    b"mcp-server",
+    b"@modelcontextprotocol",
+)
 
 
 def running_commands(pid: int | None) -> int:
@@ -34,6 +40,33 @@ def running_commands(pid: int | None) -> int:
             with open(f"/proc/{name}/cmdline", "rb") as f:
                 if MARKER in f.read():
                     count += 1
+        except (OSError, ValueError, IndexError):
+            continue
+    return count
+
+
+def active_child_commands(pid: int | None) -> int:
+    """Direct child processes of `pid` excluding persistent MCP sidecars (tool_server, browser MCP)."""
+    if not pid:
+        return 0
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return 0
+    count = 0
+    for name in entries:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as f:
+                stat = f.read()
+            if int(stat[stat.rindex(b")") + 2:].split()[1]) != pid:
+                continue
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                cmd = f.read()
+            if not cmd or any(m in cmd for m in _SIDECAR_MARKERS):
+                continue
+            count += 1
         except (OSError, ValueError, IndexError):
             continue
     return count

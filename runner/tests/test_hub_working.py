@@ -21,6 +21,9 @@ class _StubHarnesses:
     def working_ids(self, *, include_crons: bool = True) -> list[str]:
         return list(self.ids)
 
+    def has(self, session_id: str | None) -> bool:
+        return False
+
 
 def _make_stub_hub(tmp: Path, working_ids: list[str]) -> Hub:
     hub = Hub.__new__(Hub)
@@ -163,6 +166,113 @@ class HubWorkingSnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("subagent_send", sent_text)
             self.assertIn("开始跑渲染…", sent_text)
             self.assertNotIn("这一轮做完了", sent_text)
+
+    def test_mark_interrupted_schedules_auto_resume_for_main_sessions_only(self) -> None:
+        from unittest.mock import MagicMock
+        from riesz_runner.session_prefs import SessionPrefs
+        from riesz_runner.tools import SubagentWatcher
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            hub = _make_stub_hub(tmp, [])
+            hub.cfg = SimpleNamespace(state_dir=tmp)
+            hub.prefs = SessionPrefs(tmp / "session_settings.json")
+            hub.final_handoff_target = lambda sid: sid
+            hub.subagent_watcher = SubagentWatcher(hub)
+            hub.auto_resume = SimpleNamespace(schedule_interrupted=MagicMock(return_value=True))
+
+            hub.prefs.remember("child-1", subagentOf="parent-idle")
+            hub._working_file.write_text(
+                json.dumps({"sessions": ["main-1", "child-1"], "time": 2000.0}),
+                encoding="utf-8",
+            )
+            hub._mark_interrupted()
+
+            hub.auto_resume.schedule_interrupted.assert_called_once_with("main-1", 2000.0)
+            self.assertIn("child-1", hub.subagent_watcher._pending)
+
+    async def test_zombie_watchdog_restarts_hung_turns_and_spares_active_commands(self) -> None:
+        import time
+        from unittest.mock import MagicMock, patch
+        from riesz_runner.harnesses import Harnesses
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            hub = _make_stub_hub(tmp, [])
+            hub.zombie_timeout = 60.0
+            hub.broadcast_session = AsyncMock()
+            hub.has_working_subagent = lambda sid: False
+            hub.auto_resume = SimpleNamespace(on_exit=AsyncMock(), is_recovering=lambda sid: True)
+            hub.subagent_watcher = SimpleNamespace(on_exit=MagicMock())
+
+            now_mono = time.monotonic()
+            proc = SimpleNamespace(
+                alive=True, turn_active=True, permissions={}, has_active_tasks=False,
+                pid=999999, last_event_at=now_mono - 120.0, stop=AsyncMock(),
+            )
+            # Active child command -> must NOT kill.
+            with patch("riesz_runner.hub.running_commands", return_value=0), \
+                 patch("riesz_runner.hub.active_child_commands", return_value=1):
+                self.assertFalse(await hub._check_zombie_claude("c1", proc, now_mono))
+                proc.stop.assert_not_awaited()
+
+            # Zero output + zero child commands -> stops and triggers auto_resume.
+            with patch("riesz_runner.hub.running_commands", return_value=0), \
+                 patch("riesz_runner.hub.active_child_commands", return_value=0):
+                self.assertTrue(await hub._check_zombie_claude("c1", proc, now_mono))
+                proc.stop.assert_awaited_once()
+                hub.auto_resume.on_exit.assert_awaited_once()
+
+            # Driver watchdog (Antigravity / Codex / Gemini / dsh)
+            hub.auto_resume.on_exit.reset_mock()
+            hub.agy_subagents = SimpleNamespace(has_active_work=lambda *a, **kw: False)
+            harnesses = Harnesses.__new__(Harnesses)
+            harnesses.hub = hub
+            harnesses.stop = AsyncMock()
+            driver = SimpleNamespace(
+                alive=True, ready=True, busy=True, harness="antigravity",
+                permissions={}, tasks={}, pid=999999, started_at=10.0,
+                last_event_at=now_mono - 120.0,
+            )
+            with patch("riesz_runner.harnesses.active_child_commands", return_value=1):
+                self.assertFalse(await harnesses._check_zombie_driver("a1", driver, now_mono))
+                harnesses.stop.assert_not_awaited()
+
+            with patch("riesz_runner.harnesses.active_child_commands", return_value=0):
+                self.assertTrue(await harnesses._check_zombie_driver("a1", driver, now_mono))
+                harnesses.stop.assert_awaited_once_with("a1")
+                hub.auto_resume.on_exit.assert_awaited_once()
+
+    async def test_subagent_watcher_waits_for_auto_resume_and_reports_recovery_failure(self) -> None:
+        from riesz_runner.session_prefs import SessionPrefs
+        from riesz_runner.tools import SubagentWatcher
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            hub = _make_stub_hub(tmp, [])
+            hub.cfg = SimpleNamespace(state_dir=tmp)
+            hub.prefs = SessionPrefs(tmp / "session_settings.json")
+            hub.prefs.remember("child-1", subagentOf="parent-1")
+            hub.final_handoff_target = lambda sid: sid
+            hub.auto_resume = SimpleNamespace(is_recovering=lambda sid: sid == "child-1")
+            hub.delivery = SimpleNamespace(send=AsyncMock())
+            hub.broadcast_global = AsyncMock()
+            hub.session_summary = lambda sid: {"sessionId": sid}
+            watcher = SubagentWatcher(hub)
+
+            # While AutoResume is recovering child-1, on_exit must not fire an immediate crash callback.
+            watcher.on_exit("child-1", {"code": -9, "duringTurn": True, "requested": False})
+            self.assertNotIn("child-1", watcher._pending)
+
+            # Once retries exhaust, notify_recovery_failed queues and delivers the failure to parent.
+            hub.auto_resume = SimpleNamespace(is_recovering=lambda sid: False)
+            watcher.notify_recovery_failed("child-1", "进程被系统强制终止（OOM）")
+            self.assertIn("child-1", watcher._pending)
+            await watcher._deliver_pending("child-1")
+            hub.delivery.send.assert_awaited_once()
+            msg = hub.delivery.send.await_args.args[1]
+            self.assertIn("自动重试仍未能恢复", msg)
+            self.assertIn("OOM", msg)
 
 
 if __name__ == "__main__":

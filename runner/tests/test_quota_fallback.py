@@ -486,6 +486,29 @@ class QuotaFallbackEdgeTest(unittest.IsolatedAsyncioTestCase):
             recovered, _ = await hub.quota_fallback._check_quota_recovered(now, now - AFTER_RESET - 5)
             self.assertTrue(recovered)
 
+    async def test_blind_restore_triggers_after_max_blind_window(self) -> None:
+        from riesz_runner.quota_fallback import FALLBACK_MAX_BLIND_SECONDS
+
+        with tempfile.TemporaryDirectory() as td:
+            hub = _fake_hub(Path(td))
+            sid = "s1"
+            self._session(hub, sid)
+            hub.prefs.remember(sid, api=FALLBACK_ROUTE)
+            hub.usage.data = {"windows": [{"percent": 100.0, "resetsAt": None}], "stale": True}
+            now = time.time()
+
+            # Before blind window -> stays on DeepSeek.
+            recovered, _ = await hub.quota_fallback._check_quota_recovered(now, None, switched_at=now - 3600)
+            self.assertFalse(recovered)
+
+            # Past FALLBACK_MAX_BLIND_SECONDS with no resetsAt and stale /usage -> restores automatically.
+            hub.quota_fallback.register_switched(sid, "claude-opus-4-6", None)
+            hub.quota_fallback.items[sid]["switchedAt"] = now - FALLBACK_MAX_BLIND_SECONDS - 30
+            await hub.quota_fallback._tick()
+            await asyncio.gather(*list(hub.quota_fallback._tasks))
+            self.assertEqual(hub._api_calls, [(sid, SOURCE_ROUTE, "claude-opus-4-6", True)])
+            self.assertNotIn(sid, hub.quota_fallback.items)
+
 
 class CompactTurnTrackingTest(unittest.IsolatedAsyncioTestCase):
     async def test_compact_prompt_marks_its_turn_now_or_when_its_queued_turn_starts(self) -> None:

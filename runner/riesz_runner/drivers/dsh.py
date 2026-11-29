@@ -516,6 +516,7 @@ class DshDriver(Driver):
         p = params or {}
         if p.get("sessionId") not in (None, self.session_id):
             return                                          # sub-agent sessions: not shown here yet
+        self.last_event_at = time.monotonic()
         if method == "session.event":
             self.events.apply(p.get("event") or {}, live=True)
             await self.flush()
@@ -544,6 +545,7 @@ class DshDriver(Driver):
     # ---- what dsh asks ----------------------------------------------------------------------
 
     async def _request(self, method: str, params: Any) -> Any:
+        self.last_event_at = time.monotonic()
         p = params or {}
         request_id = f"dsh-{uuidlib.uuid4().hex[:12]}"
         if method == "approval/request":

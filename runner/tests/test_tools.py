@@ -453,13 +453,22 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("这一轮做完了", parent_msgs()[-1])
         self.assertIn("build 与单测全部通过", parent_msgs()[-1])
 
-        # 3) Unexpected crash mid-turn notifies parent instead of leaving it hanging.
+        # 3) Unexpected crash mid-turn first triggers bounded fast self-recovery for the subagent;
+        #    once retries are exhausted, the parent is notified instead of being left hanging.
+        from riesz_runner.auto_resume import SUBAGENT_ATTEMPTS
         hub.subagent_watcher.prepare_prompt(child, sync_wait=False)
         before_crash = len(parent_msgs())
         await child_driver.emit({"ev": "exit", "code": 137, "stderr": [], "duringTurn": True})
         await asyncio.sleep(0.1)
+        self.assertTrue(hub.auto_resume.is_recovering(child))
+        self.assertEqual(len(parent_msgs()), before_crash)
+
+        hub.auto_resume.items[child]["attempts"] = SUBAGENT_ATTEMPTS
+        await child_driver.emit({"ev": "exit", "code": 137, "stderr": [], "duringTurn": True})
+        await asyncio.sleep(0.1)
+        self.assertFalse(hub.auto_resume.is_recovering(child))
         self.assertEqual(len(parent_msgs()), before_crash + 1)
-        self.assertIn("进程异常退出", parent_msgs()[-1])
+        self.assertIn("自动重试仍未能恢复", parent_msgs()[-1])
         self.assertIn("137", parent_msgs()[-1])
 
     async def test_idle_reaper_does_not_kill_resuming_session_mid_start(self):
