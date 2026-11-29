@@ -471,7 +471,8 @@ class AcpDriver(Driver):
         except PeerClosed:
             return                                      # _exited reports it
         self._close_current()
-        if stop_reason == "cancelled":
+        cancelled = stop_reason == "cancelled"
+        if cancelled:
             self._open.clear()
             self.mark_unfinished_tools("interrupted")
             self.items.put(interrupted_item(f"a:t:{self._turn}:end"))
@@ -488,11 +489,47 @@ class AcpDriver(Driver):
             result = self.turn_finished("success", stop_reason=stop_reason)
         await self.flush()
         await self.emit({"ev": "result", "result": result, "text": self.last_assistant_text()[:400]})
-        if self._queue:
-            text, images, uuid = self._queue.pop(0)
+        if self._drain_queue():
+            return
+        await self.emit_state()
+
+    def _discard_queue_on_interrupt(self) -> None:
+        """Never launch queued turns right after a user interrupt: clear them and leave a visible notice."""
+        if not self._queue:
+            return
+        dropped = list(self._queue)
+        self._queue.clear()
+        previews = [t.strip().splitlines()[0][:60] for t, _, _ in dropped if t.strip()]
+        detail = f"（{'；'.join(previews[:3])}{'…' if len(previews) > 3 else ''}）" if previews else ""
+        self.items.put(notice_item(
+            f"a:t:{self._turn}:dropped",
+            f"已中断，并取消了 {len(dropped)} 条尚未开始的排队消息{detail}",
+            level="info",
+        ))
+
+    def _drain_queue(self) -> bool:
+        """Start the next turn from queued messages, coalescing multiple pending messages into one turn."""
+        if not self._queue:
+            return False
+        batch = list(self._queue)
+        self._queue.clear()
+        if len(batch) == 1:
+            text, images, uuid = batch[0]
             self._start_turn(text, images, uuid)
-        else:
+            return True
+        texts = [t.strip() for t, _, _ in batch if t.strip()]
+        images = [im for _, imgs, _ in batch for im in imgs]
+        combined = "\n\n---\n\n".join(texts)
+        self._start_turn(combined, images, batch[-1][2])
+        return True
+
+    async def cancel_queued(self, message_uuid: str) -> bool:
+        before = len(self._queue)
+        self._queue = [entry for entry in self._queue if entry[2] != message_uuid]
+        if len(self._queue) < before:
             await self.emit_state()
+            return True
+        return False
 
     def _begin_autonomous(self) -> None:
         """The agent works without a prompt of ours (Antigravity: a background call finished, its own timer
@@ -542,11 +579,9 @@ class AcpDriver(Driver):
             result = self.turn_finished("success", stop_reason="end_turn")
         await self.flush()
         await self.emit({"ev": "result", "result": result, "text": self.last_assistant_text()[:400]})
-        if self._queue:
-            text, images, uuid = self._queue.pop(0)
-            self._start_turn(text, images, uuid)
-        else:
-            await self.emit_state()
+        if self._drain_queue():
+            return
+        await self.emit_state()
 
     def wakeup_after(self, name: str, inp: dict[str, Any]) -> float | None:
         """Seconds after which the agent wakes itself up, when this call is its own timer (a harness's built-in
@@ -569,7 +604,11 @@ class AcpDriver(Driver):
             self.tasks[tid] = {"id": tid, "description": (summary or block["name"])[:120], "type": "tool", "background": True,
                                "toolUseId": tid, "startedAt": started}
 
-    async def interrupt(self) -> None:
+    async def interrupt(self, *, cancel_queued: bool = False) -> None:
+        if cancel_queued and self._queue:
+            self._discard_queue_on_interrupt()
+            await self.flush()
+            await self.emit_state()
         if self.peer is None or not self.busy:
             return
         self.cancel_permissions()
@@ -642,6 +681,7 @@ class AcpDriver(Driver):
             block["result"] = tool_result(tool_output(call), error=status == "failed", structured=structured)
             self._open.pop(tid, None)
             if self.tasks.pop(tid, None) is not None:
+                self.last_task_event = time.monotonic()
                 asyncio.get_running_loop().create_task(self.emit_state())    # a background call finished
         elif not self._loading and block.get("result") is None:
             self._open.setdefault(tid, time.time())

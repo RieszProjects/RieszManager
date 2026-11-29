@@ -607,6 +607,133 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("收尾结果", parent_msgs()[-1])
         self.assertNotIn(child, hub.subagent_watcher._deferred)
 
+    async def test_monitor_only_task_delivers_after_grace_and_settle_window_avoids_double_callback(self):
+        from types import SimpleNamespace
+        from riesz_runner.drivers.base import assistant_item
+
+        hub = self.app[HUB]
+        me = await self.session("parent")
+        parent_driver = hub.harnesses.drivers[me]
+        parent_msgs = lambda: [it["text"] for it in parent_driver.items.items if it.get("kind") == "user"]
+        before = len(parent_msgs())
+
+        # Register a fake hosted ClaudeProcess child with a Monitor task (like Claude Code's Monitor tool).
+        child = "722abf37-0000-4000-8000-000000000001"
+        hub.prefs.remember(child, startedBy=me, subagentOf=me, subagentTask="monitor test")
+        proc = ClaudeProcess(self.cfg, session_id=child, cwd=str(self.workspace), sink=hub._sink)
+        proc.alive = True
+        proc.started_at = time.time() - 60
+        proc.last_result = {"subtype": "success", "isError": False, "ts": time.time()}
+        proc._track_timers("assistant", {"message": {"content": [{"type": "tool_use", "id": "tu_mon", "name": "Monitor", "input": {}}]}})
+        proc._track_task("task_started", {"task_id": "mon-1", "task_type": "local_monitor", "description": "Monitor run10", "tool_use_id": "tu_mon", "is_backgrounded": True})
+        self.assertTrue(proc.monitor_only)
+        self.assertFalse(proc.has_active_tasks)
+        hub.hosted[child] = proc
+        self.addCleanup(hub.hosted.pop, child, None)
+
+        fake_view = SimpleNamespace(items=[assistant_item("a:m1", [{"type": "text", "text": "P2 已完成，26/26 全过"}])])
+        orig_catch_up = hub.catch_up
+
+        async def fake_catch_up(sid: str):
+            return fake_view if sid == child else await orig_catch_up(sid)
+
+        hub.catch_up = fake_catch_up  # type: ignore[assignment]
+        self.addCleanup(setattr, hub, "catch_up", orig_catch_up)
+
+        watcher = hub.subagent_watcher
+        watcher.prepare_prompt(child, sync_wait=False)
+        watcher.on_result(child, {"result": {"subtype": "success", "isError": False}})
+        await asyncio.sleep(0.05)
+        # Initially deferred briefly while Monitor is still open.
+        self.assertEqual(len(parent_msgs()), before)
+        self.assertIn(child, watcher._deferred)
+        self.assertTrue(watcher._deferred[child]["monitor_only"])
+
+        # Simulate grace window elapsing -> delivered even while passive Monitor remains in proc.tasks!
+        watcher._deferred[child]["last_result_at"] = time.time() - (watcher.MONITOR_ONLY_DEFER_SECONDS + 1.0)
+        await watcher.flush_due()
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(parent_msgs()), before + 1)
+        self.assertIn("P2 已完成", parent_msgs()[-1])
+        self.assertNotIn(child, watcher._deferred)
+
+        # Now verify post-task_notification settle window: a real bash task finishes and sets last_task_event.
+        proc._track_task("task_started", {"task_id": "bash-1", "task_type": "local_bash", "description": "godot", "is_backgrounded": True})
+        self.assertTrue(proc.has_active_tasks)
+        fake_view.items.append(assistant_item("a:m2", [{"type": "text", "text": "旧中间回复"}]))
+        watcher.on_result(child, {"result": {"subtype": "success", "isError": False}})
+        await asyncio.sleep(0.05)
+        self.assertIn(child, watcher._deferred)
+
+        # Task ends -> last_task_event is fresh -> flush_due waits settle window so it does NOT fire stale reply!
+        proc._track_task("task_notification", {"task_id": "bash-1"})
+        proc._track_task("task_notification", {"task_id": "mon-1"})
+        await watcher.flush_due()
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(parent_msgs()), before + 1)
+        self.assertIn(child, watcher._deferred)
+
+        # Once settle window passes, flush_due delivers cleanly.
+        proc.last_task_event = time.monotonic() - (watcher.TASK_SETTLE_SECONDS + 1.0)
+        await watcher.flush_due()
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(parent_msgs()), before + 2)
+        self.assertIn("旧中间回复", parent_msgs()[-1])
+
+    async def test_periodic_sweep_and_queued_callback_superseding(self):
+        from riesz_runner.drivers.base import assistant_item
+
+        hub = self.app[HUB]
+        me = await self.session("parent")
+        hub.harnesses.drivers[me].fake_pid = os.getpid()
+        parent_driver = hub.harnesses.drivers[me]
+        relay = await self.relay()
+
+        text, error = await relay.call("subagent_start", task="兜底扫查", harness="fake", wait=False)
+        self.assertFalse(error, text)
+        child_prefix = text.split("子代理 ")[1][:8]
+        child = next(s for s in hub.harnesses.drivers if s.startswith(child_prefix))
+        child_driver = hub.harnesses.drivers[child]
+        await asyncio.sleep(0.1)
+
+        # 1. Periodic safety-net sweep: child has a new reply without firing on_result -> sweep delivers it!
+        watcher = hub.subagent_watcher
+        child_driver.last_result = {"subtype": "success", "isError": False, "ts": time.time()}
+        child_driver.items.put(assistant_item("sweep:1", [{"type": "text", "text": "漏掉回调的兜底回复"}]))
+        watcher._last_sweep = 0.0
+        await watcher.flush_due()
+        await asyncio.sleep(0.05)
+        parent_msgs = [it["text"] for it in parent_driver.items.items if it.get("kind") == "user"]
+        self.assertIn("漏掉回调的兜底回复", parent_msgs[-1])
+
+        # 2. Superseding stale queued callback: simulate parent holding a queued callback in its queue.
+        queued: list[tuple[str, str]] = []
+        orig_send = parent_driver.send
+
+        async def queueing_send(t: str, images=None, uuid=None):
+            queued.append((uuid or "", t))
+
+        async def cancel_q(u: str) -> bool:
+            before_n = len(queued)
+            queued[:] = [x for x in queued if x[0] != u]
+            return len(queued) < before_n
+
+        parent_driver.send = queueing_send  # type: ignore[assignment]
+        parent_driver.has_queued = lambda u: any(x[0] == u for x in queued)  # type: ignore[assignment]
+        parent_driver.cancel_queued = cancel_q  # type: ignore[assignment]
+        self.addCleanup(setattr, parent_driver, "send", orig_send)
+
+        child_driver.items.put(assistant_item("dup:1", [{"type": "text", "text": "第一条旧回调"}]))
+        await watcher._deliver(child, {})
+        self.assertEqual(len(queued), 1)
+        self.assertIn("第一条旧回调", queued[0][1])
+
+        # Second callback arrives while first is still queued in parent -> replaces first in-place!
+        child_driver.items.put(assistant_item("dup:2", [{"type": "text", "text": "第二条最新回调"}]))
+        await watcher._deliver(child, {})
+        self.assertEqual(len(queued), 1)
+        self.assertIn("第二条最新回调", queued[0][1])
+
     async def test_a_process_outside_hosted_sessions_is_refused(self):
         await self.session("one")                                      # claims no process
         relay = await self.relay()                                     # the list is for anyone (a harness asks while it starts)

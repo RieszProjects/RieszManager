@@ -89,7 +89,7 @@ class HubWorkingSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
             hub.prefs.remember("child-1", subagentOf="parent-idle")
             hub.prefs.remember("child-2", subagentOf="parent-busy")
-            hub.subagent_watcher._deferred.add("child-1")
+            hub.subagent_watcher._deferred["child-1"] = {"since": 0.0, "last_result_at": 0.0, "monitor_only": False}
 
             hub._working_file.write_text(
                 json.dumps({"sessions": ["child-1", "child-2", "parent-busy"], "time": 1234.0}),

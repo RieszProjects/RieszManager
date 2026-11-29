@@ -621,11 +621,17 @@ class Harnesses:
         await self.hub.broadcast_global({"ev": "sessions", "sessions": [self.summary(session_id)], "removed": []})
         return {"uuid": message_uuid, "held": False}
 
-    async def interrupt(self, session_id: str) -> dict[str, Any]:
+    async def interrupt(self, session_id: str, *, cancel_queued: bool = False) -> dict[str, Any]:
         driver = self.drivers.get(session_id)
         if driver is None or not driver.alive:
             raise ControlError("session is not running here")
-        await driver.interrupt()
+        if cancel_queued:
+            try:
+                await driver.interrupt(cancel_queued=True)  # type: ignore[call-arg]
+            except TypeError:
+                await driver.interrupt()
+        else:
+            await driver.interrupt()
         return {"interrupted": True}
 
     def answer(self, session_id: str, request_id: str, body: dict[str, Any]) -> bool:

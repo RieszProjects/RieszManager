@@ -1373,12 +1373,13 @@ async def h_stop(request: web.Request, hub: Hub, sid: str) -> web.Response:
 
 
 async def h_interrupt(request: web.Request, hub: Hub, sid: str) -> web.Response:
-    return _json({"result": await hub.harnesses.interrupt(sid)})
+    body = await _body(request) if request.can_read_body else {}
+    return _json({"result": await hub.harnesses.interrupt(sid, cancel_queued=bool(body.get("cancelQueued")))})
 
 
 async def h_cancel(request: web.Request, hub: Hub, sid: str) -> web.Response:
     body = await _body(request)
-    cancelled = await request.app[DELIVERY].cancel(sid, str(body.get("uuid") or ""))
+    cancelled = await hub.cancel_queued_message(sid, str(body.get("uuid") or ""))
     return _json({"result": {"cancelled": cancelled}})
 
 

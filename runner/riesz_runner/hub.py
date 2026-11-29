@@ -813,6 +813,24 @@ class Hub:
             return None
         return bool(proc.busy or proc.queue or proc.permissions or proc.tasks)
 
+    def session_work_detail(self, session_id: str) -> tuple[str, float]:
+        """Fine-grained work state for subagent callback delivery:
+        `(state, last_task_event)` where `state` is `"stopped" | "working" | "monitor_only" | "idle"`."""
+        if self.harnesses.has(session_id):
+            driver = self.harnesses.drivers.get(session_id)
+            if driver is None or not driver.alive:
+                return "stopped", 0.0
+            working = self.harnesses.is_working(session_id)
+            return ("working" if working else "idle"), float(getattr(driver, "last_task_event", 0.0))
+        proc = self.get_hosted(session_id)
+        if proc is None or not proc.alive:
+            return "stopped", 0.0
+        if proc.busy or proc.queue or proc.permissions or proc.has_active_tasks:
+            return "working", proc.last_task_event
+        if proc.monitor_only:
+            return "monitor_only", proc.last_task_event
+        return "idle", proc.last_task_event
+
     def message_queued(self, session_id: str, message_uuid: str | None) -> bool:
         """Whether `message_uuid` is still queued or held for `session_id` (across any harness or handoff)."""
         if not message_uuid:
@@ -828,6 +846,31 @@ class Hub:
             return bool(driver is not None and driver.alive and driver.has_queued(message_uuid))
         proc = self.get_hosted(target)
         return bool(proc is not None and proc.alive and message_uuid in proc.queue)
+
+    async def cancel_queued_message(self, session_id: str, message_uuid: str | None) -> bool:
+        """Remove a queued (not yet started) message by UUID across any harness or delivery queue."""
+        if not message_uuid:
+            return False
+        target = self.final_handoff_target(session_id)
+        for sid in (session_id, target):
+            held = self._handoff_held.get(sid)
+            if held:
+                before = len(held)
+                self._handoff_held[sid] = [h for h in held if h.get("uuid") != message_uuid]
+                if len(self._handoff_held[sid]) < before:
+                    return True
+            if self.delivery is not None and await self.delivery.cancel(sid, message_uuid):
+                return True
+        if self.harnesses.has(target):
+            driver = self.harnesses.drivers.get(target)
+            if driver is not None and driver.alive:
+                return await driver.cancel_queued(message_uuid)
+            return False
+        proc = self.get_hosted(target)
+        if proc is not None and proc.alive and message_uuid in proc.queue:
+            res = await proc.cancel_message(message_uuid)
+            return bool(res.get("cancelled", True))
+        return False
 
     def _last_active(self, sid: str, pref: dict[str, Any]) -> float:
         """When a session last did something (its subagent row is "recent" for a while after)."""

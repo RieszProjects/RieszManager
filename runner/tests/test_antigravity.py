@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import tempfile
 import time
@@ -274,6 +275,73 @@ class ElicitationTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.02)
         await driver.flush()
         self.assertIn('"action": "decline"', driver.last_assistant_text())
+
+
+class QueueAndInterruptTest(unittest.IsolatedAsyncioTestCase):
+    async def test_coalesces_multiple_queued_messages_into_one_turn_and_supports_cancel(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        # Start a slow turn (ask_question blocks until answered), queue three follow-ups, cancel the middle one.
+        await driver.send("question")
+        deadline = time.time() + 10
+        while not driver.permissions:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+
+        await driver.send("追加改动A", uuid="q-a")
+        await driver.send("要撤销的改动B", uuid="q-b")
+        await driver.send("追加改动C", uuid="q-c")
+        self.assertEqual([q["uuid"] for q in driver.snapshot()["queue"]], ["q-a", "q-b", "q-c"])
+        self.assertTrue(await driver.cancel_queued("q-b"))
+        self.assertEqual([q["uuid"] for q in driver.snapshot()["queue"]], ["q-a", "q-c"])
+
+        # Let turn 1 finish -> q-a and q-c are coalesced into ONE single prompt turn (not 2 separate turns)!
+        [rid] = driver.permissions
+        driver.answer_permission(rid, allow=False)
+        while len(driver.sink.of("result")) < 2:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(driver.sink.of("result")), 2)
+        user_msgs = [it["text"] for it in driver.items.items if it.get("kind") == "user"]
+        self.assertEqual(len(user_msgs), 2)
+        self.assertIn("追加改动A", user_msgs[1])
+        self.assertIn("追加改动C", user_msgs[1])
+        self.assertNotIn("要撤销的改动B", user_msgs[1])
+        reply = driver.last_assistant_text()
+        self.assertIn("追加改动A", reply)
+        self.assertIn("追加改动C", reply)
+
+    async def test_interrupt_does_not_drain_queued_messages(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("wait")
+        deadline = time.time() + 10
+        while not driver.busy:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await driver.send("排队回调1", uuid="q-1")
+        await driver.send("排队回调2", uuid="q-2")
+
+        # Interrupt with cancel_queued=True -> must NOT launch q-1/q-2; queue is cleared with a notice.
+        await driver.interrupt(cancel_queued=True)
+        while not driver.sink.of("result"):
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.15)
+        self.assertFalse(driver.busy)
+        self.assertEqual(driver.snapshot()["queue"], [])
+        self.assertEqual(len(driver.sink.of("result")), 1)
+        user_msgs = [it["text"] for it in driver.items.items if it.get("kind") == "user"]
+        self.assertEqual(user_msgs, ["wait"])
+        notices = [it["text"] for it in driver.items.items if it.get("kind") == "notice"]
+        self.assertTrue(any("取消了 2 条" in n for n in notices), notices)
 
 
 class ModelsTest(unittest.TestCase):

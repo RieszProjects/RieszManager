@@ -100,6 +100,8 @@ class ClaudeProcess:
         self.permissions: dict[str, dict[str, Any]] = {}
         # Top-level tasks claude is running (foreground tool runs, subagents, background jobs).
         self.tasks: dict[str, dict[str, Any]] = {}
+        self._tool_names: dict[str, str] = {}     # tool_use_id -> tool name (distinguishes Monitor from Bash/Agent)
+        self.last_task_event = 0.0                # monotonic timestamp of latest task_notification / task completion
         # In-process Claude Code timers (ScheduleWakeup / CronCreate), cleared when fired or process exits.
         self.timers: dict[str, dict[str, Any]] = {}
         self._cron_pending: dict[str, str] = {}   # CronCreate tool_use_id -> timer key
@@ -619,17 +621,38 @@ class ClaudeProcess:
         result = await self.control("background_tasks", tool_use_id=tool_use_id)
         return bool(result.get("backgrounded", True))
 
+    @property
+    def has_active_tasks(self) -> bool:
+        """Whether any non-Monitor task (background command, subagent, etc.) is still open."""
+        return any(not t.get("isMonitor") for t in self.tasks.values())
+
+    @property
+    def monitor_only(self) -> bool:
+        """True when the only open background tasks are passive Monitor watchers."""
+        return bool(self.tasks) and not self.has_active_tasks
+
+    def _is_monitor_task(self, task_type: Any, description: Any, tool_use_id: Any) -> bool:
+        if "monitor" in str(task_type or "").lower():
+            return True
+        if tool_use_id and self._tool_names.get(str(tool_use_id)) == "Monitor":
+            return True
+        return str(description or "").strip().lower().startswith("monitor")
+
     def _track_task(self, subtype: str, msg: dict[str, Any]) -> bool:
         """Update `self.tasks` from a task event; returns True if anything changed."""
         task_id = msg.get("task_id")
         if subtype == "task_started" and task_id and not msg.get("parent_task_id"):
+            task_type = msg.get("task_type")
+            desc = msg.get("description") or ""
+            tuid = msg.get("tool_use_id")
             self.tasks[task_id] = {
                 "id": task_id,
-                "description": msg.get("description") or "",
-                "type": msg.get("subagent_type") or msg.get("task_type") or "task",
-                "kind": msg.get("task_type"),
+                "description": desc,
+                "type": msg.get("subagent_type") or task_type or "task",
+                "kind": task_type,
+                "isMonitor": self._is_monitor_task(task_type, desc, tuid),
                 "background": bool(msg.get("is_backgrounded")),
-                "toolUseId": msg.get("tool_use_id"),
+                "toolUseId": tuid,
                 "startedAt": time.time(),
             }
             return True
@@ -637,12 +660,14 @@ class ClaudeProcess:
             patch = msg.get("patch") or {}
             if patch.get("status") in ("completed", "failed", "killed"):
                 del self.tasks[task_id]
+                self.last_task_event = time.monotonic()
                 return True
             if "is_backgrounded" in patch:
                 self.tasks[task_id]["background"] = bool(patch["is_backgrounded"])
                 return True
             return False
         if subtype == "task_notification" and task_id:
+            self.last_task_event = time.monotonic()
             return self.tasks.pop(task_id, None) is not None
         if subtype == "background_tasks_changed" and isinstance(msg.get("tasks"), list):
             listed = {t.get("task_id"): t for t in msg["tasks"] if isinstance(t, dict) and not t.get("parent_task_id")}
@@ -650,13 +675,19 @@ class ClaudeProcess:
             for tid, task in list(self.tasks.items()):
                 if task["background"] and tid not in listed:
                     del self.tasks[tid]
+                    self.last_task_event = time.monotonic()
                     changed = True
             for tid, t in listed.items():
                 if tid and tid not in self.tasks:
-                    self.tasks[tid] = {"id": tid, "description": t.get("description") or "",
-                                       "type": t.get("subagent_type") or t.get("task_type") or "task",
-                                       "kind": t.get("task_type"), "background": True,
-                                       "toolUseId": t.get("tool_use_id"), "startedAt": time.time()}
+                    task_type = t.get("task_type")
+                    desc = t.get("description") or ""
+                    tuid = t.get("tool_use_id")
+                    self.tasks[tid] = {"id": tid, "description": desc,
+                                       "type": t.get("subagent_type") or task_type or "task",
+                                       "kind": task_type,
+                                       "isMonitor": self._is_monitor_task(task_type, desc, tuid),
+                                       "background": True,
+                                       "toolUseId": tuid, "startedAt": time.time()}
                     changed = True
                 elif tid:
                     changed |= not self.tasks[tid]["background"]
@@ -699,6 +730,10 @@ class ClaudeProcess:
                 name = blk.get("name")
                 inp = blk.get("input") if isinstance(blk.get("input"), dict) else {}
                 tid = str(blk.get("id") or uuidlib.uuid4().hex[:12])
+                if isinstance(name, str) and blk.get("id"):
+                    self._tool_names[tid] = name
+                    if len(self._tool_names) > 500:
+                        self._tool_names.pop(next(iter(self._tool_names)))
                 if name == "ScheduleWakeup":
                     try:
                         delay = float(inp.get("delaySeconds"))

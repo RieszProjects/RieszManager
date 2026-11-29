@@ -531,6 +531,9 @@ class SubagentWatcher:
     RETRY_DELAYS = (5.0, 15.0, 30.0, 60.0, 120.0, 300.0)
     MAX_ATTEMPTS = 24
     MAX_DELIVERED = 500
+    MONITOR_ONLY_DEFER_SECONDS = 15.0
+    TASK_SETTLE_SECONDS = 5.0
+    SWEEP_INTERVAL = 15.0
     PERMANENT_ERRORS = ("unknown session", "working directory no longer exists")
 
     def __init__(self, hub: Hub) -> None:
@@ -542,7 +545,10 @@ class SubagentWatcher:
         self._pending: dict[str, dict[str, Any]] = {}
         self._reported_this_prompt: set[str] = set()
         self._stop_after: set[str] = set()
-        self._deferred: set[str] = set()
+        self._deferred: dict[str, dict[str, Any]] = {}
+        self._known_prompted: set[str] = set()
+        self._last_parent_msg: dict[str, tuple[str, str]] = {}
+        self._last_sweep = 0.0
         self._locks: dict[str, asyncio.Lock] = {}
         self._in_flight: set[str] = set()
         self._wakeup = asyncio.Event()
@@ -568,14 +574,27 @@ class SubagentWatcher:
                     entry["next_at"] = min(float(entry.get("next_at") or now), now + 1.0)
                     self._pending[child] = entry
         deferred = raw.get("deferred")
+        now = time.time()
         if isinstance(deferred, list):
-            self._deferred = {c for c in deferred if isinstance(c, str)}
+            self._deferred = {
+                c: {"since": now, "last_result_at": now, "monitor_only": False}
+                for c in deferred if isinstance(c, str)
+            }
+        elif isinstance(deferred, dict):
+            self._deferred = {
+                k: {
+                    "since": float(v.get("since") or now),
+                    "last_result_at": float(v.get("last_result_at") or now),
+                    "monitor_only": bool(v.get("monitor_only")),
+                }
+                for k, v in deferred.items() if isinstance(k, str) and isinstance(v, dict)
+            }
 
     def _save(self) -> None:
         if len(self._delivered) > self.MAX_DELIVERED:
             ordered = sorted(self._delivered.items(), key=lambda kv: float(kv[1].get("ts") or 0.0))
             self._delivered = dict(ordered[-self.MAX_DELIVERED:])
-        payload = {"delivered": self._delivered, "pending": self._pending, "deferred": sorted(self._deferred)}
+        payload = {"delivered": self._delivered, "pending": self._pending, "deferred": self._deferred}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
@@ -611,8 +630,9 @@ class SubagentWatcher:
 
     def prepare_prompt(self, child: str, *, sync_wait: bool, stop_after: bool = False) -> None:
         """Register before sending a prompt to `child`, so fast completions cannot race."""
+        self._known_prompted.add(child)
         self._reported_this_prompt.discard(child)
-        self._deferred.discard(child)
+        self._deferred.pop(child, None)
         if child in self._pending:
             self._pending.pop(child, None)
             self._save()
@@ -662,7 +682,7 @@ class SubagentWatcher:
         async with self._lock(child):
             self._sync.pop(child, None)
             self._sync_saw_result.discard(child)
-            self._deferred.discard(child)
+            self._deferred.pop(child, None)
             parent, _ = self._parent_of(child)
             if finished:
                 key, text = await _last_reply_item(self.hub, child, include_error=True)
@@ -712,7 +732,7 @@ class SubagentWatcher:
         parent, pref = self._parent_of(child)
         if not parent:
             return False
-        self._deferred.discard(child)
+        self._deferred.pop(child, None)
         if child not in self._pending:
             label = "浏览器任务" if pref.get("browser") else "子代理"
             msg = f"[{label} {child[:8]} 因服务意外重启而中断，未能完成这一轮；如需继续请用 subagent_send 接着发消息]"
@@ -734,9 +754,14 @@ class SubagentWatcher:
         parent = entry["parent"]
         target = self.hub.final_handoff_target(parent)
         payload = f"{entry['header']}\n\n{entry['text']}" if entry.get("header") else str(entry["text"])
+        prev = self._last_parent_msg.get(child)
+        if prev is not None and self.hub.message_queued(prev[0], prev[1]):
+            with contextlib.suppress(Exception):
+                await self.hub.cancel_queued_message(prev[0], prev[1])
+        msg_uuid = str(uuidlib.uuid4())
         self._in_flight.add(child)
         try:
-            await self.hub.delivery.send(target, payload, [], str(uuidlib.uuid4()))
+            await self.hub.delivery.send(target, payload, [], msg_uuid)
         except Exception as exc:  # noqa: BLE001
             attempts = int(entry.get("attempts") or 0) + 1
             entry["attempts"] = attempts
@@ -756,6 +781,7 @@ class SubagentWatcher:
             return False
         finally:
             self._in_flight.discard(child)
+        self._last_parent_msg[child] = (target, msg_uuid)
         self._pending.pop(child, None)
         if not entry.get("is_exit_error"):
             self._mark_delivered(child, entry.get("key"), str(entry["text"]))
@@ -763,7 +789,29 @@ class SubagentWatcher:
         _announce(self.hub, parent)
         return True
 
-    async def _deliver(self, child: str, event: dict[str, Any]) -> None:
+    def _last_result_ts(self, child: str) -> float:
+        if self.hub.harnesses.has(child):
+            drv = self.hub.harnesses.drivers.get(child)
+            lr = drv.last_result if drv is not None else None
+            return float((lr or {}).get("ts") or 0.0)
+        proc = self.hub.get_hosted(child)
+        lr = proc.last_result if proc is not None else None
+        return float((lr or {}).get("ts") or 0.0)
+
+    def _had_live_turn(self, child: str) -> bool:
+        if child in self._known_prompted:
+            return True
+        if self.hub.harnesses.has(child):
+            drv = self.hub.harnesses.drivers.get(child)
+            if drv is None or not drv.alive or not drv.last_result:
+                return False
+            return float(drv.last_result.get("ts") or 0.0) >= float(drv.started_at or 0.0)
+        proc = self.hub.get_hosted(child)
+        if proc is None or not proc.alive or not proc.last_result:
+            return False
+        return float(proc.last_result.get("ts") or 0.0) >= float(proc.started_at or 0.0)
+
+    async def _deliver(self, child: str, event: dict[str, Any], *, allow_monitor_only: bool = False) -> None:
         async with self._lock(child):
             if child in self._sync:
                 return
@@ -771,14 +819,19 @@ class SubagentWatcher:
             if not parent:
                 return
             # Still busy, queued, waiting on a permission prompt, or running open background tasks:
-            # defer delivery until either a later autonomous turn finishes or flush_due sees work end.
-            if self.hub.session_working(child):
-                if child not in self._deferred:
-                    self._deferred.add(child)
-                    self._save()
+            # defer delivery until work ends (or, when only passive Monitor watchers remain, after a short grace window).
+            state, _ = self.hub.session_work_detail(child)
+            if state == "working" or (state == "monitor_only" and not allow_monitor_only):
+                now = time.time()
+                prev = self._deferred.get(child)
+                self._deferred[child] = {
+                    "since": float(prev.get("since") or now) if prev else now,
+                    "last_result_at": now,
+                    "monitor_only": state == "monitor_only",
+                }
+                self._save()
                 return
-            was_deferred = child in self._deferred
-            self._deferred.discard(child)
+            was_deferred = self._deferred.pop(child, None) is not None
             is_error = bool((event.get("result") or {}).get("isError"))
             key, text = await _last_reply_item(self.hub, child, include_error=is_error)
             if not text or self._is_delivered(child, key, text):
@@ -801,7 +854,7 @@ class SubagentWatcher:
 
     async def _deliver_exit(self, child: str, event: dict[str, Any]) -> None:
         async with self._lock(child):
-            self._deferred.discard(child)
+            self._deferred.pop(child, None)
             if child in self._sync or event.get("requested"):
                 return
             parent, pref = self._parent_of(child)
@@ -835,14 +888,53 @@ class SubagentWatcher:
             else:
                 _announce(self.hub, parent)
 
+    def _task_settled(self, last_task_event: float) -> bool:
+        return last_task_event <= 0.0 or (time.monotonic() - last_task_event) >= self.TASK_SETTLE_SECONDS
+
     async def flush_due(self) -> None:
-        """Deliver deferred completions once their background work ends, and retry due pending callbacks."""
-        for child in list(self._deferred):
+        """Deliver deferred completions once their background work ends (or passive monitors go quiet),
+        retry due pending callbacks, and periodically sweep live subagents so no reply is ever stranded."""
+        now_wall = time.time()
+        for child, meta in list(self._deferred.items()):
             if child in self._sync or not self._parent_of(child)[0]:
-                self._deferred.discard(child)
+                self._deferred.pop(child, None)
                 continue
-            if not self.hub.session_working(child):
-                await self._deliver(child, {})
+            state, last_task_ev = self.hub.session_work_detail(child)
+            if state in ("idle", "stopped"):
+                if self._task_settled(last_task_ev):
+                    await self._deliver(child, {})
+            elif state == "monitor_only":
+                last_at = float(meta.get("last_result_at") or meta.get("since") or 0.0)
+                if (now_wall - last_at) >= self.MONITOR_ONLY_DEFER_SECONDS and self._task_settled(last_task_ev):
+                    await self._deliver(child, {}, allow_monitor_only=True)
+        # Periodic safety-net sweep: catch any live subagent that finished a turn and is now idle
+        # (or holding only a passive Monitor) with an undelivered reply.
+        now_mono = time.monotonic()
+        if now_mono - self._last_sweep >= self.SWEEP_INTERVAL:
+            self._last_sweep = now_mono
+            live_children = set(self.hub.hosted) | set(self.hub.harnesses.drivers)
+            for child in live_children:
+                if child in self._sync or child in self._pending or child in self._in_flight or child in self._deferred:
+                    continue
+                parent, _ = self._parent_of(child)
+                if not parent or not self._had_live_turn(child):
+                    continue
+                state, last_task_ev = self.hub.session_work_detail(child)
+                if not self._task_settled(last_task_ev):
+                    continue
+                allow_mon = False
+                if state == "monitor_only":
+                    last_ts = self._last_result_ts(child)
+                    if not last_ts or (now_wall - last_ts) < self.MONITOR_ONLY_DEFER_SECONDS:
+                        continue
+                    allow_mon = True
+                elif state != "idle":
+                    continue
+                key, text = await _last_reply_item(self.hub, child, include_error=False)
+                if text and not self._is_delivered(child, key, text):
+                    log.info("subagent watcher sweep delivering missed reply %s -> %s (%s)",
+                             child[:8], parent[:8], state)
+                    await self._deliver(child, {}, allow_monitor_only=allow_mon)
         now = time.time()
         for child, entry in list(self._pending.items()):
             if float(entry.get("next_at") or 0.0) <= now:
@@ -942,6 +1034,7 @@ async def subagent_send(call: Call, a: dict[str, Any]) -> str:
     if not text:
         raise ToolError("message 不能为空")
     wait = a.get("wait", True) is not False
+    was_working = bool(hub.session_working(child))
     hub.subagent_watcher.prepare_prompt(child, sync_wait=wait)
     try:
         await hub.delivery.send(child, FOLLOW_UP.format(name=_harness_name(hub, call.session_id), caller=call.session_id[:8], text=text),
@@ -951,6 +1044,10 @@ async def subagent_send(call: Call, a: dict[str, Any]) -> str:
             await hub.subagent_watcher.finish_sync(child, False)
         raise
     _announce(hub, call.session_id)
+    if not wait and was_working:
+        queued = len((hub.session_state(child) or {}).get("queue") or ())
+        q_hint = f"（当前排队 {queued} 条）" if queued else ""
+        return f"子代理 {child[:8]}（{_harness_name(hub, child)}）：\n\n消息已加入排队{q_hint}；它完成当前这一轮后会自动合并处理，全部完成后回复会作为一条消息发给你。"
     reply = await _reply_when_done(call, child, wait, "子代理")
     return f"子代理 {child[:8]}（{_harness_name(hub, child)}）：\n\n{reply}"
 

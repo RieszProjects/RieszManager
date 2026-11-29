@@ -265,6 +265,7 @@ class Driver:
         self.status: str | None = None
         self.permissions: dict[str, PendingPermission] = {}
         self.tasks: dict[str, dict[str, Any]] = {}
+        self.last_task_event: float = 0.0
         self.last_result: dict[str, Any] | None = None
         self.started_at: float | None = None
         self.exit_code: int | None = None
@@ -390,6 +391,10 @@ class Driver:
     def has_queued(self, message_uuid: str) -> bool:
         """Whether `message_uuid` is still sitting in this driver's queue."""
         return any(q.get("uuid") == message_uuid for q in self.snapshot().get("queue") or ())
+
+    async def cancel_queued(self, message_uuid: str) -> bool:
+        """Remove a queued (not yet started) message by UUID if this driver queues messages."""
+        return False
 
     @property
     def pid(self) -> int | None:
