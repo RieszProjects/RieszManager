@@ -178,6 +178,102 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(error)
         self.assertIn("不存在", text)
 
+    async def test_send_file_snapshots_preserve_history_and_symlink_requested_path(self):
+        me = await self.session("one")
+        self.app[HUB].harnesses.drivers[me].fake_pid = os.getpid()
+        img = self.workspace / "render.png"
+        img.write_bytes(b"\x89PNG\r\n\x1a\nv1")
+        relay = await self.relay()
+
+        _, error = await relay.call("send_file", path="render.png", caption="第一版")
+        self.assertFalse(error)
+        first_shared = await self.api("GET", f"sessions/{me}/shared")
+        e1 = first_shared["files"][0]
+
+        # Overwrite the same path and re-send: gets a brand-new content-addressed ref while keeping v1 intact.
+        img.write_bytes(b"\x89PNG\r\n\x1a\nv2-updated")
+        _, error = await relay.call("send_file", path="render.png", caption="第二版")
+        self.assertFalse(error)
+        second_shared = await self.api("GET", f"sessions/{me}/shared")
+        self.assertEqual(len(second_shared["files"]), 1)
+        e2 = second_shared["files"][0]
+        self.assertNotEqual(e1["ref"], e2["ref"])
+        self.assertNotEqual(e1["v"], e2["v"])
+        self.assertEqual(len(second_shared["history"]), 2)
+        self.assertEqual([h["ref"] for h in second_shared["history"]], [e1["ref"], e2["ref"]])
+
+        async with self.http.get(
+            f"http://runner/v1/files/raw?project=@shared/{me}&path={e1['ref']}",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ) as r1:
+            self.assertEqual(r1.status, 200)
+            self.assertEqual(r1.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(await r1.read(), b"\x89PNG\r\n\x1a\nv1")
+        async with self.http.get(
+            f"http://runner/v1/files/raw?project=@shared/{me}&path={e2['ref']}",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ) as r2:
+            self.assertEqual(r2.status, 200)
+            self.assertEqual(await r2.read(), b"\x89PNG\r\n\x1a\nv2-updated")
+
+        # Symlink requestedPath is preserved alongside resolved realpath.
+        link = self.workspace / "latest.png"
+        link.symlink_to(img)
+        _, error = await relay.call("send_file", path="latest.png")
+        self.assertFalse(error)
+        third_shared = await self.api("GET", f"sessions/{me}/shared")
+        latest = third_shared["history"][-1]
+        self.assertEqual(latest["requestedPath"], str(link))
+        self.assertEqual(latest["path"], os.path.realpath(img))
+
+    async def test_read_preview(self):
+        me = await self.session("one")
+        img = self.workspace / "shot.png"
+        img.write_bytes(b"\x89PNG\r\n\x1a\nshot")
+        svg = self.workspace / "icon.svg"
+        svg.write_text("<svg></svg>", encoding="utf-8")
+        txt = self.workspace / "note.txt"
+        txt.write_text("hello", encoding="utf-8")
+        git_dir = self.workspace / ".git"
+        git_dir.mkdir()
+        git_img = git_dir / "leak.png"
+        git_img.write_bytes(b"\x89PNG\r\n\x1a\nleak")
+        outside = Path(tempfile.mkdtemp()) / "outside.png"
+        outside.write_bytes(b"\x89PNG\r\n\x1a\nout")
+
+        async with self.http.get(
+            f"http://runner/v1/sessions/{me}/read-preview",
+            params={"path": str(img)},
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertEqual(await resp.read(), b"\x89PNG\r\n\x1a\nshot")
+
+        # Artifact directory images are also previewable.
+        art = Path(tempfile.mkdtemp())
+        FakeDriver.artifact_dirs = (str(art / "{id}"),)
+        self.addCleanup(setattr, FakeDriver, "artifact_dirs", ())
+        (art / me).mkdir()
+        art_img = art / me / "diagram.webp"
+        art_img.write_bytes(b"RIFFfakeWEBP")
+        async with self.http.get(
+            f"http://runner/v1/sessions/{me}/read-preview",
+            params={"path": str(art_img)},
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        ) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(await resp.read(), b"RIFFfakeWEBP")
+
+        for bad_path, expected in ((svg, 415), (txt, 415), (git_img, 403), (outside, 403)):
+            async with self.http.get(
+                f"http://runner/v1/sessions/{me}/read-preview",
+                params={"path": str(bad_path)},
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            ) as resp:
+                self.assertEqual(resp.status, expected, bad_path)
+
     async def test_open_a_linked_file(self):
         me = await self.session("one")
         (self.workspace / "a.txt").write_text("x")

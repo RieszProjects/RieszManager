@@ -482,6 +482,7 @@ export type ServerEvent =
   | { ev: "notice"; sessionId: string; level: string; text: string }
   | { ev: "forked"; sessionId: string; to: string }
   | { ev: "commands"; sessionId: string }
+  | { ev: "shared"; sessionId: string }
   | { ev: "rate_limit"; sessionId: string; info: unknown }
   | { ev: "usage_changed" }
   | { ev: "pong"; t: number }

@@ -80,6 +80,7 @@ ROUTES: list[tuple[str, re.Pattern[str], str]] = [
 
 STREAM_ROUTES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(rf"^sessions/(?P<sid>{UUID})/image$"), "/v1/sessions/{sid}/image"),
+    (re.compile(rf"^sessions/(?P<sid>{UUID})/read-preview$"), "/v1/sessions/{sid}/read-preview"),
     (re.compile(r"^files/raw$"), "/v1/files/raw"),
     (re.compile(r"^uploads/(?P<uid>[0-9a-f]{32})$"), "/v1/uploads/{uid}"),
 ]

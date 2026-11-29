@@ -79,11 +79,23 @@ export function imageUrl(sessionId: string, ref: string): string {
   return mediaUrl(`sessions/${sessionId}/image`, { ref });
 }
 
-export function fileRawUrl(project: string, path: string, download = false): string {
+export function readPreviewUrl(sessionId: string, path: string, version?: string | number | null): string {
+  const q: Record<string, string> = { path };
+  if (version !== undefined && version !== null && version !== "") q.v = String(version);
+  return mediaUrl(`sessions/${sessionId}/read-preview`, q);
+}
+
+export function fileRawUrl(
+  project: string,
+  path: string,
+  download = false,
+  version?: string | number | null,
+): string {
   const q: Record<string, string> = { project, path };
   if (download) {
     q.download = "1";
     q.name = path.split("/").pop() ?? "file";
   }
+  if (version !== undefined && version !== null && version !== "") q.v = String(version);
   return mediaUrl("files/raw", q);
 }

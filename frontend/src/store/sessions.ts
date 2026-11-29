@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { api } from "@/api/client";
 import type { AssistantItem, Item, PartialBlock, ServerEvent, SessionState } from "@/api/types";
+import { invalidateSentFiles } from "@/features/chat/tools/SentFiles";
 import {
   emptyTps,
   onBlockStart,
@@ -322,6 +323,9 @@ export const useSessions = create<SessionsStore>((set, get) => {
           // What the request in progress is going through ("overloaded, retrying (2/7)"): only the latest counts,
           // and it goes away when output arrives or the turn ends (above and below).
           update(sid, () => ({ notices: [{ id: ++noticeId, level: event.level, text: event.text, ts: Date.now() }] }));
+          break;
+        case "shared":
+          invalidateSentFiles(sid);
           break;
         case "exit":
           update(sid, (d) => ({

@@ -82,7 +82,7 @@ export function FileViewer() {
               </Tooltip>
             )}
             <Tooltip title="下载">
-              <IconButton size="small" component="a" href={fileRawUrl(target.project, target.path, true)}><Download size={17} /></IconButton>
+              <IconButton size="small" component="a" href={fileRawUrl(target.project, target.path, true, info?.mtime)}><Download size={17} /></IconButton>
             </Tooltip>
             <IconButton size="small" onClick={close} aria-label="关闭"><X size={18} /></IconButton>
           </div>
@@ -97,16 +97,16 @@ export function FileViewer() {
               <CodeBlock code={info.content ?? ""} language={info.language} lineNumbers wrap={wrap} />
             ))}
             {info?.kind === "image" && (
-              <div className="rz-fileviewer-image"><img src={fileRawUrl(target.project, target.path)} alt={info.name} /></div>
+              <div className="rz-fileviewer-image"><img src={fileRawUrl(target.project, target.path, false, info.mtime)} alt={info.name} /></div>
             )}
-            {info?.kind === "pdf" && <iframe className="rz-fileviewer-pdf" src={fileRawUrl(target.project, target.path)} title={info.name} />}
+            {info?.kind === "pdf" && <iframe className="rz-fileviewer-pdf" src={fileRawUrl(target.project, target.path, false, info.mtime)} title={info.name} />}
             {isAudio && (
               <div className="rz-fileviewer-audio">
-                <audio key={target.path} controls preload="metadata" src={fileRawUrl(target.project, target.path)} />
+                <audio key={`${target.project}:${target.path}:${info.mtime}`} controls preload="metadata" src={fileRawUrl(target.project, target.path, false, info.mtime)} />
               </div>
             )}
             {info?.kind === "binary" && !isAudio && (
-              <div className="rz-center dim">二进制文件，无法预览。<a href={fileRawUrl(target.project, target.path, true)}>下载</a></div>
+              <div className="rz-center dim">二进制文件，无法预览。<a href={fileRawUrl(target.project, target.path, true, info.mtime)}>下载</a></div>
             )}
           </div>
         </>

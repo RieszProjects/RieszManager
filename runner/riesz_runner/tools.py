@@ -406,6 +406,7 @@ async def send_file(call: Call, a: dict[str, Any]) -> str:
         sent.append(f"{entry['name']}（{_size(entry['size'])}）")
     if not sent:
         raise ToolError("；".join(failed))
+    await call.hub.broadcast_session(call.session_id, {"ev": "shared"})
     return "已发给用户：" + "、".join(sent) + ("\n没发出去：" + "；".join(failed) if failed else "")
 
 

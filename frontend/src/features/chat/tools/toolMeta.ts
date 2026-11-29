@@ -38,7 +38,7 @@ export function toolMeta(name: string, input: Record<string, unknown>, cwd?: str
     case "TaskStop":
       return { icon: SquareTerminal, label: "停止任务", summary: str(input.shell_id ?? input.task_id) };
     case "Read":
-      return { icon: FileText, label: "读取", summary: path() };
+      return { icon: FileText, label: "读取", summary: shortPath(str(input.file_path ?? input.path ?? input.Path ?? input.filePath), cwd) };
     case "Write":
       return { icon: FilePlus2, label: "写入", summary: path() };
     case "Edit":

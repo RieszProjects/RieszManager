@@ -700,34 +700,84 @@ def _handoff_chain(hub: Hub, sid: str) -> list[str]:
     return chain
 
 
+def _with_workspace(item: dict[str, Any], ws_root: Path) -> dict[str, Any]:
+    orig = item.get("path")
+    if not orig:
+        return item
+    real = Path(os.path.realpath(orig))
+    if not real.is_file():
+        return item
+    try:
+        rel = real.relative_to(ws_root)
+    except ValueError:
+        return item
+    if len(rel.parts) > 1:
+        return {**item, "workspaceProject": rel.parts[0], "workspacePath": "/".join(rel.parts[1:])}
+    if rel.parts:
+        return {**item, "workspaceProject": ROOT_ID, "workspacePath": rel.parts[0]}
+    return item
+
+
+def _session_artifact_roots(hub: Hub, sid: str) -> list[Path]:
+    roots: list[Path] = [Path(os.path.realpath(hub.cfg.uploads_dir))]
+    for s in _handoff_chain(hub, sid):
+        rec = hub.harnesses.records.get(s)
+        if rec is None:
+            continue
+        spec = HARNESSES.get(rec["harness"])
+        if spec is None:
+            continue
+        ids = {s}
+        if rec.get("nativeId"):
+            ids.add(str(rec["nativeId"]))
+        for template in spec.driver.artifact_dirs:
+            for ident in ids:
+                roots.append(Path(os.path.realpath(os.path.expanduser(template.format(id=ident)))))
+    return roots
+
+
 async def session_shared(request: web.Request) -> web.Response:
     """Files the session's agent sent to the user (send_file), and those of the sessions it continues."""
     hub = request.app[HUB]
     sid = _session_id(request)
     ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
-    out: list[dict[str, Any]] = []
+    chain = _handoff_chain(hub, sid)
+    out = [_with_workspace(item, ws_root) for s in chain for item in hub.shares.list(s)]
+    history = [_with_workspace(item, ws_root) for s in reversed(chain) for item in hub.shares.list_history(s)]
+    return _json({"files": out, "history": history})
+
+
+async def session_read_preview(request: web.Request) -> web.StreamResponse:
+    """Stream an image or audio file an agent read (Read tool) for inline preview in the web app."""
+    hub = request.app[HUB]
+    sid = _session_id(request)
+    raw = request.query.get("path", "")
+    if raw.startswith("file://"):
+        raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
+    if not raw.startswith("/"):
+        return _err(400, "an absolute path is needed")
+    path = Path(os.path.realpath(raw))
+    if not path.is_file():
+        return _err(404, "not found")
+    if files_mod.is_sensitive_path(path):
+        return _err(403, "forbidden")
+    mime = files_mod.mime_type(path) or ""
+    if not ((mime.startswith("image/") and mime != "image/svg+xml") or mime.startswith("audio/")):
+        return _err(415, "unsupported preview type")
+    ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
+    allowed_roots = [ws_root, *_session_artifact_roots(hub, sid)]
     for s in _handoff_chain(hub, sid):
-        for item in hub.shares.list(s):
-            orig = item.get("path")
-            if orig:
-                real = Path(os.path.realpath(orig))
-                if real.is_file():
-                    try:
-                        rel = real.relative_to(ws_root)
-                        if len(rel.parts) > 1:
-                            item = {**item, "workspaceProject": rel.parts[0], "workspacePath": "/".join(rel.parts[1:])}
-                        elif rel.parts:
-                            item = {**item, "workspaceProject": ROOT_ID, "workspacePath": rel.parts[0]}
-                    except ValueError:
-                        pass
-            out.append(item)
-    return _json({"files": out})
+        with contextlib.suppress(shares_mod.ShareError):
+            allowed_roots.append(Path(os.path.realpath(hub.shares.root(s))))
+    if not hub.cfg.allow_external_files and not any(path == r or r in path.parents for r in allowed_roots):
+        return _err(403, "forbidden")
+    return _file_response(path, {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 async def open_file(request: web.Request) -> web.Response:
     """Where the web app's file viewer finds a file a reply links to: {"project", "path"}.
     Files in the workspace open in place; files the session's harness wrote for the user in its own
-    folders (Driver.artifact_dirs) are copied to the session's sent files; anything else is refused."""
+    folders (Driver.artifact_dirs) or user uploads are copied to the session's sent files; anything else is refused."""
     hub = request.app[HUB]
     sid = _session_id(request)
     raw = str((await _body(request)).get("path") or "")
@@ -738,21 +788,19 @@ async def open_file(request: web.Request) -> web.Response:
     path = Path(os.path.realpath(raw))
     if not path.is_file():
         return _err(404, "文件不存在")
+    ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
     try:
-        rel = path.relative_to(hub.cfg.workspace_root)
+        rel = path.relative_to(ws_root)
         if len(rel.parts) > 1:
             return _json({"project": rel.parts[0], "path": "/".join(rel.parts[1:])})
         return _json({"project": ROOT_ID, "path": rel.parts[0]})
     except ValueError:
         pass
-    rec = hub.harnesses.records.get(sid)
-    if rec is not None:
-        for template in HARNESSES[rec["harness"]].driver.artifact_dirs:
-            folder = Path(os.path.realpath(os.path.expanduser(template.format(id=sid))))
-            if folder in path.parents:
-                entry = hub.shares.share(sid, str(path))
-                return _json({"project": entry["project"], "path": entry["ref"]})
-    if hub.cfg.allow_external_files:
+    for folder in _session_artifact_roots(hub, sid):
+        if folder in path.parents and not files_mod.is_sensitive_path(path):
+            entry = hub.shares.share(sid, str(path))
+            return _json({"project": entry["project"], "path": entry["ref"]})
+    if hub.cfg.allow_external_files and not files_mod.is_sensitive_path(path):
         return _json({"project": hub.projects.project_id_for(str(path.parent)), "path": path.name})
     return _err(403, "这个文件不在工作区里，网页打不开；可以让它用 send_file 把文件发给你")
 
@@ -1062,7 +1110,7 @@ async def files_raw(request: web.Request) -> web.StreamResponse:
     rel = request.query.get("path", "")
     from_dir = request.query.get("from", "")
     ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
-    headers = {"Cache-Control": "private, no-cache", "X-Riesz-Workspace-Root": _hdr_path(ws_root)}
+    headers = {"Cache-Control": "no-store", "X-Riesz-Workspace-Root": _hdr_path(ws_root)}
     shared_root = hub.shares.project_root(pid)
     if shared_root is not None:
         sid = pid[len(shares_mod.PROJECT_PREFIX):]
@@ -1759,6 +1807,7 @@ def build_app(cfg: Config) -> web.Application:
     r.add_post("/v1/sessions/{sid}/keep-alive", keep_alive)
     r.add_post("/v1/sessions/{sid}/resume", resume_session)
     r.add_get("/v1/sessions/{sid}/shared", session_shared)
+    r.add_get("/v1/sessions/{sid}/read-preview", session_read_preview)
     r.add_post("/v1/sessions/{sid}/open-file", open_file)
     r.add_get("/v1/tools", list_tools)
     r.add_post("/v1/tools/call", call_tool)
@@ -1814,6 +1863,7 @@ def build_app(cfg: Config) -> web.Application:
     r.add_get(r"/v1/harnesses/{harness:[a-z]{1,16}}/models", harness_models)
     HARNESS_HANDLERS.update({
         session_shared: lambda request, _hub, _sid: session_shared(request),
+        session_read_preview: lambda request, _hub, _sid: session_read_preview(request),
         open_file: lambda request, _hub, _sid: open_file(request),
         cancel_auto_resume: lambda request, _hub, _sid: cancel_auto_resume(request),
         session_detail: h_detail, session_items: h_items, session_image: h_image, session_commands: h_commands,
