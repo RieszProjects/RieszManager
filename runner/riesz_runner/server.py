@@ -1538,12 +1538,6 @@ async def browser_start(request: web.Request) -> web.Response:
     return _json(await browser.status())
 
 
-async def browser_stop(request: web.Request) -> web.Response:
-    browser = request.app[HUB].browser
-    await browser.stop()
-    return _json(await browser.status())
-
-
 async def browser_new_tab(request: web.Request) -> web.Response:
     browser = request.app[HUB].browser
     body = await _body(request) if request.can_read_body else {}
@@ -1841,7 +1835,6 @@ def build_app(cfg: Config) -> web.Application:
     r.add_get("/v1/ws", websocket)
     r.add_get("/v1/browser/status", browser_status)
     r.add_post("/v1/browser/start", browser_start)
-    r.add_post("/v1/browser/stop", browser_stop)
     r.add_post("/v1/browser/tabs", browser_new_tab)
     r.add_post(r"/v1/browser/tabs/{tid:[A-Za-z0-9_-]{1,128}}/{action:activate|close}", browser_tab_action)
     r.add_get("/v1/browser/ws", browser_ws)

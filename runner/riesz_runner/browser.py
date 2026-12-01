@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_WIDTH = 1280
 DEFAULT_HEIGHT = 800
-WATCHDOG_INTERVAL = 15.0
+WATCHDOG_INTERVAL = 5.0
 # A browser that goes down again within this long after starting is crash-looping: restarts back off.
 CRASH_WINDOW = 120.0
 _CHROME_BINS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
@@ -109,7 +109,7 @@ def re_scheme(url: str) -> bool:
         ("about:", "chrome:", "data:", "javascript:", "view-source:", "mailto:", "tel:"))
 
 
-def _pick_free_display(start: int = 98, end: int = 199) -> str | None:
+def _pick_free_display(start: int = 98, end: int = 499) -> str | None:
     for n in range(start, end):
         if not Path(f"/tmp/.X{n}-lock").exists() and not Path(f"/tmp/.X11-unix/X{n}").exists():
             return f":{n}"
@@ -128,7 +128,6 @@ class ServerBrowser:
         self._xvfb: asyncio.subprocess.Process | None = None
         self._display: str | None = None
         self._last_error: str | None = None
-        self._user_stopped = False
         self._stderr_tail: deque[str] = deque(maxlen=20)
         self._stderr_task: asyncio.Task[None] | None = None
 
@@ -154,7 +153,7 @@ class ServerBrowser:
 
     async def _cdp_ready(self) -> bool:
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as http:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as http:
                 async with http.get(f"{self.base_url}/json/version") as resp:
                     return resp.status == 200
         except Exception:  # noqa: BLE001
@@ -183,36 +182,48 @@ class ServerBrowser:
                     self._stderr_tail.append(text)
 
     async def start_background(self) -> None:
-        """Start the persistent server Chrome and watch it, auto-restarting if it crashes unexpectedly."""
+        """Keep the persistent server Chrome running continuously, restarting immediately if it exits."""
         failures = 0
         crashes = 0            # starts that came up but went down again soon after
+        probe_misses = 0       # consecutive CDP probe timeouts while process still looks alive
         started_at = 0.0
         while True:
-            if not self._user_stopped and not await self._cdp_ready():
-                if started_at and time.monotonic() - started_at < CRASH_WINDOW:
-                    crashes += 1
-                    delay = min(300.0, WATCHDOG_INTERVAL * (2 ** min(crashes - 1, 4)))
-                    log.warning("server browser went down %.0fs after starting (%d in a row); waiting %.0fs",
-                                time.monotonic() - started_at, crashes, delay)
-                    started_at = 0.0
-                    await asyncio.sleep(delay)
+            proc_dead = self._chrome is not None and self._chrome.returncode is not None
+            ready = False if proc_dead else await self._cdp_ready()
+            if ready:
+                probe_misses = 0
+                await asyncio.sleep(WATCHDOG_INTERVAL)
+                continue
+            if self._chrome is not None and not proc_dead:
+                probe_misses += 1
+                if probe_misses < 2:
+                    await asyncio.sleep(WATCHDOG_INTERVAL)
                     continue
-                if started_at:
-                    crashes = 0
-                try:
-                    if failures > 0 or self._chrome is not None:
-                        log.warning("server browser is offline; restarting")
-                    await self.ensure_running()
-                    failures = 0
-                    started_at = time.monotonic()
-                except Exception as exc:  # noqa: BLE001
-                    self._last_error = str(exc)
-                    failures += 1
-                    delay = min(300.0, WATCHDOG_INTERVAL * (2 ** min(failures - 1, 4)))
-                    log.warning("server browser did not start (attempt %d): %s; retrying in %.0fs",
-                                failures, exc, delay)
-                    await asyncio.sleep(delay)
-                    continue
+            probe_misses = 0
+            if started_at and time.monotonic() - started_at < CRASH_WINDOW:
+                crashes += 1
+                delay = min(300.0, WATCHDOG_INTERVAL * (2 ** min(crashes - 1, 4)))
+                log.warning("server browser went down %.0fs after starting (%d in a row); waiting %.0fs",
+                            time.monotonic() - started_at, crashes, delay)
+                started_at = 0.0
+                await asyncio.sleep(delay)
+                continue
+            if started_at:
+                crashes = 0
+            try:
+                if failures > 0 or self._chrome is not None:
+                    log.warning("server browser is offline; restarting")
+                await self.ensure_running()
+                failures = 0
+                started_at = time.monotonic()
+            except Exception as exc:  # noqa: BLE001
+                self._last_error = str(exc)
+                failures += 1
+                delay = min(300.0, WATCHDOG_INTERVAL * (2 ** min(failures - 1, 4)))
+                log.warning("server browser did not start (attempt %d): %s; retrying in %.0fs",
+                            failures, exc, delay)
+                await asyncio.sleep(delay)
+                continue
             await asyncio.sleep(WATCHDOG_INTERVAL)
 
     async def ensure_running(self) -> None:
@@ -221,7 +232,6 @@ class ServerBrowser:
         chrome_bin = self.chrome_bin
         if not chrome_bin:
             raise RuntimeError("未找到 Chrome / Chromium 可执行文件")
-        self._user_stopped = False
         async with self._lock:
             if await self._cdp_ready():
                 self._last_error = None
@@ -312,9 +322,8 @@ class ServerBrowser:
             self._last_error = "Chrome remote debugging port did not open in time"
             raise RuntimeError(self._last_error)
 
-    async def stop(self, *, by_user: bool = True) -> None:
-        if by_user:
-            self._user_stopped = True
+    async def stop(self) -> None:
+        """Stop managed Chrome/Xvfb processes (used only during runner shutdown/reload)."""
         async with self._lock:
             await self._stop_procs()
 

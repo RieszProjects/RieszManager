@@ -1,7 +1,7 @@
 /** Interactive viewer for the server's persistent Chrome (CDP screencast + direct input). */
 import { Button, Dialog, IconButton, Tooltip } from "@mui/material";
 import {
-  ArrowLeft, ArrowRight, Globe, LoaderCircle, Plus, Power, RotateCw, SendHorizontal, X,
+  ArrowLeft, ArrowRight, Globe, LoaderCircle, Plus, RotateCw, SendHorizontal, X,
 } from "lucide-react";
 import {
   useCallback, useEffect, useRef, useState,
@@ -287,11 +287,10 @@ export function ServerBrowser() {
     }
   };
 
-  const togglePower = async () => {
+  const startBrowser = async () => {
     setLoading(true);
     try {
-      const action = status?.running ? "stop" : "start";
-      const res = await api<BrowserStatus>(`browser/${action}`, { body: {} });
+      const res = await api<BrowserStatus>("browser/start", { body: {} });
       setStatus(res);
       setActiveTab(res.tabs[0]?.id ?? null);
     } catch (err) {
@@ -337,11 +336,6 @@ export function ServerBrowser() {
           )}
         </div>
         <div className="rz-browser-head-actions">
-          <Tooltip title={status?.running ? "关闭服务器浏览器" : "启动服务器浏览器"}>
-            <IconButton size="small" disabled={loading || !status?.available} onClick={() => void togglePower()}>
-              <Power size={15} />
-            </IconButton>
-          </Tooltip>
           <IconButton size="small" aria-label="关闭窗口" onClick={() => setOpen(false)}><X size={17} /></IconButton>
         </div>
       </div>
@@ -391,7 +385,7 @@ export function ServerBrowser() {
           <div className="rz-browser-empty">
             <div>服务器浏览器未运行</div>
             {status.error && <div className="dim">{status.error}</div>}
-            <Button variant="outlined" size="small" onClick={() => void togglePower()}>启动浏览器</Button>
+            <Button variant="outlined" size="small" onClick={() => void startBrowser()}>启动浏览器</Button>
           </div>
         ) : frameSrc ? (
           <img

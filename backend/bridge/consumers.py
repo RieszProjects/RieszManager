@@ -71,7 +71,10 @@ class EventsConsumer(AsyncWebsocketConsumer):
         except Exception:  # noqa: BLE001
             log.exception("runner relay failed")
         finally:
-            await self.close(code=4503)
+            try:
+                await self.close(code=4503)
+            except RuntimeError:
+                pass
 
     async def _watch_session(self) -> None:
         """Close the socket if the login session is revoked or expires."""
@@ -156,7 +159,10 @@ class BrowserConsumer(AsyncWebsocketConsumer):
         except Exception:  # noqa: BLE001
             log.exception("browser ws relay failed")
         finally:
-            await self.close(code=4503)
+            try:
+                await self.close(code=4503)
+            except RuntimeError:
+                pass
 
     async def _watch_session(self) -> None:
         session = self.scope.get("session")
