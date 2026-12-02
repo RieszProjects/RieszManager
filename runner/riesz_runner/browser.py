@@ -410,6 +410,39 @@ class ServerBrowser:
             "error": self._last_error,
         }
 
+    async def _ensure_desktop_window(self, http: aiohttp.ClientSession, target_id: str) -> None:
+        """Restore the shared Chrome window to desktop width if an agent shrank it (e.g. mobile resize)."""
+        try:
+            async with http.get(f"{self.cdp_url}/json/version", timeout=aiohttp.ClientTimeout(total=2)) as res:
+                if res.status != 200:
+                    return
+                ver = await res.json()
+            bws_url = ver.get("webSocketDebuggerUrl")
+            if not bws_url:
+                return
+            async with http.ws_connect(bws_url, timeout=3) as bws:
+                await bws.send_json({"id": 1, "method": "Browser.getWindowForTarget", "params": {"targetId": target_id}})
+                reply = await asyncio.wait_for(bws.receive_json(), timeout=2)
+                result = reply.get("result") or {}
+                wid = result.get("windowId")
+                bounds = result.get("bounds") or {}
+                if not wid:
+                    return
+                w = int(bounds.get("width") or 0)
+                h = int(bounds.get("height") or 0)
+                if w >= DEFAULT_WIDTH and h >= DEFAULT_HEIGHT:
+                    return
+                target_bounds = {
+                    "width": max(w, DEFAULT_WIDTH),
+                    "height": max(h, DEFAULT_HEIGHT + 88),
+                    "windowState": "normal",
+                }
+                await bws.send_json({"id": 2, "method": "Browser.setWindowBounds",
+                                     "params": {"windowId": wid, "bounds": target_bounds}})
+                await asyncio.wait_for(bws.receive_json(), timeout=2)
+        except Exception:  # noqa: BLE001 - best-effort; never block screencast attach
+            return
+
     # ---- Interactive CDP screencast + input relay -----------------------------------------
 
     async def bridge_ws(self, ws: web.WebSocketResponse, target_id: str | None = None) -> None:
@@ -431,6 +464,7 @@ class ServerBrowser:
             await self.activate_tab(target["id"])
 
         async with aiohttp.ClientSession() as http:
+            await self._ensure_desktop_window(http, target["id"])
             async with http.ws_connect(ws_url, max_msg_size=32 * 1024 * 1024) as cdp:
                 next_id = 0
                 pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
