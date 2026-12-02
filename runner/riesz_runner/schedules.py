@@ -40,11 +40,13 @@ CHECK_INTERVAL = 15.0
 GRACE_SECONDS = 600          # a run later than this counts as missed
 RETRY_DELAYS = (60, 180, 300)  # transient send-failure retries before advancing to the next scheduled slot
 MIN_EVERY_MINUTES = 5
+MIN_AFTER_MINUTES = 1
+MAX_AFTER_MINUTES = 365 * 24 * 60
 MAX_JITTER_MINUTES = 720
 MAX_PROMPT_CHARS = 20000
 TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-FIELDS = ("sessionId", "name", "prompt", "times", "days", "every", "tz", "jitter", "catchUp", "enabled")
+FIELDS = ("sessionId", "name", "prompt", "times", "days", "every", "onceAt", "tz", "jitter", "catchUp", "enabled")
 
 
 class ScheduleError(ValueError):
@@ -88,15 +90,31 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
     if len(prompt) > MAX_PROMPT_CHARS:
         raise ScheduleError("prompt is too long")
     s["name"] = str(s.get("name") or "").strip()[:80]
+    after = data.get("after")
+    if after not in (None, ""):
+        try:
+            after_min = int(after)
+        except (TypeError, ValueError):
+            raise ScheduleError("after must be a number of minutes") from None
+        if not MIN_AFTER_MINUTES <= after_min <= MAX_AFTER_MINUTES:
+            raise ScheduleError(f"after must be between {MIN_AFTER_MINUTES} and {MAX_AFTER_MINUTES} minutes")
+        s["onceAt"] = time.time() + after_min * 60
+        if "times" not in data:
+            s["times"] = []
+        if "every" not in data:
+            s["every"] = None
     times = s.get("times") or []
     every = s.get("every")
-    if times and every:
-        raise ScheduleError("give either times or every, not both")
+    once_at = s.get("onceAt")
+    chosen = sum(bool(x) for x in (times, every, once_at))
+    if chosen > 1:
+        raise ScheduleError("give only one of times, every, or after/onceAt")
     if times:
         if not isinstance(times, list) or not all(isinstance(t, str) and TIME_RE.match(t.strip()) for t in times):
             raise ScheduleError('times must be a list of "HH:MM"')
         s["times"] = sorted({f"{int(t.split(':')[0]):02d}:{t.split(':')[1].strip()}" for t in times})
         s["every"] = None
+        s["onceAt"] = None
     elif every:
         try:
             every = int(every)
@@ -104,9 +122,17 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
             raise ScheduleError("every must be a number of minutes") from None
         if every < MIN_EVERY_MINUTES:
             raise ScheduleError(f"every must be at least {MIN_EVERY_MINUTES} minutes")
-        s["every"], s["times"] = every, []
+        s["every"], s["times"], s["onceAt"] = every, [], None
+    elif once_at is not None:
+        try:
+            once_ts = float(once_at)
+        except (TypeError, ValueError):
+            raise ScheduleError("onceAt must be a unix timestamp") from None
+        if once_ts <= 0:
+            raise ScheduleError("onceAt must be positive")
+        s["onceAt"], s["times"], s["every"] = once_ts, [], None
     else:
-        raise ScheduleError("give times or every")
+        raise ScheduleError("give times, every, or after")
     days = s.get("days") or []
     if not isinstance(days, list) or not all(isinstance(d, int) and 0 <= d <= 6 for d in days):
         raise ScheduleError("days must be a list of 0 (Monday) to 6 (Sunday)")
@@ -131,6 +157,8 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
 
 def next_base(s: dict[str, Any], after: float) -> float | None:
     """The next scheduled moment (before any random delay) strictly after `after`."""
+    if s.get("onceAt"):
+        return float(s["onceAt"])
     if s.get("every"):
         last = s.get("lastBase") or s.get("createdAt") or after
         base = last + s["every"] * 60
@@ -357,7 +385,7 @@ class Scheduler:
     async def update(self, sid: str, data: dict[str, Any]) -> dict[str, Any]:
         current = self.get(sid)
         s = validate(data, current)
-        timing = any(k in data for k in ("times", "days", "every", "tz", "jitter")) or (s["enabled"] and not current.get("enabled"))
+        timing = any(k in data for k in ("times", "days", "every", "onceAt", "after", "tz", "jitter")) or (s["enabled"] and not current.get("enabled"))
         # In place: a run in progress holds this dict and moves its `next` on when it is done; a new dict
         # would keep the old (past) `next` and run once more on the next check.
         current.clear()
@@ -413,8 +441,11 @@ class Scheduler:
                 s["lastResult"] = "missed"
                 s["retries"] = 0
                 log.info("schedule %s for %s missed its run %.0f min ago", s["id"], s["sessionId"][:8], late / 60)
-                s["lastBase"] = s.get("nextBase")
-                plan(s, now)
+                if s.get("onceAt"):
+                    self.items.pop(s["id"], None)
+                else:
+                    s["lastBase"] = s.get("nextBase")
+                    plan(s, now)
                 changed = True
             else:
                 due.append(s)
@@ -460,15 +491,25 @@ class Scheduler:
                     log.warning("schedule %s could not wake %s: %s", s["id"], sid[:8], exc)
         s["last"] = now
         if not manual and not retry_scheduled:
-            s["lastBase"] = s.get("nextBase") or now
-            plan(s, now)
+            if s.get("onceAt"):
+                self.items.pop(s["id"], None)
+            else:
+                s["lastBase"] = s.get("nextBase") or now
+                plan(s, now)
 
 
 DAY_NAMES = "一二三四五六日"
 
 
 def describe(s: dict[str, Any]) -> str:
-    if s.get("every"):
+    if s.get("onceAt"):
+        try:
+            tz = ZoneInfo(s.get("tz") or system_timezone())
+        except (ZoneInfoNotFoundError, ValueError):
+            tz = ZoneInfo("UTC")
+        when = datetime.fromtimestamp(float(s["onceAt"]), tz).strftime("%m-%d %H:%M")
+        rule = f"一次性 · {when}"
+    elif s.get("every"):
         rule = f"每 {s['every']} 分钟"
     else:
         days = s.get("days") or []

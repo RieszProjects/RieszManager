@@ -359,8 +359,8 @@ def _print_schedules(items: list[dict[str, Any]]) -> None:
 def cmd_schedule_add(runner: Runner, args: argparse.Namespace) -> None:
     body: dict[str, Any] = {"sessionId": _schedule_session(runner, args.session), "prompt": read_message(args.message),
                             "catchUp": args.catch_up}
-    if bool(args.at) == bool(args.every):
-        raise CliError("give either --at HH:MM[,HH:MM...] or --every DURATION")
+    if sum(bool(x) for x in (args.at, args.every, args.after)) != 1:
+        raise CliError("give exactly one of --at HH:MM[,HH:MM...], --every DURATION, or --after DURATION")
     if args.at:
         body["times"] = [t.strip() for t in args.at.split(",") if t.strip()]
         if args.days:
@@ -368,8 +368,10 @@ def cmd_schedule_add(runner: Runner, args: argparse.Namespace) -> None:
                 body["days"] = [DAYS[d.strip().lower()[:3]] for d in args.days.split(",") if d.strip()]
             except KeyError:
                 raise CliError("days are mon,tue,wed,thu,fri,sat,sun") from None
-    else:
+    elif args.every:
         body["every"] = _minutes(args.every)
+    else:
+        body["after"] = _minutes(args.after)
     if args.jitter:
         body["jitter"] = _minutes(args.jitter)
     if args.name:
@@ -477,6 +479,7 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--at", metavar="HH:MM,...", help="times of day, e.g. 13:00,22:30")
     a.add_argument("--days", metavar="mon,thu", help="only on these weekdays (with --at)")
     a.add_argument("--every", metavar="DURATION", help="interval instead of times, e.g. 30m or 2h (at least 5m)")
+    a.add_argument("--after", metavar="DURATION", help="one-shot delay, e.g. 8m or 1h (at least 1m; removed after firing)")
     a.add_argument("--jitter", metavar="DURATION", help="random delay up to this much, e.g. 20m")
     a.add_argument("--catch-up", action="store_true", help="if a run is missed (server down), run once when back")
     a.add_argument("--name", help="a short name shown in the web UI")

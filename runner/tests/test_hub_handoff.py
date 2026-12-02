@@ -89,6 +89,31 @@ class HandoffTest(unittest.IsolatedAsyncioTestCase):
             # The parent lists the session the subagent became, not the one that stepped aside.
             self.assertEqual([c["sessionId"] for c in hub.child_entries(PARENT)], [NEW])
 
+    async def test_handoff_carries_workspace_memory_into_pending_history(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            proj = tmp / "proj"
+            (proj / ".git").mkdir(parents=True)
+            (proj / "CLAUDE.md").write_text("跨工具必须保留的项目约定。", encoding="utf-8")
+            projects = tmp / "claude_home/projects"
+            mem_dir = projects / "-".join(["", *str(proj.resolve()).lstrip("/").split("/")]) / "memory"
+            from riesz_runner.handoff import claude_project_dir
+            mem_dir = claude_project_dir(projects, str(proj.resolve())) / "memory"
+            mem_dir.mkdir(parents=True)
+            (mem_dir / "MEMORY.md").write_text("记住：不要改动生产配置。", encoding="utf-8")
+
+            hub = _hub(tmp)
+            hub.cfg = SimpleNamespace(
+                state_dir=tmp / "state", allow_bypass=False,
+                projects_dir=projects, claude_home=tmp / "claude_home", workspace_root=tmp,
+            )
+            hub.session_summary = lambda sid: {"sessionId": sid, "cwd": str(proj), "harness": hub.harnesses.harness_of(sid)}
+
+            await hub.handoff(CHILD, "gemini", mode="default")
+            pending = hub.harnesses.set_imported.await_args.kwargs.get("pending") or ""
+            self.assertIn("跨工具必须保留的项目约定。", pending)
+            self.assertIn("记住：不要改动生产配置。", pending)
+
     async def test_messages_held_during_a_failed_handoff_stay_with_the_source(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             hub = _hub(Path(d), fail_import=True)

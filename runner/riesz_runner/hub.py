@@ -1207,9 +1207,20 @@ class Hub:
             record_dir = self.cfg.state_dir / "handoff"
             record_dir.mkdir(parents=True, exist_ok=True)
             record = record_dir / f"{session_id}-{int(time.time())}.md"
-            record.write_text(handoff.record_text(handoff.conversation(items)), encoding="utf-8")
+            ws_context = "" if fork else await asyncio.to_thread(
+                handoff.collect_workspace_context,
+                cwd,
+                target,
+                source=source,
+                source_session_id=session_id,
+                projects_dir=getattr(self.cfg, "projects_dir", None),
+                workspace_root=getattr(self.cfg, "workspace_root", None),
+                claude_home=getattr(self.cfg, "claude_home", None),
+            )
+            full_record = (ws_context + "\n\n" if ws_context else "") + handoff.record_text(handoff.conversation(items))
+            record.write_text(full_record, encoding="utf-8")
             msgs = handoff.fit(msgs, handoff.BUDGET_CHARS, str(record))
-            head = handoff.preface(source, summary.get("model"))
+            head = handoff.preface(source, summary.get("model"), workspace_context=ws_context)
             title = summary.get("customTitle") or summary.get("title") or summary.get("firstPrompt")
             shown = handoff.display_items(items, session_id, target, fork=fork)
 

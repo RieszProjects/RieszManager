@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from riesz_runner.schedules import Scheduler, next_cron
+from riesz_runner.schedules import ScheduleError, Scheduler, describe, next_cron, validate
 
 
 class FakeDelivery:
@@ -293,6 +293,56 @@ class ScheduleEdgeTest(unittest.IsolatedAsyncioTestCase):
         tz = ZoneInfo("America/New_York")
         after = datetime(2026, 11, 1, 1, 35, tzinfo=tz, fold=1).timestamp()   # 01:35 EST, the second 01:35
         self.assertGreater(next_cron("*/30 * * * *", after, "America/New_York"), after)
+
+    async def test_one_shot_after_fires_once_and_removes_itself(self):
+        with tempfile.TemporaryDirectory() as td:
+            delivery = SimpleNamespace(send=AsyncMock(return_value={"held": False}))
+            sch = Scheduler(self._hub(Path(td), delivery))
+            s = await sch.create({"sessionId": self.SID, "prompt": "检查结果", "after": 8})
+            self.assertIsNotNone(s.get("onceAt"))
+            self.assertIn("一次性", describe(s))
+            s["next"] = time.time() - 2
+            await sch._tick()
+            delivery.send.assert_awaited_once()
+            self.assertNotIn(s["id"], sch.items)
+
+    async def test_one_shot_missed_without_catch_up_is_removed(self):
+        with tempfile.TemporaryDirectory() as td:
+            delivery = SimpleNamespace(send=AsyncMock(return_value={"held": False}))
+            sch = Scheduler(self._hub(Path(td), delivery))
+            s = await sch.create({"sessionId": self.SID, "prompt": "过期提醒", "after": 5, "catchUp": False})
+            s["next"] = time.time() - 3600
+            await sch._tick()
+            delivery.send.assert_not_awaited()
+            self.assertNotIn(s["id"], sch.items)
+
+    async def test_one_shot_validates_bounds_and_exclusivity(self):
+        with self.assertRaises(ScheduleError):
+            validate({"sessionId": self.SID, "prompt": "x", "after": 0})
+        with self.assertRaises(ScheduleError):
+            validate({"sessionId": self.SID, "prompt": "x", "after": 10, "every": 15})
+        with self.assertRaises(ScheduleError):
+            validate({"sessionId": self.SID, "prompt": "x", "after": 10, "times": ["09:00"]})
+
+    async def test_mcp_tool_schedule_add_supports_after(self):
+        from riesz_runner.tools import Call, ToolError, schedule_add
+        captured = {}
+
+        async def fake_api(method, path, body=None):
+            captured["method"] = method
+            captured["path"] = path
+            captured["body"] = body
+            return {"schedule": {"id": "abc123", "sessionId": self.SID, "next": time.time() + 480,
+                                 "rule": "一次性 · 20:00", "enabled": True}}
+
+        call = Call(hub=SimpleNamespace(), session_id=self.SID, api=fake_api)  # type: ignore[arg-type]
+        out = await schedule_add(call, {"after": "8m", "message": "巡检一次"})
+        self.assertEqual(captured["method"], "POST")
+        self.assertEqual(captured["path"], "/v1/schedules")
+        self.assertEqual(captured["body"]["after"], 8)
+        self.assertIn("一次性", out)
+        with self.assertRaises(ToolError):
+            await schedule_add(call, {"after": "8m", "every": "10m", "message": "冲突"})
 
 
 if __name__ == "__main__":

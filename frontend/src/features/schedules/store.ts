@@ -8,10 +8,11 @@ export interface Schedule {
   sessionId: string;
   name: string;
   prompt: string;
-  /** "HH:MM" in `tz`, on `days` (0 = Monday; empty = every day); or `every` minutes. */
+  /** "HH:MM" in `tz`, on `days` (0 = Monday; empty = every day); or `every` minutes; or one-shot `onceAt`. */
   times: string[];
   days: number[];
   every: number | null;
+  onceAt?: number | null;
   tz: string;
   /** Random delay, minutes. */
   jitter: number;
@@ -25,7 +26,9 @@ export interface Schedule {
   readonly?: boolean;
 }
 
-export type ScheduleInput = Partial<Pick<Schedule, "name" | "prompt" | "times" | "days" | "every" | "tz" | "jitter" | "catchUp" | "enabled">>;
+export type ScheduleInput = Partial<Pick<Schedule, "name" | "prompt" | "times" | "days" | "every" | "onceAt" | "tz" | "jitter" | "catchUp" | "enabled">> & {
+  after?: number | null;
+};
 
 interface SchedulesStore {
   items: Schedule[];

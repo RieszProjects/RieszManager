@@ -244,5 +244,100 @@ class HandoffImageAndHoldTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(forwarded[0][:2], ("dst", "补发"))
 
 
+class WorkspaceContextHandoffTest(unittest.TestCase):
+    def test_claude_to_antigravity_carries_claude_memory_and_rules_without_duplicating_gemini(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            projects = home / ".claude/projects"
+            ws_root = root / "work"
+            proj = ws_root / "app"
+            sub = proj / "pkg"
+            (proj / ".git").mkdir(parents=True)
+            (proj / ".claude/rules").mkdir(parents=True)
+            sub.mkdir(parents=True)
+            (proj / "CLAUDE.md").write_text("始终运行 pytest。", encoding="utf-8")
+            (proj / ".claude/rules/style.md").write_text("保持函数简短。", encoding="utf-8")
+            (proj / "GEMINI.md").write_text("Antigravity 原生规则", encoding="utf-8")
+            (sub / "CLAUDE.local.md").write_text("子目录本地偏好", encoding="utf-8")
+
+            mem_dir = handoff.claude_project_dir(projects, str(proj.resolve())) / "memory"
+            mem_dir.mkdir(parents=True)
+            (mem_dir / "MEMORY.md").write_text("- [偏好](prefs.md) — 核心偏好\n", encoding="utf-8")
+            (mem_dir / "prefs.md").write_text("不要修改数据库迁移文件。", encoding="utf-8")
+
+            ctx = handoff.collect_workspace_context(
+                str(sub), "antigravity", source="claude",
+                projects_dir=projects, workspace_root=ws_root, claude_home=home / ".claude", home_dir=home,
+            )
+            self.assertIn("始终运行 pytest。", ctx)
+            self.assertIn("保持函数简短。", ctx)
+            self.assertIn("子目录本地偏好", ctx)
+            self.assertIn("核心偏好", ctx)
+            self.assertIn("不要修改数据库迁移文件。", ctx)
+            self.assertNotIn("Antigravity 原生规则", ctx)
+
+            # Embedded in preface -> still hidden from web UI bubbles and not repeated across split chunks.
+            head = handoff.preface("claude", "opus", workspace_context=ctx)
+            msgs = [{"role": "user", "text": "a" * 90_000}, {"role": "assistant", "text": "b" * 90_000}]
+            hist = handoff.history_text(msgs, head)
+            self.assertEqual(handoff.strip_history(hist + "\n\n继续"), "继续")
+            parts = handoff.split_message(hist, "继续")
+            self.assertGreater(len(parts), 1)
+            self.assertEqual("".join(parts).count("不要修改数据库迁移文件。"), 1)
+            self.assertEqual([handoff.strip_history(p) for p in parts], [""] * (len(parts) - 1) + ["继续"])
+
+    def test_antigravity_to_claude_carries_gemini_rules_and_artifacts_without_duplicating_claude(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            projects = home / ".claude/projects"
+            proj = root / "proj"
+            (proj / ".git").mkdir(parents=True)
+            (proj / "CLAUDE.md").write_text("Claude 原生规则", encoding="utf-8")
+            (proj / "GEMINI.md").write_text("Antigravity 项目规则", encoding="utf-8")
+            mem_dir = handoff.claude_project_dir(projects, str(proj.resolve())) / "memory"
+            mem_dir.mkdir(parents=True)
+            (mem_dir / "MEMORY.md").write_text("Claude 原生记忆", encoding="utf-8")
+            sid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+            brain = home / ".gemini/antigravity-cli/brain" / sid
+            brain.mkdir(parents=True)
+            (brain / "implementation_plan.md").write_text("先做 A 再做 B。", encoding="utf-8")
+
+            ctx = handoff.collect_workspace_context(
+                str(proj), "claude", source="antigravity", source_session_id=sid,
+                projects_dir=projects, claude_home=home / ".claude", home_dir=home,
+            )
+            self.assertIn("Antigravity 项目规则", ctx)
+            self.assertIn("先做 A 再做 B。", ctx)
+            self.assertNotIn("Claude 原生规则", ctx)
+            self.assertNotIn("Claude 原生记忆", ctx)
+
+    def test_same_harness_fork_returns_empty_and_budget_lists_omitted_paths(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            projects = home / ".claude/projects"
+            proj = root / "proj"
+            (proj / ".git").mkdir(parents=True)
+            (proj / "CLAUDE.md").write_text("规则", encoding="utf-8")
+            self.assertEqual(
+                handoff.collect_workspace_context(str(proj), "claude", source="claude", projects_dir=projects, home_dir=home),
+                "",
+            )
+            mem_dir = handoff.claude_project_dir(projects, str(proj.resolve())) / "memory"
+            mem_dir.mkdir(parents=True)
+            (mem_dir / "MEMORY.md").write_text("- [a](a.md)\n- [b](b.md)\n", encoding="utf-8")
+            (mem_dir / "a.md").write_text("甲" * 600, encoding="utf-8")
+            (mem_dir / "b.md").write_text("乙" * 600, encoding="utf-8")
+            ctx = handoff.collect_workspace_context(
+                str(proj), "codex", source="claude",
+                projects_dir=projects, home_dir=home, budget=950, file_limit=700,
+            )
+            self.assertIn("MEMORY.md", ctx)
+            self.assertIn("其余未展开的记忆/规则文件", ctx)
+            self.assertIn("b.md", ctx)
+
+
 if __name__ == "__main__":
     unittest.main()

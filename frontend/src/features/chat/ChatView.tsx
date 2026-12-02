@@ -28,7 +28,7 @@ import { ConversationShell } from "./ConversationShell";
 import { MessageList } from "./MessageList";
 import { PendingPrompts } from "./PermissionCard";
 import { EditableTitle } from "./EditableTitle";
-import { ActivityLine, StreamingView } from "./StreamingView";
+import { ActivityLine, BackgroundTasksCard, StreamingView } from "./StreamingView";
 import { turnStatus, waitingLabel } from "./turnStatus";
 
 function QueueBar({ sessionId, queue }: { sessionId: string; queue: QueueEntry[] }) {
@@ -273,16 +273,9 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         waiting={waiting}
         label={turn.waitingTool ? waitingLabel(turn.waitingTool) : null}
         interruptible={hostedHere}
+        willQueue={hostedHere}
       />
-      {!turn.working && background.length > 0 && (
-        <ActivityLine
-          busy
-          since={Math.min(...background.map((t) => t.startedAt)) * 1000}
-          waiting={false}
-          label={`等待后台任务${background.length > 1 ? `（${background.length} 个）` : ""}：${(background[0].description || background[0].type).replace(/\s+/g, " ").trim()}`}
-          interruptible={false}
-        />
-      )}
+      {!turn.working && background.length > 0 && <BackgroundTasksCard tasks={background} />}
       {state?.quotaFallback && (
         <div className="rz-auto-resume">
           <RotateCcw size={13} />

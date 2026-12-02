@@ -43,10 +43,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SERVER_NAME = "riesz"
-INSTRUCTIONS = ("Riesz Manager 托管着这个会话。这里的工具可以定时唤醒本会话（到点给它发一条消息，重启后也有效）、"
-                "给别的会话发消息、开新会话、查看别的会话的状态和回复、把文件发给用户、"
+INSTRUCTIONS = ("Riesz Manager 托管着这个会话。这里的工具可以定时唤醒本会话（支持每天固定时刻、固定间隔和一次性延时，保存在 runner 里，重启后也有效且不阻塞主会话）、"
+                "派发异步子代理（subagent_start，跑完自动回调、不阻塞主会话）、给别的会话发消息、开新会话、查看别的会话的状态和回复、把文件发给用户、"
                 "用 note_write 给用户写便签（持续显示在网页顶栏的浮动便签窗口里，不随上下文覆盖）、"
                 "以及当用户把自己的本地电脑节点绑定到本会话时，通过 node_info/node_exec/node_push/node_pull 在该电脑上执行命令和互传文件。"
+                "需要定时提醒或异步子代理协作时，优先使用这里的 schedule_add 与 subagent_start，避免调用会占住当前回合或进程退出即失效的客户端内置定时/子代理工具。"
                 "如果同时挂载了 `browser`（chrome-devtools-mcp）服务器，它连接的就是本机常驻的已登录 Chrome 浏览器，请直接用它操作网页（若目标网站会话过期，直接点页面登录即可），不要为此通过 subagent_start 开子代理。")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -200,9 +201,9 @@ async def schedule_add(call: Call, a: dict[str, Any]) -> str:
     sid = await call.resolve(a["session_id"]) if a.get("session_id") else call.session_id
     body: dict[str, Any] = {"sessionId": sid, "prompt": message, "catchUp": bool(a.get("catch_up")),
                             "createdBy": call.session_id}
-    at, every = a.get("at"), a.get("every")
-    if bool(at) == bool(every):
-        raise ToolError("at（几点）和 every（每隔多久）要给且只给一个")
+    at, every, after = a.get("at"), a.get("every"), a.get("after")
+    if sum(bool(x) for x in (at, every, after)) != 1:
+        raise ToolError("at（每天几点）、every（每隔多久）和 after（多久后一次性触发）要给且只给一个")
     if at:
         times = at if isinstance(at, list) else str(at).split(",")
         body["times"] = [str(t).strip() for t in times if str(t).strip()]
@@ -212,8 +213,10 @@ async def schedule_add(call: Call, a: dict[str, Any]) -> str:
                 body["days"] = [DAYS[str(d).strip().lower()[:3]] for d in days if str(d).strip()]
             except KeyError:
                 raise ToolError("days 用 mon、tue、wed、thu、fri、sat、sun") from None
-    else:
+    elif every:
         body["every"] = _minutes(every, "every")
+    else:
+        body["after"] = _minutes(after, "after")
     if a.get("jitter"):
         body["jitter"] = _minutes(a["jitter"], "jitter")
     for key in ("name", "tz"):
@@ -1262,11 +1265,12 @@ TOOLS: list[Tool] = [
          node_pull, required=("node_path",)),
     Tool("schedule_add",
          "定时唤醒：到点时 Riesz Manager 给会话（默认是你自己所在的会话）发一条消息，会话没在运行就先启动它。"
-         "定时保存在 Riesz Manager 里，重启、空闲关闭后都有效。at（每天几点）和 every（每隔多久）二选一。",
+         "定时保存在 Riesz Manager 里，重启、空闲关闭后都有效，且不阻塞主会话。at（每天几点）、every（每隔多久）和 after（多久后触发一次并自动删除）三选一。",
          {"message": {"type": "string", "description": "到点时发的消息；其中的 {now} 会换成当时的时间"},
           "at": {"type": "array", "items": {"type": "string"}, "description": "每天的时间，如 [\"09:00\", \"21:30\"]"},
           "days": {"type": "array", "items": {"type": "string", "enum": list(DAYS)}, "description": "只在这几天（配合 at）"},
-          "every": {"type": "string", "description": "每隔多久，如 \"30m\"、\"2h\""},
+          "every": {"type": "string", "description": "每隔多久循环一次，如 \"30m\"、\"2h\"（至少 5m）"},
+          "after": {"type": "string", "description": "多久后触发一次并自动删除，如 \"8m\"、\"1h\"（至少 1m）"},
           "jitter": {"type": "string", "description": "随机推迟最多这么久，如 \"10m\""},
           "catch_up": {"type": "boolean", "description": "错过了（比如机器关着）是否补发一次"},
           "name": {"type": "string", "description": "给这个定时起的名字"},

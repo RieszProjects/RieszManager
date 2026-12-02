@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import time
 import uuid as uuidlib
 from pathlib import Path
@@ -41,6 +42,25 @@ STRATEGIES = {
 PREFACE_START = "[以下是从 "
 HISTORY_END = "[以上是之前的对话记录]"
 BUDGET_CHARS = 240_000          # about 60–80k tokens of history; more is cut (or compacted first)
+# Budget for workspace instructions and harness auto-memory carried over on cross-harness handoff.
+WORKSPACE_CONTEXT_BUDGET = 32_000
+WORKSPACE_FILE_CHARS = 8_000
+# Workspace instruction files each harness loads natively from a project directory (or its parents).
+NATIVE_INSTRUCTION_FILES: dict[str, tuple[str, ...]] = {
+    "claude": ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md"),
+    "antigravity": ("GEMINI.md", ".gemini/GEMINI.md"),
+    "gemini": ("GEMINI.md", ".gemini/GEMINI.md"),
+    "codex": ("AGENTS.md", "AGENTS.override.md"),
+    "dsh": ("AGENTS.md",),
+}
+NATIVE_INSTRUCTION_DIRS: dict[str, tuple[str, ...]] = {
+    "claude": (".claude/rules",),
+    "antigravity": (".agents/rules", ".agent/rules"),
+    "gemini": (),
+    "codex": (),
+    "dsh": (),
+}
+MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#?\s]+\.md)\)")
 # One message to a harness that gets the history in front of the first message (UTF-8 bytes). Antigravity
 # takes about 192 KB and cuts the rest, from the end, where the user's own words are: a longer history is
 # sent as several messages (split_message).
@@ -208,11 +228,322 @@ def strip_history(text: str) -> str:
     return "" if end < 0 else text[end + len(HISTORY_END):].strip()
 
 
-def preface(source_harness: str, source_model: str | None) -> str:
+def preface(source_harness: str, source_model: str | None, workspace_context: str = "") -> str:
     name = HARNESS_NAMES.get(source_harness, source_harness)
     model = f"（模型 {source_model}）" if source_model else ""
-    return (f"[以下是从 {name}{model} 会话转过来的历史记录。工具调用和结果只保留了文字摘录，思考过程没有转过来；"
+    line = (f"[以下是从 {name}{model} 会话转过来的历史记录。工具调用和结果只保留了文字摘录，思考过程没有转过来；"
             "需要细节时请重新查看文件或重新运行命令。]")
+    return f"{line}\n\n{workspace_context}" if workspace_context else line
+
+
+# ---- workspace instructions & harness memory ------------------------------------------------
+
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def _project_ancestors(cwd: str, workspace_root: Path | None = None) -> list[Path]:
+    """Directories from project root down to `cwd`, stopping at `.git` or inside `workspace_root`."""
+    try:
+        cur = Path(cwd).resolve()
+    except OSError:
+        return []
+    if not cur.is_dir():
+        return []
+    root = None
+    if workspace_root is not None:
+        try:
+            cand = workspace_root.resolve()
+            if _is_within(cur, cand):
+                root = cand
+        except OSError:
+            root = None
+
+    chain: list[Path] = []
+    node = cur
+    found_git = False
+    for _ in range(8):
+        if root is not None and node == root and chain:
+            # Do not walk up into the shared workspace root containing sibling projects.
+            break
+        chain.append(node)
+        if (node / ".git").exists():
+            found_git = True
+            break
+        if root is not None and node == root:
+            break
+        parent = node.parent
+        if parent == node:
+            break
+        node = parent
+    if not found_git and root is None:
+        return [cur]
+    chain.reverse()
+    return chain
+
+
+def _read_text_safe(path: Path) -> str:
+    try:
+        if not path.is_file():
+            return ""
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _collect_claude_memory(ancestors: list[Path], projects_dir: Path | None) -> list[tuple[str, Path, str]]:
+    """Collect Claude Code auto-memory files (MEMORY.md first, then linked/recent topic files)."""
+    if projects_dir is None:
+        return []
+    entries: list[tuple[str, Path, str]] = []
+    seen: set[Path] = set()
+    for folder in reversed(ancestors):
+        mem_dir = claude_project_dir(projects_dir, str(folder)) / "memory"
+        if not mem_dir.is_dir():
+            continue
+        try:
+            mem_root = mem_dir.resolve()
+        except OSError:
+            continue
+        ordered: list[Path] = []
+        index = mem_dir / "MEMORY.md"
+        index_text = _read_text_safe(index)
+        if index_text:
+            ordered.append(index)
+            for rel in MD_LINK_RE.findall(index_text):
+                try:
+                    target = (mem_dir / rel).resolve()
+                except OSError:
+                    continue
+                if _is_within(target, mem_root) and target.is_file() and target not in ordered:
+                    ordered.append(target)
+        # Remaining markdown files, newest first so recent corrections fit inside budget.
+        rest: list[tuple[float, Path]] = []
+        try:
+            for p in mem_dir.iterdir():
+                if p.suffix.lower() != ".md" or not p.is_file():
+                    continue
+                try:
+                    rp = p.resolve()
+                    mtime = rp.stat().st_mtime
+                except OSError:
+                    continue
+                if _is_within(rp, mem_root):
+                    rest.append((mtime, rp))
+        except OSError:
+            pass
+        rest.sort(key=lambda pair: pair[0], reverse=True)
+        for _, rp in rest:
+            if rp not in ordered:
+                ordered.append(rp)
+        for p in ordered:
+            try:
+                rp = p.resolve()
+            except OSError:
+                continue
+            if rp in seen:
+                continue
+            text = _read_text_safe(rp)
+            if text:
+                seen.add(rp)
+                entries.append(("Claude 自动记忆", rp, text))
+    return entries
+
+
+def _collect_codex_memory(codex_home: Path | None) -> list[tuple[str, Path, str]]:
+    """Collect Codex persistent memory files or non-empty SQLite memory summaries if present."""
+    if codex_home is None or not codex_home.is_dir():
+        return []
+    entries: list[tuple[str, Path, str]] = []
+    mem_dir = codex_home / "memories"
+    if mem_dir.is_dir():
+        files: list[tuple[float, Path]] = []
+        try:
+            for p in mem_dir.rglob("*.md"):
+                if p.is_file():
+                    files.append((p.stat().st_mtime, p.resolve()))
+        except OSError:
+            pass
+        files.sort(key=lambda pair: pair[0], reverse=True)
+        for _, rp in files:
+            text = _read_text_safe(rp)
+            if text:
+                entries.append(("Codex 记忆", rp, text))
+    db_path = codex_home / "memories_1.sqlite"
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
+            try:
+                cols = [r[1] for r in conn.execute("PRAGMA table_info(stage1_outputs)")]
+                text_col = next((c for c in ("rollout_summary", "raw_memory", "summary", "content") if c in cols), None)
+                if text_col:
+                    rows = conn.execute(f'SELECT "{text_col}" FROM stage1_outputs ORDER BY rowid DESC LIMIT 10').fetchall()
+                    snippets = [str(r[0]).strip() for r in rows if r and r[0] and str(r[0]).strip()]
+                    if snippets:
+                        entries.append(("Codex 记忆摘要", db_path, "\n\n---\n\n".join(snippets)))
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            pass
+    return entries
+
+
+def _collect_agy_artifacts(source_session_id: str | None, agy_home: Path | None) -> list[tuple[str, Path, str]]:
+    """Collect top-level markdown artifacts of an Antigravity session (plans, notes, walkthroughs)."""
+    if not source_session_id or agy_home is None:
+        return []
+    brain_dir = agy_home / "brain" / source_session_id
+    if not brain_dir.is_dir():
+        return []
+    entries: list[tuple[str, Path, str]] = []
+    try:
+        candidates = sorted(
+            (p for p in brain_dir.iterdir() if p.is_file() and p.suffix.lower() == ".md"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return []
+    for p in candidates:
+        text = _read_text_safe(p)
+        if text:
+            entries.append(("Antigravity 会话文档", p.resolve(), text))
+    return entries
+
+
+def collect_workspace_context(
+    cwd: str,
+    target: str,
+    *,
+    source: str | None = None,
+    source_session_id: str | None = None,
+    projects_dir: Path | None = None,
+    workspace_root: Path | None = None,
+    claude_home: Path | None = None,
+    home_dir: Path | None = None,
+    budget: int = WORKSPACE_CONTEXT_BUDGET,
+    file_limit: int = WORKSPACE_FILE_CHARS,
+) -> str:
+    """Collect workspace instructions and harness auto-memory that `target` does not load natively.
+
+    Returns a formatted markdown block ready to be embedded in the handoff preface, or "" when
+    nothing extra needs to be carried over (e.g. same-harness fork or no cross-harness files exist).
+    """
+    if source and source == target:
+        return ""
+    ancestors = _project_ancestors(cwd, workspace_root)
+    if not ancestors:
+        return ""
+
+    native_files = set(NATIVE_INSTRUCTION_FILES.get(target, ()))
+    native_dirs = set(NATIVE_INSTRUCTION_DIRS.get(target, ()))
+    home = home_dir or Path.home()
+    eff_claude_home = claude_home or (projects_dir.parent if projects_dir is not None else None)
+
+    collected: list[tuple[str, Path, str]] = []
+    seen_paths: set[Path] = set()
+
+    def add_file(label: str, path: Path) -> None:
+        try:
+            rp = path.resolve()
+        except OSError:
+            return
+        if rp in seen_paths:
+            return
+        text = _read_text_safe(rp)
+        if text:
+            seen_paths.add(rp)
+            collected.append((label, rp, text))
+
+    # 1. Project-level instruction files from other harnesses that `target` does not auto-load.
+    other_rel_files: list[str] = []
+    for hid, names in NATIVE_INSTRUCTION_FILES.items():
+        if hid == target:
+            continue
+        for rel in names:
+            if rel not in native_files and rel not in other_rel_files:
+                other_rel_files.append(rel)
+
+    other_rel_dirs: list[str] = []
+    for hid, dirs in NATIVE_INSTRUCTION_DIRS.items():
+        if hid == target:
+            continue
+        for rel in dirs:
+            if rel not in native_dirs and rel not in other_rel_dirs:
+                other_rel_dirs.append(rel)
+
+    for folder in ancestors:
+        for rel in other_rel_files:
+            add_file("工作区规则", folder / rel)
+        for rel_dir in other_rel_dirs:
+            dpath = folder / rel_dir
+            if dpath.is_dir():
+                try:
+                    for md in sorted(dpath.glob("*.md")):
+                        add_file("工作区规则", md)
+                except OSError:
+                    pass
+
+    # 2. User-level global instruction files of other harnesses (if present).
+    global_candidates: list[tuple[str, Path | None]] = [
+        ("claude", (eff_claude_home / "CLAUDE.md") if eff_claude_home else None),
+        ("gemini", home / ".gemini/GEMINI.md"),
+        ("antigravity", home / ".gemini/GEMINI.md"),
+        ("codex", home / ".codex/AGENTS.md"),
+    ]
+    for hid, gpath in global_candidates:
+        if hid == target or gpath is None:
+            continue
+        if target in ("gemini", "antigravity") and hid in ("gemini", "antigravity"):
+            continue
+        add_file("全局规则", gpath)
+
+    # 3. Harness-private auto-memory and session artifacts that `target` cannot read automatically.
+    if target != "claude":
+        for label, rp, text in _collect_claude_memory(ancestors, projects_dir):
+            if rp not in seen_paths:
+                seen_paths.add(rp)
+                collected.append((label, rp, text))
+    if target != "codex":
+        for label, rp, text in _collect_codex_memory(home / ".codex"):
+            if rp not in seen_paths:
+                seen_paths.add(rp)
+                collected.append((label, rp, text))
+    if source == "antigravity" and target != "antigravity":
+        for label, rp, text in _collect_agy_artifacts(source_session_id, home / ".gemini/antigravity-cli"):
+            if rp not in seen_paths:
+                seen_paths.add(rp)
+                collected.append((label, rp, text))
+
+    if not collected:
+        return ""
+
+    header = (
+        "[以下是该工作区中其他工具的自动记忆与项目规则（当前工具不会自动加载，切换工具时一并带入；"
+        "涉及规范与长期约定请直接遵守，需要未展开的细节时可直接读取对应路径）：]"
+    )
+    sections: list[str] = [header]
+    used = len(header)
+    omitted: list[str] = []
+
+    for label, rp, text in collected:
+        clipped = text
+        if len(clipped) > file_limit:
+            clipped = clipped[:file_limit].rstrip() + f"\n…（已截断，原文共 {len(text)} 字，完整内容请读取 {rp}）"
+        block = f"### {label}：{rp}\n{clipped}"
+        if used + len(block) + 2 <= budget:
+            sections.append(block)
+            used += len(block) + 2
+        else:
+            omitted.append(f"- {label}：{rp}")
+
+    if omitted:
+        sections.append("### 其余未展开的记忆/规则文件（按需直接读取）\n" + "\n".join(omitted))
+    return "\n\n".join(sections)
 
 
 # ---- Claude Code -----------------------------------------------------------------------------

@@ -13,10 +13,11 @@ import { DAY_LABELS, useSchedules, type Schedule, type ScheduleInput } from "./s
 
 interface Draft {
   name: string;
-  mode: "times" | "every";
+  mode: "times" | "every" | "after";
   times: string;
   days: number[];
   every: string;
+  after: string;
   jitter: string;
   catchUp: boolean;
   tz: string;
@@ -24,12 +25,14 @@ interface Draft {
 }
 
 function draftFrom(s: Schedule | null, tz: string): Draft {
+  const remainingMin = s?.onceAt ? Math.max(1, Math.round((s.onceAt - Date.now() / 1000) / 60)) : 10;
   return {
     name: s?.name ?? "",
-    mode: s?.every ? "every" : "times",
+    mode: s?.onceAt ? "after" : s?.every ? "every" : "times",
     times: s?.times.join(", ") ?? "",
     days: s?.days ?? [],
     every: s?.every ? String(s.every) : "30",
+    after: String(remainingMin),
     jitter: s?.jitter ? String(s.jitter) : "0",
     catchUp: s?.catchUp ?? false,
     tz: s?.tz ?? tz,
@@ -41,8 +44,9 @@ function inputFrom(d: Draft): ScheduleInput {
   const base: ScheduleInput = {
     name: d.name.trim(), prompt: d.prompt, jitter: Number(d.jitter) || 0, catchUp: d.catchUp, tz: d.tz.trim() || undefined,
   };
-  if (d.mode === "every") return { ...base, every: Number(d.every) || 0, times: [], days: [] };
-  return { ...base, times: d.times.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean), days: d.days, every: null };
+  if (d.mode === "after") return { ...base, after: Number(d.after) || 0, times: [], days: [], every: null };
+  if (d.mode === "every") return { ...base, every: Number(d.every) || 0, times: [], days: [], onceAt: null };
+  return { ...base, times: d.times.split(/[,，\s]+/).map((t) => t.trim()).filter(Boolean), days: d.days, every: null, onceAt: null };
 }
 
 function ScheduleForm({ initial, timezone, onCancel, onSave }: {
@@ -67,6 +71,7 @@ function ScheduleForm({ initial, timezone, onCancel, onSave }: {
       <ToggleButtonGroup size="small" exclusive value={d.mode} onChange={(_, v) => v && set({ mode: v })}>
         <ToggleButton value="times">固定时间</ToggleButton>
         <ToggleButton value="every">每隔一段时间</ToggleButton>
+        <ToggleButton value="after">一次性</ToggleButton>
       </ToggleButtonGroup>
       {d.mode === "times" ? (
         <>
@@ -85,8 +90,10 @@ function ScheduleForm({ initial, timezone, onCancel, onSave }: {
             <span className="dim">{d.days.length ? "" : "每天"}</span>
           </div>
         </>
-      ) : (
+      ) : d.mode === "every" ? (
         <TextField size="small" label="间隔（分钟）" type="number" value={d.every} onChange={(e) => set({ every: e.target.value })} />
+      ) : (
+        <TextField size="small" label="多少分钟后唤醒一次" type="number" value={d.after} onChange={(e) => set({ after: e.target.value })} />
       )}
       <div className="rz-sched-row">
         <TextField size="small" label="随机推迟（分钟）" type="number" value={d.jitter} onChange={(e) => set({ jitter: e.target.value })} />

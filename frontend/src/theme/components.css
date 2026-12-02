@@ -393,13 +393,53 @@
 .rz-option-desc { font-size: 12.5px; color: var(--text3); }
 .rz-plan-body { max-height: 50vh; overflow: auto; padding: 4px 2px; }
 
-/* Activity line */
+/* Activity line (main session busy: new messages will queue) */
 .rz-activity { display: flex; align-items: center; gap: 10px; padding: 8px 0 2px; font-size: 13px; color: var(--text2); min-height: 60px; min-width: 0; max-width: 100%; }
 .rz-activity-mascot { animation: rz-bob 1.6s ease-in-out infinite; flex-shrink: 0; }
 .rz-activity-verb { font-family: var(--font-display); font-style: italic; font-size: 16px; color: var(--amber-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rz-activity-elapsed { flex-shrink: 0; white-space: nowrap; }
+.rz-activity-queue-badge {
+  flex-shrink: 0; white-space: nowrap; font-size: 11px; line-height: 1.4; padding: 2px 7px; border-radius: 999px;
+  color: var(--amber-strong); background: rgba(198, 150, 107, 0.14); border: 1px solid rgba(198, 150, 107, 0.32);
+}
 .rz-activity-hint { margin-left: auto; font-size: 12px; flex-shrink: 0; white-space: nowrap; }
 .rz-shell.mobile .rz-activity-hint { display: none; }
+
+/* Background tasks card (main session idle: new messages execute immediately) */
+.rz-bg-card {
+  margin: 6px 0 2px; border-radius: 10px;
+  background: rgba(147, 168, 140, 0.08); border: 1px solid rgba(147, 168, 140, 0.28);
+  font-size: 12.5px; color: var(--text2); overflow: hidden;
+}
+.rz-bg-card-head {
+  display: flex; align-items: center; gap: 8px; padding: 7px 11px; min-width: 0;
+}
+.rz-bg-card-head.clickable { cursor: pointer; }
+.rz-bg-card-head.clickable:hover { background: rgba(147, 168, 140, 0.06); }
+.rz-bg-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  background: var(--sage-strong); box-shadow: 0 0 0 3px rgba(147, 168, 140, 0.2);
+  animation: rz-pulse 2s ease-in-out infinite;
+}
+.rz-bg-badge {
+  flex-shrink: 0; white-space: nowrap; font-size: 11px; font-weight: 500; line-height: 1.4;
+  padding: 1px 7px; border-radius: 999px;
+  color: var(--sage-strong); background: rgba(147, 168, 140, 0.16); border: 1px solid rgba(147, 168, 140, 0.32);
+}
+.rz-bg-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.rz-bg-elapsed { flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rz-bg-chev { flex-shrink: 0; color: var(--text3); }
+.rz-bg-list {
+  list-style: none; margin: 0; padding: 6px 11px 8px 26px;
+  border-top: 1px solid rgba(147, 168, 140, 0.18);
+  display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2);
+}
+.rz-bg-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.rz-bg-list li > .clamp-1 { flex: 1; min-width: 0; }
+.rz-bg-list li > .dim { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.rz-shell.mobile .rz-bg-card-head { flex-wrap: wrap; row-gap: 4px; }
+.rz-shell.mobile .rz-bg-summary { flex-basis: 100%; order: 3; }
+.rz-shell.mobile .rz-bg-elapsed { margin-left: auto; }
 
 /* Queue & external */
 .rz-queue { max-width: 860px; margin: 0 auto 6px; display: flex; flex-direction: column; gap: 4px; }
