@@ -70,12 +70,10 @@ interface ActivityProps {
   label?: string | null;
   /** Whether Esc can interrupt (only for sessions hosted here). */
   interruptible?: boolean;
-  /** Show a concise badge indicating new user messages will queue behind the current turn. */
-  willQueue?: boolean;
   compact?: boolean;
 }
 
-export function ActivityLine({ busy, since, status, waiting, label: override, interruptible = true, willQueue = false, compact }: ActivityProps) {
+export function ActivityLine({ busy, since, status, waiting, label: override, interruptible = true, compact }: ActivityProps) {
   const now = useTicker(busy);
   const [verb] = useState(() => VERBS[Math.floor(Math.random() * VERBS.length)]);
   if (!busy) return null;
@@ -86,13 +84,12 @@ export function ActivityLine({ busy, since, status, waiting, label: override, in
       {compact ? <LoaderCircle size={14} className="spin" /> : <Mascot pose="working" size={50} className="rz-activity-mascot" />}
       <span className="rz-activity-verb" title={label}>{label}…</span>
       {elapsed && <span className="dim rz-activity-elapsed">{elapsed}</span>}
-      {!waiting && willQueue && <span className="rz-activity-queue-badge">新消息将排队</span>}
       {!waiting && interruptible && <span className="dim rz-activity-hint"><kbd>Esc</kbd> 中断</span>}
     </div>
   );
 }
 
-/** Shown when the main session is idle (new messages execute immediately) while background tasks run concurrently. */
+/** Calm card shown when the main session is idle while background tasks run concurrently. */
 export function BackgroundTasksCard({ tasks }: { tasks: TaskInfo[] }) {
   const [open, setOpen] = useState(false);
   const active = tasks.length > 0;
@@ -113,13 +110,16 @@ export function BackgroundTasksCard({ tasks }: { tasks: TaskInfo[] }) {
         onKeyDown={expandable ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen((v) => !v); } } : undefined}
         title={summaryTitle}
       >
-        <span className="rz-bg-dot" aria-hidden="true" />
-        <span className="rz-bg-badge">主会话空闲 · 可直接发送</span>
-        <span className="rz-bg-summary">
-          后台任务{tasks.length > 1 ? `（${tasks.length} 个）` : ""}：{firstDesc}
-        </span>
+        <Mascot pose="idle" size={44} className="rz-bg-mascot" />
+        <div className="rz-bg-main">
+          <div className="rz-bg-title">
+            <span className="rz-bg-dot" aria-hidden="true" />
+            <span>后台运行中{tasks.length > 1 ? ` · ${tasks.length}` : ""}</span>
+          </div>
+          <div className="rz-bg-summary">{firstDesc}</div>
+        </div>
         {elapsed && <span className="dim rz-bg-elapsed">{elapsed}</span>}
-        {expandable && (open ? <ChevronDown size={14} className="rz-bg-chev" /> : <ChevronRight size={14} className="rz-bg-chev" />)}
+        {expandable && (open ? <ChevronDown size={15} className="rz-bg-chev" /> : <ChevronRight size={15} className="rz-bg-chev" />)}
       </div>
       {open && expandable && (
         <ul className="rz-bg-list">

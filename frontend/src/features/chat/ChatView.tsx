@@ -273,7 +273,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         waiting={waiting}
         label={turn.waitingTool ? waitingLabel(turn.waitingTool) : null}
         interruptible={hostedHere}
-        willQueue={hostedHere}
       />
       {!turn.working && background.length > 0 && <BackgroundTasksCard tasks={background} />}
       {state?.quotaFallback && (

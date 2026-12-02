@@ -1,13 +1,14 @@
 /** The app's mascot artwork (sleepy cat-eared girl). Falls back gracefully if an image is missing. */
 import { useState, type CSSProperties } from "react";
 
-export type MascotPose = "icon" | "full" | "sleepy" | "working" | "sleeping" | "confused";
+export type MascotPose = "icon" | "full" | "sleepy" | "working" | "idle" | "sleeping" | "confused";
 
 const SOURCES: Record<MascotPose, string> = {
   icon: "/mascot/icon.webp",
   full: "/mascot/full.webp",
   sleepy: "/mascot/sleepy.webp",
   working: "/mascot/chibi_working.webp",
+  idle: "/mascot/chibi_idle.webp",
   sleeping: "/mascot/chibi_sleeping.webp",
   confused: "/mascot/chibi_confused.webp",
 };
