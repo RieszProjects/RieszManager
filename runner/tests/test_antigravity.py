@@ -180,6 +180,64 @@ class AutonomousTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: len(driver.sink.of("result")) == 2, "autonomous turn finishes after approval")
         self.assertIn("autonomous proceed_once", driver.last_assistant_text())
 
+    async def test_held_open_background_timer_settles_and_accepts_immediate_followup(self):
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
+        driver.background_prompt_settle = 0.15
+        driver.autonomous_quiet = 5.0
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("held_timer")
+        await self.until(lambda: len(driver.sink.of("result")) == 1, "foreground turn settles before timer fires")
+        self.assertFalse(driver.busy)
+        self.assertEqual([t["description"] for t in driver.tasks.values()], ["60 秒后自己接着做"])
+
+        # Follow-up message arrives while held_timer RPC is still open: must run immediately without queuing!
+        await driver.send("ping now")
+        self.assertEqual(driver.snapshot()["queue"], [])
+        await self.until(lambda: len(driver.sink.of("result")) == 2, "follow-up answered immediately")
+        self.assertFalse(driver.busy)
+        self.assertIn("echo: ping now", driver.last_assistant_text())
+        self.assertEqual(len(driver.tasks), 1, "background timer stays active across follow-up")
+
+        # When the background timer fires, autonomous wake-up completes promptly (without waiting autonomous_quiet=5s).
+        await self.until(lambda: len(driver.sink.of("result")) == 3 and not driver.busy and not driver.tasks,
+                         "autonomous wake-up finishes promptly", seconds=3.0)
+        self.assertIn("timer fired", driver.last_assistant_text())
+
+    async def test_foreground_tool_after_text_and_usage_update_does_not_settle_early(self):
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
+        driver.background_prompt_settle = 0.15
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("fg_text_then_tool")
+        await asyncio.sleep(0.35)
+        self.assertTrue(driver.busy, "foreground tool must keep driver busy")
+        self.assertEqual(len(driver.sink.of("result")), 0)
+        await self.until(lambda: len(driver.sink.of("result")) == 1 and not driver.busy, "foreground turn completes")
+        self.assertIn("fg done", driver.last_assistant_text())
+
+    async def test_recurring_cron_marked_cron_for_reload_check(self):
+        from types import SimpleNamespace
+        from riesz_runner.harnesses import Harnesses
+
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
+        driver.background_prompt_settle = 0.15
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("held_cron")
+        await self.until(lambda: len(driver.sink.of("result")) == 1 and not driver.busy, "cron turn settles")
+        [task] = driver.tasks.values()
+        self.assertTrue(task.get("cron"))
+        # Harnesses.is_working keeps idle reaper alive (include_crons=True) without blocking reload (include_crons=False).
+        h = Harnesses.__new__(Harnesses)
+        h.drivers = {"s1": driver}
+        h.hub = SimpleNamespace(agy_subagents=SimpleNamespace(has_active_work=lambda *a, **k: False))
+        self.assertTrue(h.is_working("s1", include_crons=True))
+        self.assertFalse(h.is_working("s1", include_crons=False))
+
     async def test_interrupt_ends_autonomous_turn_promptly(self):
         driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
         driver.autonomous_quiet = 5.0

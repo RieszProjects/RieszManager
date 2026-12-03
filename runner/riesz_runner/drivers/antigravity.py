@@ -69,6 +69,9 @@ class AntigravityDriver(AcpDriver):
     artifact_dirs = ("~/.gemini/antigravity-cli/brain/{id}",)       # implementation_plan.md, walkthroughs, ...
     capabilities = Capabilities(queue=True, approve_for_session=True, user_questions=True, model_switch="next-turn", effort_switch="none")
     default_modes = MODES
+    # `agy acp` keeps `session/prompt` open while background commands, subagents or built-in timers run,
+    # even after the reply has ended and the session accepts new prompts immediately.
+    background_prompt_settle = 1.5
 
     def __init__(self, *, agy: str = "agy", api: str | None = None, **kwargs: Any) -> None:
         super().__init__(argv=[agy, "acp", "--disable-telemetry"], **kwargs)
@@ -86,6 +89,9 @@ class AntigravityDriver(AcpDriver):
             return float(inp.get("DurationSeconds"))
         except (TypeError, ValueError):
             return None
+
+    def is_cron_task(self, name: str, inp: dict[str, Any]) -> bool:
+        return "schedule" in name.lower() and bool(inp.get("CronExpression"))
 
     def mode_name(self, mode: dict[str, Any]) -> str:
         return MODE_NAMES.get(str(mode.get("id")), super().mode_name(mode))

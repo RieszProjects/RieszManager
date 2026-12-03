@@ -769,7 +769,8 @@ class Harnesses:
         driver = self.drivers.get(session_id)
         if driver is None or not driver.alive:
             return None
-        if driver.busy or driver.permissions or driver.tasks or driver.has_pending_queue():
+        has_tasks = bool(driver.tasks) if include_crons else any(not t.get("cron") for t in driver.tasks.values())
+        if driver.busy or driver.permissions or has_tasks or driver.has_pending_queue():
             return True
         if driver.harness == "antigravity" and self.hub.agy_subagents.has_active_work(
             session_id, parent_alive=True, started_at=driver.started_at, include_crons=include_crons

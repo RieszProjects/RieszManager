@@ -131,6 +131,47 @@ def prompt(rid, p):
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"autonomous {chosen}"}})
         threading.Thread(target=wake_and_ask, daemon=True).start()
         return
+    elif text == "held_timer":
+        # Real `agy acp` behavior: keeps `session/prompt` RPC open until the background timer fires,
+        # while still accepting and answering concurrent follow-up `session/prompt` requests immediately.
+        update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 1000000})
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "ht1", "title": "Run schedule", "kind": "other",
+                     "status": "in_progress", "rawInput": {"DurationSeconds": 60, "Prompt": "ping"}})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "timer armed"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1100, "size": 1000000})
+        cancelled.wait(1.0)
+        if cancelled.is_set():
+            cancelled.clear()
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "ht1", "status": "completed"})
+            send({"id": rid, "result": {"stopReason": "cancelled"}})
+            return
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "ht1", "status": "completed"})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "timer fired"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1200, "size": 1000000})
+        send({"id": rid, "result": {"stopReason": "end_turn"}})
+        return
+    elif text == "held_cron":
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "hc1", "title": "Run schedule", "kind": "other",
+                     "status": "in_progress", "rawInput": {"CronExpression": "*/30 * * * *", "Prompt": "poll"}})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "cron armed"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1100, "size": 1000000})
+        cancelled.wait(30)
+        cancelled.clear()
+        send({"id": rid, "result": {"stopReason": "cancelled"}})
+        return
+    elif text == "fg_text_then_tool":
+        # Foreground tool call preceded by text + usage_update: tool_call arrives right after usage_update
+        # and runs for 0.6s; driver must stay busy until the foreground tool completes.
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "running fg..."}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1050, "size": 1000000})
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "fg1", "title": "sleep 1", "kind": "execute", "status": "in_progress"})
+        cancelled.wait(0.6)
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "fg1", "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "fg ok"}}]})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": " fg done"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1200, "size": 1000000})
+        send({"id": rid, "result": {"stopReason": "end_turn"}})
+        return
     elif text == "wait":
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "sleep 60", "kind": "execute", "status": "in_progress"})
         cancelled.wait(30)

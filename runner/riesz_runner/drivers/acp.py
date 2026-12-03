@@ -242,6 +242,10 @@ class AcpDriver(Driver):
     # Work the agent starts by itself (a background task finished, its own timer fired) counts as a turn of
     # its own until its updates have stopped for this long.
     autonomous_quiet = 30.0
+    # Some ACP agents (e.g. Antigravity) keep `session/prompt` open while background tasks/timers/subagents
+    # are still running, even after the foreground reply has finished and the agent is ready for new prompts.
+    # When set, a quiet `usage_update` with open background tasks settles the foreground turn after this delay.
+    background_prompt_settle: float | None = None
 
     def __init__(self, *, argv: list[str] | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -255,12 +259,16 @@ class AcpDriver(Driver):
         self._current: str | None = None        # key of the assistant item being written
         self._loading = False                    # history is being replayed by session/load
         self._prompt_task: asyncio.Task[Any] | None = None
+        self._fg_settle_event: asyncio.Event | None = None
+        self._settle_handle: asyncio.TimerHandle | None = None
+        self._bg_prompts: set[asyncio.Task[Any]] = set()
         self._kinds: dict[str, str] = {}          # tool call id -> its ACP kind (updates may leave it out)
         self._commands: list[dict[str, Any]] = []   # the agent's own slash commands (available_commands_update)
         self._open: dict[str, float] = {}           # tool calls started and not finished: id -> when
         self._last_update = 0.0                     # when the last session/update came (monotonic)
         self._autonomous = False                    # working on its own, without a prompt of ours
         self._autonomous_cancel: asyncio.Event | None = None
+        self._autonomous_done: asyncio.Event | None = None
         self._elicitation_answers: dict[str, dict[str, str]] = {}  # toolCallId -> {question: formatted answer}
         self._seeded_user_images: list[tuple[str, list[dict[str, Any]]]] = []
 
@@ -401,11 +409,20 @@ class AcpDriver(Driver):
         return False
 
     async def stop(self) -> None:
+        self._cancel_settle()
         self.cancel_permissions()
+        for task in list(self._bg_prompts):
+            task.cancel()
+        self._bg_prompts.clear()
         if self.peer is not None:
             await self.peer.stop()
 
     async def _exited(self, code: int | None) -> None:
+        self._cancel_settle()
+        self._fg_settle_event = None
+        for task in list(self._bg_prompts):
+            task.cancel()
+        self._bg_prompts.clear()
         self.alive = False
         self.ready = False
         self.exit_code = code
@@ -413,6 +430,8 @@ class AcpDriver(Driver):
         self._open.clear()
         self.tasks.clear()                              # background calls end with the process
         self._autonomous = False
+        if self._autonomous_done is not None:
+            self._autonomous_done.set()
         during_turn = self.busy
         if self.busy:
             self.mark_unfinished_tools("exited")
@@ -448,28 +467,92 @@ class AcpDriver(Driver):
             return
         self._start_turn(text, images or [], uuid)
 
+    def _cancel_settle(self) -> None:
+        if self._settle_handle is not None:
+            self._settle_handle.cancel()
+            self._settle_handle = None
+
+    def _schedule_settle(self) -> None:
+        delay = self.background_prompt_settle
+        if delay is None or self._loading or not self.alive or self.permissions:
+            return
+        if self._autonomous and self._autonomous_done is not None:
+            target_ev = self._autonomous_done
+            check = lambda: self._autonomous and not self.permissions
+        elif self._fg_settle_event is not None and self.busy and (self._open or self.tasks):
+            target_ev = self._fg_settle_event
+            check = lambda: self.busy and not self._autonomous and not self.permissions and bool(self._open or self.tasks)
+        else:
+            return
+        self._cancel_settle()
+
+        def _fire() -> None:
+            self._settle_handle = None
+            if check():
+                target_ev.set()
+
+        self._settle_handle = asyncio.get_running_loop().call_later(delay, _fire)
+
+    def _track_bg_prompt(self, rpc_task: asyncio.Task[Any]) -> None:
+        """Keep a reference to a `session/prompt` RPC still held open by the agent's background tasks."""
+        self._bg_prompts.add(rpc_task)
+
+        def _done(t: asyncio.Task[Any]) -> None:
+            self._bg_prompts.discard(t)
+            if t.cancelled():
+                return
+            exc = t.exception()
+            if exc is not None and not isinstance(exc, PeerClosed):
+                log.debug("%s %s background prompt ended with %s", self.harness, (self.session_id or "")[:8], exc)
+            if not self._bg_prompts and self._autonomous and self._autonomous_done is not None and not self.permissions:
+                self._autonomous_done.set()
+
+        rpc_task.add_done_callback(_done)
+
     def _start_turn(self, text: str, images: list[dict[str, Any]], uuid: str) -> None:
         self._turn += 1
+        self._cancel_settle()
         shown_images = [{"ref": f"file:{im['path']}", "mediaType": im.get("mime") or "image/png"}
                         for im in images if im.get("path")]
         self.items.put(user_item(f"a:u:{uuid}", text, uuid=uuid, images=shown_images, origin="user"))
         self._current = None
         self.turn_started()
-        self._prompt_task = asyncio.get_running_loop().create_task(self._run_prompt(self._prompt(text, images)))
+        settle_ev = asyncio.Event()
+        self._fg_settle_event = settle_ev
+        self._prompt_task = asyncio.get_running_loop().create_task(self._run_prompt(self._prompt(text, images), settle_ev))
 
-    async def _run_prompt(self, prompt: list[dict[str, Any]]) -> None:
+    async def _run_prompt(self, prompt: list[dict[str, Any]], settle_ev: asyncio.Event) -> None:
         await self.flush()
         await self.emit_state()
         stop_reason, error, fail = None, None, None
+        loop = asyncio.get_running_loop()
+        rpc_task = loop.create_task(
+            self.peer.request("session/prompt", {"sessionId": self.session_id, "prompt": prompt}, timeout=None)
+        )
+        settle_wait = loop.create_task(settle_ev.wait())
+        settled_to_bg = False
         try:
-            res = await self.peer.request("session/prompt", {"sessionId": self.session_id, "prompt": prompt}, timeout=None)
-            stop_reason = (res or {}).get("stopReason")
+            done, _ = await asyncio.wait({rpc_task, settle_wait}, return_when=asyncio.FIRST_COMPLETED)
+            if rpc_task in done:
+                res = rpc_task.result()
+                stop_reason = (res or {}).get("stopReason")
+            else:
+                settled_to_bg = True
+                stop_reason = "end_turn"
+                self._track_bg_prompt(rpc_task)
         except JsonRpcError as exc:
             error = exc.message
             detail = exc.data if isinstance(exc.data, str) else json.dumps(exc.data, ensure_ascii=False) if exc.data else ""
             fail = failure_from_text(f"{exc.message} {detail}".strip())
         except PeerClosed:
             return                                      # _exited reports it
+        finally:
+            settle_wait.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await settle_wait
+            if self._fg_settle_event is settle_ev:
+                self._fg_settle_event = None
+            self._cancel_settle()
         self._close_current()
         cancelled = stop_reason == "cancelled"
         if cancelled:
@@ -487,6 +570,9 @@ class AcpDriver(Driver):
                 self.items.put(notice_item(f"a:t:{self._turn}:end", f"这一轮停止了：{stop_reason}", level="warning"))
             self._to_background()
             result = self.turn_finished("success", stop_reason=stop_reason)
+        if settled_to_bg:
+            log.debug("%s %s foreground turn settled while %d background task(s) continue",
+                      self.harness, (self.session_id or "")[:8], len(self.tasks))
         await self.flush()
         await self.emit({"ev": "result", "result": result, "text": self.last_assistant_text()[:400]})
         if self._drain_queue():
@@ -536,6 +622,7 @@ class AcpDriver(Driver):
         fired): shown as working, and a reload waits, until its updates stop."""
         self._autonomous = True
         self._autonomous_cancel = asyncio.Event()
+        self._autonomous_done = asyncio.Event()
         self._turn += 1
         self._close_current()
         self.turn_started()
@@ -544,10 +631,13 @@ class AcpDriver(Driver):
     async def _watch_autonomous(self) -> None:
         await self.emit_state()
         cancel_ev = self._autonomous_cancel
+        done_ev = self._autonomous_done
         interrupted = False
         while self._autonomous and self.alive:
             if cancel_ev is not None and cancel_ev.is_set():
                 interrupted = True
+                break
+            if done_ev is not None and done_ev.is_set() and not self.permissions:
                 break
             # Waiting for a user permission/question response is synchronous: never time out the turn while open.
             if self.permissions:
@@ -555,19 +645,29 @@ class AcpDriver(Driver):
             elif time.monotonic() - self._last_update >= self.autonomous_quiet:
                 break
             wait_s = min(2.0, self.autonomous_quiet / 2)
-            if cancel_ev is not None:
-                with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(cancel_ev.wait(), timeout=wait_s)
+            waiters = [asyncio.create_task(ev.wait()) for ev in (cancel_ev, done_ev) if ev is not None]
+            if waiters:
+                try:
+                    _, pending_w = await asyncio.wait(waiters, timeout=wait_s, return_when=asyncio.FIRST_COMPLETED)
+                    for p in pending_w:
+                        p.cancel()
+                except Exception:  # noqa: BLE001
+                    for w in waiters:
+                        w.cancel()
             else:
                 await asyncio.sleep(wait_s)
         if interrupted:
             # Drain the agent's immediate cancel-ack updates so they stay inside this turn instead of
             # spawning a second autonomous turn right after we mark the session idle.
             await self._settle(quiet=0.25, limit=1.5)
+        elif done_ev is not None and done_ev.is_set():
+            await self._settle(quiet=0.15, limit=0.6)
         if not self._autonomous:
             return                                      # a prompt of ours took over, or the process ended
         self._autonomous = False
         self._autonomous_cancel = None
+        self._autonomous_done = None
+        self._cancel_settle()
         self._close_current()
         if interrupted:
             self._open.clear()
@@ -588,6 +688,10 @@ class AcpDriver(Driver):
         schedule tool, which stays open until it fires): its background task says so."""
         return None
 
+    def is_cron_task(self, name: str, inp: dict[str, Any]) -> bool:
+        """Whether this open background call is a recurring cron (kept alive during idle, ignored for reload)."""
+        return False
+
     def _to_background(self) -> None:
         """Calls still running when the turn ends go on in the background (Antigravity's long commands and
         subagents report later, and the agent carries on by itself): shown as background tasks, not as
@@ -599,10 +703,13 @@ class AcpDriver(Driver):
                 continue
             block = found[1]
             wake = self.wakeup_after(block["name"], block["input"])
+            is_cron = self.is_cron_task(block["name"], block["input"])
             summary = (f"{wake:.0f} 秒后自己接着做" if wake else
-                       str(block["input"].get("command") or block["input"].get("title") or block["input"].get("description") or ""))
+                       (f"Cron {block['input'].get('CronExpression')}" if is_cron else
+                        str(block["input"].get("command") or block["input"].get("title") or block["input"].get("description")
+                            or block["input"].get("Role") or block["input"].get("Prompt") or "")))
             self.tasks[tid] = {"id": tid, "description": (summary or block["name"])[:120], "type": "tool", "background": True,
-                               "toolUseId": tid, "startedAt": started}
+                               "toolUseId": tid, "startedAt": started, **({"cron": True} if is_cron else {})}
 
     async def interrupt(self, *, cancel_queued: bool = False) -> None:
         if cancel_queued and self._queue:
@@ -731,9 +838,10 @@ class AcpDriver(Driver):
         self.last_event_at = now_mono
         u = (params or {}).get("update") or {}
         kind = u.get("sessionUpdate")
-        if (kind in ("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan")
-                and not self._loading and self.ready and not self.busy):
-            self._begin_autonomous()
+        if kind in ("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"):
+            self._cancel_settle()
+            if not self._loading and self.ready and not self.busy:
+                self._begin_autonomous()
         if kind == "agent_message_chunk":
             self._chunk("text", _text(u.get("content")))
         elif kind == "agent_thought_chunk":
@@ -748,6 +856,7 @@ class AcpDriver(Driver):
         elif kind == "usage_update":
             self.context = {"used": u.get("used"), "window": u.get("size")}
             if not self._loading:
+                self._schedule_settle()
                 await self.emit_state()
             return
         elif kind == "current_mode_update":
@@ -771,6 +880,8 @@ class AcpDriver(Driver):
 
     async def _request(self, method: str, params: Any) -> Any:
         p = params or {}
+        if method in ("elicitation/create", "session/request_permission"):
+            self._cancel_settle()
         if method == "elicitation/create":
             mode = p.get("mode") or "form"
             if mode != "form":
