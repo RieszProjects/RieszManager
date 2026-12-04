@@ -28,6 +28,7 @@ from .browser import ServerBrowser, mcp_server as browser_mcp_server
 from .limits import Limits
 from .nodes import NodeManager
 from .notes import Notes
+from .task_status import TaskStatusManager
 from .shares import Shares
 from .schedules import Scheduler
 from .subagents import SubagentStore
@@ -115,6 +116,7 @@ class Hub:
         self.harnesses = Harnesses(self)
         self.shares = Shares(cfg.state_dir)        # files agents sent to the user (shares.py)
         self.notes = Notes(self)                   # reader sticky notes shown in the web floating window (notes.py)
+        self.task_status = TaskStatusManager(self) # session task status & 15-min interrupted auto-reminder
         self.nodes = NodeManager(self)             # reverse-connected personal computer nodes (nodes.py)
         self.subagent_watcher = SubagentWatcher(self)  # persistent parent callbacks for subagent turns
         self.limits = Limits(self)               # other subscriptions' usage limits (limits.py)
@@ -133,6 +135,7 @@ class Hub:
         self._tasks = [
             asyncio.create_task(self._working_loop()),
             asyncio.create_task(self.schedules.loop()),
+            asyncio.create_task(self.task_status.loop()),
             asyncio.create_task(self.auto_resume.loop()),
             asyncio.create_task(self.quota_fallback.loop()),
             asyncio.create_task(self._live_loop()),
@@ -166,7 +169,11 @@ class Hub:
     def _all_idle(self) -> bool:
         if self.delivery is not None and self.delivery.held:
             return False
-        if self.subagent_watcher.has_in_flight() or self.quota_fallback.has_in_flight():
+        if (
+            self.subagent_watcher.has_in_flight()
+            or self.quota_fallback.has_in_flight()
+            or (hasattr(self, "task_status") and self.task_status.has_in_flight())
+        ):
             return False
         return all(not p.alive or not p.working for p in self.hosted.values()) and not self.harnesses.working(include_crons=False)
 
@@ -532,6 +539,7 @@ class Hub:
         data["handedOffTo"] = (self.prefs.get(session_id) or {}).get("handedOffTo")
         data["autoResume"] = self.auto_resume.view(session_id)
         data["quotaFallback"] = self.quota_fallback.view(session_id)
+        data["taskStatus"] = self.task_status.view(session_id) if hasattr(self, "task_status") else None
         return data
 
     def _live_info(self, session_id: str) -> dict[str, Any] | None:
@@ -584,6 +592,7 @@ class Hub:
         state["keepAlive"] = self.prefs.keep_alive(session_id)
         state["autoResume"] = self.auto_resume.view(session_id)
         state["quotaFallback"] = self.quota_fallback.view(session_id)
+        state["taskStatus"] = self.task_status.view(session_id) if hasattr(self, "task_status") else None
         held = self.handoff_queue_entries(session_id)
         if held:
             state["queue"] = [*(state.get("queue") or []), *held]
@@ -1280,6 +1289,8 @@ class Hub:
                 await self.quota_fallback.on_manual_api_change(session_id, "handoff")
                 if hasattr(self, "schedules"):
                     await self.schedules.reassign(session_id, new_id)
+                if hasattr(self, "task_status"):
+                    await self.task_status.reassign(session_id, new_id)
             committed = True
             log.info("moved the conversation of %s (%s) to %s session %s", session_id[:8], source, target, new_id[:8])
             await self.broadcast_global({"ev": "sessions", "sessions": [self.session_summary(new_id), self.session_summary(session_id)],

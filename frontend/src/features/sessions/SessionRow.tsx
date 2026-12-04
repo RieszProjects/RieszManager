@@ -69,6 +69,12 @@ function SessionActions({ session, archived }: { session: SessionSummary; archiv
   );
 }
 
+const TASK_STATUS_SHORT: Record<string, string> = {
+  working: "工作中",
+  completed: "已完成",
+  interrupted: "已中断",
+};
+
 function SessionRowImpl({ session, showProject, active, allSubagents }: Props) {
   const navigate = useUi((s) => s.navigate);
   const live = useApp((s) => s.live[session.sessionId]);
@@ -94,6 +100,14 @@ function SessionRowImpl({ session, showProject, active, allSubagents }: Props) {
         <div className="rz-session-row-sub">
           {session.harness && <span className={`rz-tag harness harness-${session.harness}`}>{harnessName}</span>}
           {apiTag && <span className="rz-tag harness">{apiTag}</span>}
+          {session.taskStatus && (
+            <span
+              className={`rz-tag task-${session.taskStatus.status}`}
+              title={`${session.taskStatus.label}：${session.taskStatus.reason}`}
+            >
+              {TASK_STATUS_SHORT[session.taskStatus.status] ?? session.taskStatus.label}
+            </span>
+          )}
           {archived && <span className="rz-tag muted">已归档</span>}
           {showProject && projectName && <span className="rz-session-project clamp-1">{projectName}</span>}
           <span className="dim">{relativeTime(session.mtime)}</span>

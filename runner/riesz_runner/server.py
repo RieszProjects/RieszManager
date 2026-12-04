@@ -34,6 +34,7 @@ from .process import ControlError
 from .schedules import ScheduleError, system_timezone
 from .nodes import MAX_TRANSFER_BYTES, NodeError, build_client_zip, render_bootstrap_py
 from .notes import NoteError
+from .task_status import TaskStatusError
 from . import tools as tools_mod
 from .projects import ROOT_ID
 from .transcript import resolve_image
@@ -575,6 +576,7 @@ async def send_message(request: web.Request) -> web.Response:
     if request.headers.get("X-Riesz-From") == "web":
         await hub.auto_resume.taken_over(sid)
         await hub.quota_fallback.taken_over(sid)
+        await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(
         sid, text, attachments, message_uuid,
         model=body.get("model") or None, permission_mode=mode, effort=_validate_effort(body.get("effort")),
@@ -674,6 +676,67 @@ async def note_action(request: web.Request) -> web.Response:
             return _json({"ok": True})
         return _err(404, "unknown action")
     except NoteError as exc:
+        return _err(400, str(exc))
+
+
+async def get_task_status(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    sid = _session_id(request)
+    return _json({"taskStatus": hub.task_status.view(sid)})
+
+
+async def set_task_status(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    sid = _session_id(request)
+    body = await _body(request)
+    if body.get("clear"):
+        await hub.task_status.clear(sid)
+        return _json({"taskStatus": None})
+    completions = body.get("checklistCompletions")
+    if completions is None:
+        completions = body.get("checklist_completions")
+    try:
+        info = await hub.task_status.set_status(
+            sid,
+            body.get("status"),
+            body.get("reason"),
+            checklist_completions=completions,
+        )
+    except TaskStatusError as exc:
+        return _err(400, str(exc))
+    return _json({"taskStatus": info})
+
+
+async def get_task_checklist(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    sid = _session_id(request)
+    return _json({"items": hub.task_status.get_checklist(sid)})
+
+
+async def mutate_task_checklist(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    sid = _session_id(request)
+    body = await _body(request)
+    action = str(body.get("action") or "add").strip().lower()
+    try:
+        if action == "add":
+            item = await hub.task_status.add_checklist_item(
+                sid, body.get("title"), description=body.get("description", ""), item_id=body.get("id")
+            )
+            return _json({"item": item, "items": hub.task_status.get_checklist(sid)})
+        if action == "update":
+            item = await hub.task_status.update_checklist_item(
+                sid,
+                body.get("id"),
+                title=body["title"] if "title" in body else None,
+                description=body["description"] if "description" in body else None,
+            )
+            return _json({"item": item, "items": hub.task_status.get_checklist(sid)})
+        if action == "remove":
+            item = await hub.task_status.remove_checklist_item(sid, body.get("id"))
+            return _json({"removed": item, "items": hub.task_status.get_checklist(sid)})
+        return _err(400, "action must be add, update, or remove")
+    except TaskStatusError as exc:
         return _err(400, str(exc))
 
 
@@ -816,6 +879,7 @@ async def resume_session(request: web.Request) -> web.Response:
     if request.headers.get("X-Riesz-From") == "web":
         await hub.auto_resume.taken_over(sid)
         await hub.quota_fallback.taken_over(sid)
+        await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(sid, RESUME_TEXT, [], str(uuidlib.uuid4()))
     return _json({**result, "state": hub.session_state(sid)})
 
@@ -1349,6 +1413,7 @@ async def h_send(request: web.Request, hub: Hub, sid: str) -> web.Response:
         return _err(400, "invalid model")
     if request.headers.get("X-Riesz-From") == "web":
         await hub.auto_resume.taken_over(sid)
+        await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(sid, text, attachments, message_uuid, model=model,
                                               permission_mode=_harness_mode(hub, sid, body.get("permissionMode")),
                                               effort=_harness_effort(body.get("effort")))
@@ -1358,6 +1423,7 @@ async def h_send(request: web.Request, hub: Hub, sid: str) -> web.Response:
 async def h_resume(request: web.Request, hub: Hub, sid: str) -> web.Response:
     if request.headers.get("X-Riesz-From") == "web":
         await hub.auto_resume.taken_over(sid)
+        await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(sid, RESUME_TEXT, [], str(uuidlib.uuid4()))
     return _json({**result, "state": hub.harnesses.state(sid)})
 
@@ -1814,6 +1880,10 @@ def build_app(cfg: Config) -> web.Application:
     r.add_post("/v1/notes/clear", clear_notes)
     r.add_post(r"/v1/notes/{id:[0-9a-f]{1,32}}/{action:update|delete}", note_action)
     r.add_post("/v1/sessions/{sid}/dismiss-interrupted", dismiss_interrupted)
+    r.add_get("/v1/sessions/{sid}/task-status", get_task_status)
+    r.add_post("/v1/sessions/{sid}/task-status", set_task_status)
+    r.add_get("/v1/sessions/{sid}/task-checklist", get_task_checklist)
+    r.add_post("/v1/sessions/{sid}/task-checklist", mutate_task_checklist)
     r.add_post("/v1/sessions/{sid}/cancel-auto-resume", cancel_auto_resume)
     r.add_post("/v1/sessions/{sid}/interrupt", interrupt)
     r.add_post("/v1/sessions/{sid}/cancel", cancel_message)
@@ -1860,6 +1930,10 @@ def build_app(cfg: Config) -> web.Application:
         session_read_preview: lambda request, _hub, _sid: session_read_preview(request),
         open_file: lambda request, _hub, _sid: open_file(request),
         cancel_auto_resume: lambda request, _hub, _sid: cancel_auto_resume(request),
+        get_task_status: lambda request, _hub, _sid: get_task_status(request),
+        set_task_status: lambda request, _hub, _sid: set_task_status(request),
+        get_task_checklist: lambda request, _hub, _sid: get_task_checklist(request),
+        mutate_task_checklist: lambda request, _hub, _sid: mutate_task_checklist(request),
         session_detail: h_detail, session_items: h_items, session_image: h_image, session_commands: h_commands,
         context_limits: h_context_limits, send_message: h_send, resume_session: h_resume, start_session: h_start,
         stop_session: h_stop, interrupt: h_interrupt, cancel_message: h_cancel, answer_permission: h_permission,

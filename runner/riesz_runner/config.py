@@ -31,7 +31,7 @@ def load_env_file(path: Path) -> dict[str, str]:
         if len(value) >= 2 and value[0] == value[-1] == "'":
             value = value[1:-1]
         elif len(value) >= 2 and value[0] == value[-1] == '"':
-            value = bytes(value[1:-1], "utf-8").decode("unicode_escape")
+            value = value[1:-1].encode("raw_unicode_escape").decode("unicode_escape")
         else:
             # Strip trailing inline comments on unquoted values.
             hash_pos = value.find(" #")
@@ -99,6 +99,10 @@ class Config:
     browser_profile: str = ""
     browser_mcp_bin: str = ""
     browser_headless: str = "auto"
+    # Task status reminder: when a session stays in "interrupted" longer than this many minutes (0: disabled).
+    task_interrupted_reminder_minutes: int = 15
+    # Optional custom reminder prompt template (supports {minutes} and {reason}; empty uses the built-in default).
+    task_interrupted_reminder_message: str = ""
     extra_args: list[str] = field(default_factory=list)
 
     @property
@@ -183,5 +187,12 @@ def load_config(env_file: str | None = None) -> Config:
         browser_profile=env.get("RUNNER_BROWSER_PROFILE") or "",
         browser_mcp_bin=env.get("RUNNER_BROWSER_MCP_BIN") or "",
         browser_headless=(env.get("RUNNER_BROWSER_HEADLESS") or "auto").strip().lower(),
+        task_interrupted_reminder_minutes=max(
+            0,
+            int(env.get("RUNNER_TASK_INTERRUPTED_REMINDER_MINUTES") or 15)
+            if env.get("RUNNER_TASK_INTERRUPTED_REMINDER_MINUTES") not in (None, "")
+            else 15,
+        ),
+        task_interrupted_reminder_message=env.get("RUNNER_TASK_INTERRUPTED_REMINDER_MESSAGE") or "",
         extra_args=extra,
     )

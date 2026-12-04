@@ -40,6 +40,35 @@ export interface AutoResumeInfo {
   resetsAt?: number | null;
 }
 
+export interface TaskChecklistItem {
+  id: string;
+  title: string;
+  description: string;
+  default?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface TaskChecklistCompletion {
+  id: string;
+  title: string;
+  description?: string;
+  how: string;
+}
+
+export interface TaskStatusInfo {
+  sessionId: string;
+  status: "working" | "completed" | "interrupted";
+  label: string;
+  reason: string;
+  updatedAt: number;
+  interruptedAt?: number | null;
+  nudgedAt?: number | null;
+  reminderAt?: number | null;
+  checklist?: TaskChecklistItem[];
+  checklistCompletions?: TaskChecklistCompletion[];
+}
+
 export interface QuotaFallbackInfo {
   fromRoute: string;
   toRoute: string;
@@ -91,6 +120,8 @@ export interface SessionSummary {
   autoResume?: AutoResumeInfo | null;
   /** Temporary fallback to DeepSeek API while Claude subscription quota is exhausted. */
   quotaFallback?: QuotaFallbackInfo | null;
+  /** Agent-declared task status (working / completed / interrupted) with mandatory reason. */
+  taskStatus?: TaskStatusInfo | null;
 }
 
 export interface LiveProcess {
@@ -349,6 +380,8 @@ export interface SessionState {
   autoResume?: AutoResumeInfo | null;
   /** Temporary fallback to DeepSeek API while Claude subscription quota is exhausted. */
   quotaFallback?: QuotaFallbackInfo | null;
+  /** Agent-declared task status (working / completed / interrupted) with mandatory reason. */
+  taskStatus?: TaskStatusInfo | null;
   hosted: boolean;
   alive: boolean;
   ready?: boolean;

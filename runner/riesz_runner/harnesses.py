@@ -402,6 +402,7 @@ class Harnesses:
             "subagentOf": (self.hub.prefs.get(session_id) or {}).get("subagentOf"),
             "api": rec.get("api"), "handoffFrom": rec.get("handoffFrom"), "handedOffTo": rec.get("handedOffTo"),
             "autoResume": self.hub.auto_resume.view(session_id),
+            "taskStatus": self.hub.task_status.view(session_id) if hasattr(self.hub, "task_status") else None,
         }
 
     def summaries(self, project: str | None = None) -> list[dict[str, Any]]:
@@ -423,6 +424,7 @@ class Harnesses:
         state["modes"] = [m.__dict__ for m in sample.modes()]
         state["api"] = rec.get("api")
         state["autoResume"] = self.hub.auto_resume.view(session_id)
+        state["taskStatus"] = self.hub.task_status.view(session_id) if hasattr(self.hub, "task_status") else None
         held = self.hub.handoff_queue_entries(session_id)
         if held:
             state["queue"] = [*(state.get("queue") or []), *held]
