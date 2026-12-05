@@ -1187,13 +1187,3 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-tag.risk-low { color: var(--sage-strong); border-color: rgba(147, 168, 140, 0.35); }
 .rz-tag.risk-medium { color: var(--amber-strong); border-color: rgba(198, 150, 107, 0.4); }
 .rz-tag.risk-high { color: #e09a8e; border-color: rgba(196, 110, 98, 0.5); }
-.rz-tag.task-working { color: var(--amber-strong); background: rgba(198, 150, 107, 0.12); border-color: rgba(198, 150, 107, 0.4); }
-.rz-tag.task-completed { color: var(--sage-strong); background: rgba(147, 168, 140, 0.12); border-color: rgba(147, 168, 140, 0.38); }
-.rz-tag.task-interrupted { color: #e09a8e; background: rgba(196, 110, 98, 0.12); border-color: rgba(196, 110, 98, 0.45); }
-.rz-task-popover { padding: 10px 12px; max-width: 360px; max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-.rz-task-popover-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; }
-.rz-task-popover-reason { font-size: 12.5px; line-height: 1.5; color: var(--text); white-space: pre-wrap; word-break: break-word; }
-.rz-task-popover-list { border-top: 1px solid var(--line-soft); padding-top: 7px; display: flex; flex-direction: column; gap: 6px; }
-.rz-task-popover-item { display: flex; flex-direction: column; gap: 2px; }
-.rz-task-popover-item-title { font-size: 12px; font-weight: 500; color: var(--text); }
-.rz-task-popover-item-body { font-size: 11.5px; line-height: 1.45; color: var(--text2); white-space: pre-wrap; word-break: break-word; }

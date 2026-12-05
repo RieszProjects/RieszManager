@@ -1,5 +1,5 @@
 /** A conversation: header, transcript, live activity, pending prompts and the composer. */
-import { IconButton, ListItemIcon, Menu, MenuItem, Popover } from "@mui/material";
+import { IconButton, ListItemIcon, Menu, MenuItem } from "@mui/material";
 import {
   AlarmClock, Archive, ArchiveRestore, ArrowLeftRight, Check, Copy, EllipsisVertical, GitFork, Hand, LoaderCircle, MonitorUp, Pencil, Pin, Power, RotateCcw, SquareTerminal, TriangleAlert, X,
 } from "lucide-react";
@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { api } from "@/api/client";
 import { setKeepAlive } from "@/lib/keepAlive";
 import { socket } from "@/api/socket";
-import type { QueueEntry, SessionState, TaskStatusInfo } from "@/api/types";
+import type { QueueEntry, SessionState } from "@/api/types";
 import { Mascot } from "@/components/Mascot";
 import { StatusDot } from "@/components/StatusDot";
 import { copyText } from "@/lib/clipboard";
@@ -52,62 +52,6 @@ function QueueBar({ sessionId, queue }: { sessionId: string; queue: QueueEntry[]
       ))}
       {visible.some((q) => q.state !== "held") && <div className="rz-queue-hint">按 <kbd>Esc</kbd> 中断当前任务并立即发送</div>}
     </div>
-  );
-}
-
-const TASK_STATUS_SHORT: Record<TaskStatusInfo["status"], string> = {
-  working: "工作中",
-  completed: "已完成",
-  interrupted: "已中断",
-};
-
-function TaskStatusTag({ info }: { info: TaskStatusInfo }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  return (
-    <>
-      <button
-        type="button"
-        className={`rz-tag task-${info.status} rz-tag-btn`}
-        title={`${info.label}：${info.reason}`}
-        onClick={(e) => setAnchor(e.currentTarget)}
-      >
-        {TASK_STATUS_SHORT[info.status]}
-      </button>
-      <Popover
-        open={Boolean(anchor)}
-        anchorEl={anchor}
-        onClose={() => setAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-        transformOrigin={{ vertical: "top", horizontal: "left" }}
-      >
-        <div className="rz-task-popover">
-          <div className="rz-task-popover-head">
-            <span className={`rz-tag task-${info.status}`}>{info.label}</span>
-            <span className="dim">{clockTime(info.updatedAt)}</span>
-          </div>
-          <div className="rz-task-popover-reason">{info.reason}</div>
-          {info.checklistCompletions && info.checklistCompletions.length > 0 ? (
-            <div className="rz-task-popover-list">
-              {info.checklistCompletions.map((c) => (
-                <div key={c.id} className="rz-task-popover-item">
-                  <div className="rz-task-popover-item-title">✓ {c.title}</div>
-                  <div className="rz-task-popover-item-body">{c.how}</div>
-                </div>
-              ))}
-            </div>
-          ) : info.checklist && info.checklist.length > 0 ? (
-            <div className="rz-task-popover-list">
-              {info.checklist.map((item) => (
-                <div key={item.id} className="rz-task-popover-item">
-                  <div className="rz-task-popover-item-title">○ {item.title}</div>
-                  {item.description && <div className="rz-task-popover-item-body">{item.description}</div>}
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </Popover>
-    </>
   );
 }
 
@@ -278,7 +222,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
   const harnessName = useHarnessLabel(harness);
   const apiTag = useRouteTag(state?.api ?? summary?.api, harness);
   const keepAlive = Boolean(state?.keepAlive ?? summary?.keepAlive);
-  const taskStatus = state?.taskStatus ?? summary?.taskStatus ?? null;
   const items = data?.items ?? [];
   const project = projects.find((p) => p.id === projectId);
   const turn = useMemo(() => turnStatus(items, state), [items, state]);
@@ -399,7 +342,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           <StatusDot live={live} size={7} />
           {harness && <span className={`rz-tag harness harness-${harness}`}>{harnessName}</span>}
           {apiTag && <span className="rz-tag harness">{apiTag}</span>}
-          {taskStatus && <TaskStatusTag info={taskStatus} />}
           {project && <span className="clamp-1">{project.name}</span>}
           {summary?.gitBranch && <span className="dim mono clamp-1">⎇ {summary.gitBranch}</span>}
           {keepAlive && <span className="rz-tag keep" title="保持运行：空闲时不会被关闭"><Pin size={10} />常驻</span>}
