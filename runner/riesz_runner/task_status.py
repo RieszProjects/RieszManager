@@ -6,11 +6,12 @@ the `task_status_set` MCP tool:
 - `completed`   (已完成)
 - `interrupted` (未完成而中断)
 
-A non-empty `reason` is always required. Each session also maintains its own
-agent-managed checklist (initialized by default with a factual-verification item).
-Marking a task as `completed` requires a structured completion explanation for
-every item currently in the session's checklist; missing or empty items reject
-the transition so the agent must either finish the work or update the checklist.
+A non-empty `reason` is always required. Each session also keeps a checklist of
+acceptance standards: general standards that every piece of work must meet, not
+the steps of one task. The agent adds its own; the default ones (a factual-
+verification standard) cannot be changed or removed, so the list is never empty.
+Every attempt to mark a task `completed` must answer every standard again, with
+how it was met this time: nothing stays "checked" from an earlier completion.
 
 State is persisted in `<state dir>/task_status.json` so it survives runner
 reloads/restarts and follows cross-harness handoffs.
@@ -155,6 +156,16 @@ def _default_checklist_entries(now: float | None = None) -> list[dict[str, Any]]
     ]
 
 
+DEFAULT_IDS = frozenset(item["id"] for item in DEFAULT_CHECKLIST_ITEMS)
+
+
+def _with_defaults(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The default standards first, whatever happened to them in a stored list (they cannot be removed)."""
+    have = {it["id"] for it in items}
+    missing = [d for d in _default_checklist_entries(0.0) if d["id"] not in have]
+    return missing + items
+
+
 def _format_checklist_item_bullet(item: dict[str, Any]) -> str:
     desc = str(item.get("description") or "").strip()
     return f"- [{item['id']}] {item['title']}" + (f"：{desc}" if desc else "")
@@ -209,17 +220,17 @@ def _parse_completions(raw: Any, items: list[dict[str, Any]]) -> list[dict[str, 
 
     missing = [it for it in items if it["id"] not in provided]
     if missing or problems:
-        lines = ["无法将任务状态设为「已完成」：你必须逐条说明当前 checklist 中每一项是如何完成的。"]
+        lines = ["无法将任务状态设为「已完成」：每次标记完成，都要逐条说明这一次是怎样满足每一条验收标准的。"]
         if problems:
             lines.append("发现以下问题：")
             lines.extend(f"- {p}" for p in problems)
         if missing:
-            lines.append("以下 checklist 项目尚未给出有效的完成说明：")
+            lines.append("以下验收标准还没有给出这一次的说明：")
             lines.extend(_format_checklist_item_bullet(it) for it in missing)
         lines.append(
-            "请继续核实并完成上述项目，然后通过 checklist_completions 逐条传入 "
-            "[{\"id\": \"...\", \"how\": \"具体完成方式与证据\"}] 重新调用 task_status_set；"
-            "若某项确实不再适用，请先用 task_checklist_update 或 task_checklist_remove 调整 checklist。"
+            "请继续工作，直到这次的成果满足上述标准，再通过 checklist_completions 逐条传入 "
+            "[{\"id\": \"...\", \"how\": \"这次是怎样满足的，以及证据\"}] 重新调用 task_status_set。"
+            "验收标准是每次都要核对的通用标准，不要为了通过验收而删改它们。"
         )
         raise TaskStatusError("\n".join(lines))
 
@@ -362,6 +373,7 @@ class TaskStatusManager:
         if cl is None:
             cl = {"initialized": True, "items": _default_checklist_entries()}
             self._checklists[target] = cl
+        cl["items"] = _with_defaults(cl["items"])
         return cl
 
     def get_checklist(self, session_id: str) -> list[dict[str, Any]]:
@@ -369,7 +381,12 @@ class TaskStatusManager:
         cl = self._checklists.get(target)
         if cl is None:
             return _default_checklist_entries(0.0)
-        return [dict(it) for it in cl.get("items") or ()]
+        return [dict(it) for it in _with_defaults(list(cl.get("items") or ()))]
+
+    @staticmethod
+    def _refuse_default(entry: dict[str, Any]) -> None:
+        if entry.get("default") or entry["id"] in DEFAULT_IDS:
+            raise TaskStatusError(f"「{entry['title']}」是默认验收标准，不能修改或删除；每次标记完成都要核对它。")
 
     def _next_item_id(self, existing: list[dict[str, Any]]) -> str:
         used = {it["id"] for it in existing}
@@ -434,6 +451,7 @@ class TaskStatusManager:
         entry = next((it for it in cl["items"] if it["id"] == cid), None)
         if entry is None:
             raise TaskStatusError(f"找不到 checklist 项目：{cid}")
+        self._refuse_default(entry)
         if title is not None:
             entry["title"] = normalize_checklist_title(title)
         if description is not None:
@@ -454,6 +472,7 @@ class TaskStatusManager:
         idx = next((i for i, it in enumerate(items) if it["id"] == cid), None)
         if idx is None:
             raise TaskStatusError(f"找不到 checklist 项目：{cid}")
+        self._refuse_default(items[idx])
         removed = items.pop(idx)
         self._save()
         if target in self._items:

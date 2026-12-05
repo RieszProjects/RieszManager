@@ -1002,16 +1002,16 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-child-link > span:first-of-type { flex: 1; text-align: left; }
 
 /* ---- Reader sticky notes (AppBar button + in-page floating window) --------- */
-.rz-notes-btn.MuiIconButton-root { position: relative; color: var(--text2); }
-.rz-notes-btn.MuiIconButton-root.active { color: var(--amber-strong); background: rgba(198, 150, 107, 0.14); }
-.rz-notes-btn.pulsing svg, .rz-notes-btn.pulsing .rz-notes-badge { animation: rz-pulse 0.9s ease-in-out 2; }
-.rz-notes-badge {
+.rz-head-btn.MuiIconButton-root { position: relative; color: var(--text2); }
+.rz-head-btn.MuiIconButton-root.active { color: var(--amber-strong); background: rgba(198, 150, 107, 0.14); }
+.rz-head-btn.pulsing svg, .rz-head-btn.pulsing .rz-head-badge { animation: rz-pulse 0.9s ease-in-out 2; }
+.rz-head-badge {
   position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px;
   border-radius: 8px; background: var(--amber); color: var(--on-amber);
   font-family: var(--font-mono); font-size: 10px; font-weight: 700; line-height: 15px;
   text-align: center; pointer-events: none; box-shadow: 0 0 0 1.5px var(--bg1);
 }
-.rz-notes-badge.muted { background: var(--bg4); color: var(--text2); }
+.rz-head-badge.muted { background: var(--bg4); color: var(--text2); }
 
 .rz-notes-win {
   position: fixed; z-index: 1150; display: flex; flex-direction: column;
@@ -1094,19 +1094,28 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-note-card-body .md > :first-child { margin-top: 0; }
 .rz-note-card-body .md > :last-child { margin-bottom: 0; }
 
-/* Task status + acceptance checklist (TaskCard): a note card whose left edge carries the status colour. */
-.rz-task-icon { flex-shrink: 0; margin-top: 2px; color: var(--amber-strong); }
-.rz-task-card.color-sage .rz-task-icon, .rz-task-card.color-sage .rz-note-card-title { color: var(--sage-strong); }
-.rz-task-card.color-rose .rz-task-icon, .rz-task-card.color-rose .rz-note-card-title { color: var(--danger-strong); }
-.rz-task-card.color-amber .rz-note-card-title { color: var(--amber-strong); }
-.rz-task-reason { white-space: pre-wrap; color: var(--text); }
-.rz-task-checks { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 7px; }
+/* Task status + acceptance standards (features/tasks): a popover under the header's task button. */
+.rz-task-pop.MuiPaper-root {
+  width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow-y: auto;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.rz-task-panel { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.rz-task-head { display: flex; align-items: center; gap: 7px; }
+.rz-task-icon { flex-shrink: 0; }
+.rz-task-label { font-size: 14px; font-weight: 600; }
+.rz-task-panel.status-working :is(.rz-task-icon, .rz-task-label) { color: var(--amber-strong); }
+.rz-task-panel.status-completed :is(.rz-task-icon, .rz-task-label) { color: var(--sage-strong); }
+.rz-task-panel.status-interrupted :is(.rz-task-icon, .rz-task-label) { color: var(--danger-strong); }
+.rz-task-time { font-size: 11px; color: var(--text3); }
+.rz-task-reason { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: 1.55; }
+.rz-task-section { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 11.5px; color: var(--text3); }
+.rz-task-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rz-task-checks li { display: flex; align-items: flex-start; gap: 7px; }
 .rz-task-mark { flex-shrink: 0; margin-top: 3px; color: var(--text4); }
 .rz-task-checks li.done .rz-task-mark { color: var(--sage-strong); }
 .rz-task-check { flex: 1; min-width: 0; }
 .rz-task-check-title { font-size: 12.5px; font-weight: 500; color: var(--text); line-height: 1.45; }
-.rz-task-check-detail { font-size: 12px; line-height: 1.55; color: var(--text3); white-space: pre-wrap; }
+.rz-task-check-detail { font-size: 12px; line-height: 1.55; color: var(--text3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rz-task-check .rz-task-check-detail.md { white-space: normal; color: var(--text2); font-size: 12px; line-height: 1.55; }
 .rz-task-check-detail.md > :first-child { margin-top: 0; }
 .rz-task-check-detail.md > :last-child { margin-bottom: 0; }
@@ -1119,8 +1128,8 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-notes-resize:hover { opacity: 1; }
 
 /* Local computer nodes (features/nodes/*). */
-.rz-notes-badge.online { background: var(--sage-strong); color: var(--on-sage); }
-.rz-notes-badge.danger { background: var(--danger); color: #fff; }
+.rz-head-badge.online { background: var(--sage-strong); color: var(--on-sage); }
+.rz-head-badge.danger { background: var(--danger); color: #fff; }
 .rz-chip.rz-node-bound { color: var(--sage-strong); border-color: rgba(147, 168, 140, 0.42); background: rgba(147, 168, 140, 0.08); }
 .rz-nodes-dialog { display: flex; flex-direction: column; gap: 18px; }
 .rz-nodes-section h4 { margin: 0 0 8px; font-size: 13.5px; color: var(--text); }

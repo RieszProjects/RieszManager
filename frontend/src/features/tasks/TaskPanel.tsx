@@ -1,18 +1,14 @@
 /**
- * The session's task status and acceptance checklist, kept by the agent with the riesz task tools
- * (runner/riesz_runner/task_status.py). Read-only here; shown at the top of the notes window.
+ * A session's task status and its acceptance standards, kept by the agent with the riesz task tools
+ * (runner/riesz_runner/task_status.py). Read-only here.
+ *
+ * The standards are general: the agent answers every one of them each time it marks a task done. So they are
+ * shown open while it works, and with the answers of its latest "done" once it has finished.
  */
 import { Circle, CircleCheck, ListChecks } from "lucide-react";
 import type { TaskStatusInfo } from "@/api/types";
 import { Markdown } from "@/components/Markdown";
 import { relativeTime } from "@/lib/format";
-
-/** Same colour language as the notes: amber in progress, sage done, rose needs attention. */
-const COLOR: Record<TaskStatusInfo["status"], string> = {
-  working: "amber",
-  completed: "sage",
-  interrupted: "rose",
-};
 
 interface Row {
   id: string;
@@ -21,24 +17,23 @@ interface Row {
   done: boolean;
 }
 
-export function TaskCard({ task }: { task: TaskStatusInfo }) {
-  // Done: the answers given when it was marked done (the checklist may have changed since). Otherwise: the open items.
+export function TaskPanel({ task }: { task: TaskStatusInfo }) {
   const rows: Row[] =
     task.status === "completed"
       ? (task.checklistCompletions ?? []).map((c) => ({ id: c.id, title: c.title, detail: c.how, done: true }))
       : (task.checklist ?? []).map((it) => ({ id: it.id, title: it.title, detail: it.description, done: false }));
   return (
-    <section className={`rz-note-card rz-task-card color-${COLOR[task.status]}`} aria-label="任务">
-      <div className="rz-note-card-head">
-        <ListChecks size={14} className="rz-task-icon" />
-        <div className="rz-note-card-meta">
-          <div className="rz-note-card-title">{task.label}</div>
-          <div className="rz-note-card-sub">{relativeTime(task.updatedAt)}</div>
-        </div>
+    <section className={`rz-task-panel status-${task.status}`} aria-label="任务">
+      <div className="rz-task-head">
+        <ListChecks size={15} className="rz-task-icon" />
+        <span className="rz-task-label">{task.label}</span>
+        <span className="rz-spacer" />
+        <span className="rz-task-time">{relativeTime(task.updatedAt)}</span>
       </div>
-      <div className="rz-note-card-body">
-        <div className="rz-task-reason">{task.reason}</div>
-        {rows.length > 0 && (
+      <div className="rz-task-reason">{task.reason}</div>
+      {rows.length > 0 && (
+        <>
+          <div className="rz-task-section">验收标准</div>
           <ul className="rz-task-checks">
             {rows.map((r) => (
               <li key={r.id} className={r.done ? "done" : undefined}>
@@ -55,8 +50,8 @@ export function TaskCard({ task }: { task: TaskStatusInfo }) {
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </>
+      )}
     </section>
   );
 }

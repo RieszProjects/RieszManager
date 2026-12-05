@@ -8,10 +8,8 @@ import { relativeTime } from "@/lib/format";
 import { storage } from "@/lib/storage";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useApp } from "@/store/app";
-import { useSessions } from "@/store/sessions";
 import { toast, useUi } from "@/store/ui";
 import { notesForSession, useNotes, type Note, type NoteColor } from "./store";
-import { TaskCard } from "./TaskCard";
 
 interface Box {
   x: number;
@@ -126,7 +124,6 @@ export function NotesWindow() {
   // The conversation on screen: a subagent opened over another page belongs to its parent session.
   const subagent = useUi((s) => s.subagent);
   const sessionId = subagent?.sessionId ?? (route.view === "session" ? route.sessionId : null);
-  const task = useSessions((s) => (sessionId ? s.data[sessionId]?.state?.taskStatus ?? null : null));
   const visible = useMemo(
     () => (sessionId ? notesForSession(items, sessions, sessionId) : []),
     [items, sessions, sessionId],
@@ -289,11 +286,10 @@ export function NotesWindow() {
           )}
 
           <div className="rz-notes-body">
-            {task && <TaskCard task={task} />}
             {visible.map((n) => (
               <NoteCard key={n.id} note={n} highlighted={n.id === focusNoteId} />
             ))}
-            {!task && visible.length === 0 && <div className="rz-notes-empty dim">本会话暂无便签</div>}
+            {visible.length === 0 && <div className="rz-notes-empty dim">本会话暂无便签</div>}
           </div>
 
           {!isMobile && <div className="rz-notes-resize" onPointerDown={startResize} aria-hidden="true" />}

@@ -365,27 +365,56 @@ function NoteShortcut({ tool }: { tool: ToolBlockType }) {
   );
 }
 
+interface ToolHeadProps {
+  name: string;
+  input: Record<string, unknown>;
+  state: "running" | "terminated" | "error" | "done";
+  /** Shown while the call's arguments are still arriving and say nothing yet. */
+  fallbackSummary?: string;
+  right?: ReactNode;
+  /** Absent: the card cannot be opened (a call still being written). */
+  onToggle?: () => void;
+}
+
+/** The one-line head of a tool card, the same for a call still being written and a finished one. */
+export function ToolHead({ name, input, state, fallbackSummary, right, onToggle }: ToolHeadProps) {
+  const { cwd } = useSessionContext();
+  const meta = toolMeta(name, input, cwd);
+  const Icon = meta.icon;
+  const mcp = mcpParts(name);
+  const inner = (
+    <>
+      <span className="rz-tool-icon">
+        {state === "running" ? <LoaderCircle size={15} className="spin" /> : state === "terminated" ? <CircleSlash size={15} />
+          : state === "error" ? <TriangleAlert size={15} /> : <Icon size={15} />}
+      </span>
+      <span className="rz-tool-label">{meta.label}</span>
+      {mcp && !rieszTool(name) && <span className="rz-tool-server">{mcp.server}</span>}
+      <span className="rz-tool-summary mono">{meta.summary || fallbackSummary}</span>
+      {right}
+      {onToggle && <ChevronRight size={14} className="rz-chevron" />}
+    </>
+  );
+  return onToggle
+    ? <button type="button" className="rz-tool-head" onClick={onToggle}>{inner}</button>
+    : <div className="rz-tool-head static">{inner}</div>;
+}
+
 function ToolBlockImpl({ tool }: { tool: ToolBlockType }) {
-  const { cwd, pendingTools, settledTools } = useSessionContext();
-  const meta = toolMeta(tool.name, tool.input ?? {}, cwd);
+  const { pendingTools, settledTools } = useSessionContext();
   const [open, setOpen] = useState(OPEN_BY_DEFAULT.has(tool.name));
   const pending = !tool.result && pendingTools.has(tool.id);
   const terminated = !tool.result && !pending && !settledTools?.has(tool.id);
   const error = tool.result?.isError;
-  const Icon = meta.icon;
-  const mcp = mcpParts(tool.name);
   return (
     <div className={`rz-tool${error ? " error" : ""}${pending ? " pending" : ""}${terminated ? " terminated" : ""}${open ? " open" : ""}`}>
-      <button type="button" className="rz-tool-head" onClick={() => setOpen(!open)}>
-        <span className="rz-tool-icon">
-          {pending ? <LoaderCircle size={15} className="spin" /> : terminated ? <CircleSlash size={15} /> : error ? <TriangleAlert size={15} /> : <Icon size={15} />}
-        </span>
-        <span className="rz-tool-label">{meta.label}</span>
-        {mcp && !rieszTool(tool.name) && <span className="rz-tool-server">{mcp.server}</span>}
-        <span className="rz-tool-summary mono">{meta.summary}</span>
-        {terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
-        <ChevronRight size={14} className="rz-chevron" />
-      </button>
+      <ToolHead
+        name={tool.name}
+        input={tool.input ?? {}}
+        state={pending ? "running" : terminated ? "terminated" : error ? "error" : "done"}
+        right={terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
+        onToggle={() => setOpen(!open)}
+      />
       {(tool.name === "Agent" || tool.name === "Task") && <SubagentBar tool={tool} />}
       {isSendFile(tool.name) && <SentFiles tool={tool} />}
       {rieszTool(tool.name) === "note_write" && <NoteShortcut tool={tool} />}

@@ -48,7 +48,7 @@ INSTRUCTIONS = ("Riesz Manager 托管着这个会话。这里的工具可以定�
                 "派发异步子代理（subagent_start，跑完自动回调、不阻塞主会话）、给别的会话发消息、开新会话、查看别的会话的状态和回复、把文件发给用户、"
                 "用 note_write 给用户写便签（持续显示在网页顶栏的浮动便签窗口里，不随上下文覆盖）、"
                 "用 task_status_set / task_status_get 管理当前会话的任务状态（working=工作中、completed=已完成、interrupted=未完成而中断，必须写理由；标记为未完成而中断超过设定时长后系统会自动发一次提醒复核），"
-                "并配合 task_checklist_list / task_checklist_add / task_checklist_update / task_checklist_remove 自行维护本会话的验收检查清单（默认含信息真实性核对；将任务设为 completed 时必须通过 checklist_completions 逐条说明每一项是如何完成的，漏答或留空会被拒绝）、"
+                "并配合 task_checklist_list / task_checklist_add / task_checklist_update / task_checklist_remove 维护本会话的验收标准清单（是每次验收都要核对的通用标准，不是某个任务的步骤，不要每个任务另写一遍；默认含不可删改的信息真实性核对；每次把任务设为 completed 都必须通过 checklist_completions 把每一条重新说明一遍，漏答或留空会被拒绝）、"
                 "以及当用户把自己的本地电脑节点绑定到本会话时，通过 node_info/node_exec/node_push/node_pull 在该电脑上执行命令和互传文件。"
                 "需要定时提醒或异步子代理协作时，优先使用这里的 schedule_add 与 subagent_start，避免调用会占住当前回合或进程退出即失效的客户端内置定时/子代理工具。"
                 "如果同时挂载了 `browser`（chrome-devtools-mcp）服务器，它连接的就是本机常驻的已登录 Chrome 浏览器，请直接用它操作网页（若目标网站会话过期，直接点页面登录即可），不要为此通过 subagent_start 开子代理。")
@@ -474,7 +474,7 @@ async def note_delete(call: Call, a: dict[str, Any]) -> str:
 
 def _format_checklist(items: list[dict[str, Any]]) -> str:
     if not items:
-        return "（当前 checklist 为空）"
+        return "（没有验收标准）"
     lines = []
     for it in items:
         desc = str(it.get("description") or "").strip()
@@ -497,7 +497,7 @@ def _format_task_status(info: dict[str, Any]) -> str:
             lines.append(f"自动提醒：若持续未完成而中断，将于 {rem_ts} 左右发送一次复核提醒")
     completions = info.get("checklistCompletions") or []
     if completions:
-        lines.append("Checklist 完成说明：")
+        lines.append("本次验收说明：")
         for c in completions:
             lines.append(f"- [{c['id']}] {c['title']}：{c['how']}")
     return "\n".join(lines)
@@ -528,7 +528,7 @@ async def task_status_get(call: Call, a: dict[str, Any]) -> str:
 async def task_checklist_list(call: Call, a: dict[str, Any]) -> str:
     sid = await call.resolve(a["session_id"]) if a.get("session_id") else call.session_id
     items = call.hub.task_status.get_checklist(sid)
-    prefix = "" if sid == call.session_id else f"会话 {sid[:8]} 的 checklist：\n"
+    prefix = "" if sid == call.session_id else f"会话 {sid[:8]} 的验收标准：\n"
     return prefix + _format_checklist(items)
 
 
@@ -543,7 +543,7 @@ async def task_checklist_add(call: Call, a: dict[str, Any]) -> str:
     except TaskStatusError as exc:
         raise ToolError(str(exc)) from None
     desc = f"：{item['description']}" if item.get("description") else ""
-    return f"已添加 checklist 项目：[{item['id']}] {item['title']}{desc}"
+    return f"已添加验收标准：[{item['id']}] {item['title']}{desc}"
 
 
 async def task_checklist_update(call: Call, a: dict[str, Any]) -> str:
@@ -557,7 +557,7 @@ async def task_checklist_update(call: Call, a: dict[str, Any]) -> str:
     except TaskStatusError as exc:
         raise ToolError(str(exc)) from None
     desc = f"：{item['description']}" if item.get("description") else ""
-    return f"已更新 checklist 项目：[{item['id']}] {item['title']}{desc}"
+    return f"已更新验收标准：[{item['id']}] {item['title']}{desc}"
 
 
 async def task_checklist_remove(call: Call, a: dict[str, Any]) -> str:
@@ -565,7 +565,7 @@ async def task_checklist_remove(call: Call, a: dict[str, Any]) -> str:
         removed = await call.hub.task_status.remove_checklist_item(call.session_id, a.get("id"))
     except TaskStatusError as exc:
         raise ToolError(str(exc)) from None
-    return f"已删除 checklist 项目：[{removed['id']}] {removed['title']}"
+    return f"已删除验收标准：[{removed['id']}] {removed['title']}"
 
 
 # ---- browser tasks -----------------------------------------------------------------------------------
@@ -1343,19 +1343,20 @@ TOOLS: list[Tool] = [
          note_delete, required=("id",)),
     Tool("task_status_set",
          "设置当前会话的任务状态：working（工作中）、completed（已完成）或 interrupted（未完成而中断），必须填写理由。"
-         "将状态设为 completed（已完成）时，必须通过 checklist_completions 逐条说明当前 checklist 中每一项是如何完成的，否则会被拒绝；"
+         "每次将状态设为 completed（已完成），都必须通过 checklist_completions 把验收标准清单里的每一条重新说明一遍：这一次的成果是怎样满足它的、证据是什么；"
+         "之前答过的不算数，漏答或留空会被拒绝；"
          "当状态为 interrupted（未完成而中断）超过设定时间（默认 15 分钟）且用户未发来新消息时，系统会自动发一次提醒，提示重新确认是否值得中断（不会重复发送）。",
          {"status": {"type": "string", "enum": list(TASK_STATUSES),
                      "description": "任务状态：working（工作中）、completed（已完成）、interrupted（未完成而中断）"},
           "reason": {"type": "string", "description": "必填：设置该状态的具体理由"},
           "checklist_completions": {
               "type": "array",
-              "description": "当 status=completed 时必填：逐条说明当前 checklist 每一项是如何完成的（每一项都必须提供非空说明，漏答无法标记完成）",
+              "description": "当 status=completed 时必填：对验收标准清单的每一条，说明这一次是怎样满足的（每一条都要有非空说明，漏答无法标记完成）",
               "items": {
                   "type": "object",
                   "properties": {
-                      "id": {"type": "string", "description": "checklist 项目 ID（来自 task_checklist_list）"},
-                      "how": {"type": "string", "description": "必填：具体说明该项目是如何完成的以及对应证据"},
+                      "id": {"type": "string", "description": "验收标准 ID（来自 task_checklist_list）"},
+                      "how": {"type": "string", "description": "必填：这一次是怎样满足这条标准的，以及证据"},
                   },
                   "required": ["id", "how"],
               },
@@ -1366,24 +1367,25 @@ TOOLS: list[Tool] = [
          {"session_id": {**_SESSION_ID, "description": "查看别的会话时写它的 ID；不写就是你自己"}},
          task_status_get, read_only=True),
     Tool("task_checklist_list",
-         "查看当前会话（或指定会话）的任务验收 checklist（默认预置「信息真实性核对」；标注任务为已完成时须逐条说明每一项的完成方式）。",
+         "查看当前会话（或指定会话）的验收标准清单：每次把任务标为已完成都要逐条核对的通用标准（默认含不可删改的「信息真实性核对」）。",
          {"session_id": {**_SESSION_ID, "description": "查看别的会话时写它的 ID；不写就是你自己"}},
          task_checklist_list, read_only=True),
     Tool("task_checklist_add",
-         "向当前会话的任务验收 checklist 新增一项（由你自行按任务需要维护）。",
-         {"title": {"type": "string", "description": "检查项标题（简短明确）"},
-          "description": {"type": "string", "description": "检查项具体标准或要求（可选）"},
+         "新增一条验收标准。它是通用标准：此后每一次把任务标为已完成都要核对它，所以只写值得每次都检查的要求"
+         "（例如「界面改动在浏览器里实测过」），不要写只属于某个任务的步骤或待办（那些写在 reason 和工作记录里）。",
+         {"title": {"type": "string", "description": "标准的名称（简短明确）"},
+          "description": {"type": "string", "description": "具体要求：怎样算满足（可选）"},
           "id": {"type": "string", "description": "自定义项目 ID（可选，仅限字母数字下划线短横线；不填自动生成如 c1、c2）"}},
          task_checklist_add, required=("title",)),
     Tool("task_checklist_update",
-         "修改当前会话 checklist 中的某一项（按 id 修改标题或要求说明）。",
-         {"id": {"type": "string", "description": "checklist 项目 ID（来自 task_checklist_list）"},
+         "修改一条自己加的验收标准（按 id 改名称或要求；默认标准不能修改）。",
+         {"id": {"type": "string", "description": "验收标准 ID（来自 task_checklist_list）"},
           "title": {"type": "string", "description": "新的标题（可选）"},
           "description": {"type": "string", "description": "新的具体标准或要求（可选）"}},
          task_checklist_update, required=("id",)),
     Tool("task_checklist_remove",
-         "从当前会话的 checklist 中删除不再适用的一项。",
-         {"id": {"type": "string", "description": "checklist 项目 ID（来自 task_checklist_list）"}},
+         "删除一条自己加的、不再适合作为通用标准的验收标准（默认标准不能删除）。不要为了通过某一次验收而删除标准。",
+         {"id": {"type": "string", "description": "验收标准 ID（来自 task_checklist_list）"}},
          task_checklist_remove, required=("id",)),
     Tool("node_info",
          "查看当前会话绑定了哪些在线的本地电脑节点（OS、允许目录白名单、权限模式、备注）。"

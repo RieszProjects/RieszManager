@@ -28,11 +28,11 @@ export function NodesButton({ sessionId }: { sessionId: string }) {
         size="small"
         onClick={() => openForSession(isOpen ? null : sessionId)}
         aria-label={title}
-        className={`rz-notes-btn${isOpen ? " active" : ""}${pending > 0 ? " pulsing" : ""}`}
+        className={`rz-head-btn${isOpen ? " active" : ""}${pending > 0 ? " pulsing" : ""}`}
       >
         <Laptop size={18} />
         {(pending > 0 || mine.length > 0) && (
-          <span className={`rz-notes-badge${pending > 0 ? " danger" : " online"}`}>
+          <span className={`rz-head-badge${pending > 0 ? " danger" : " online"}`}>
             {pending > 0 ? pending : mine.length}
           </span>
         )}

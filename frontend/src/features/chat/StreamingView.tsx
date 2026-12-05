@@ -6,7 +6,7 @@ import { Markdown } from "@/components/Markdown";
 import { Mascot } from "@/components/Mascot";
 import { duration } from "@/lib/format";
 import type { StreamOverlay } from "@/store/sessions";
-import { toolMeta } from "./tools/toolMeta";
+import { ToolHead } from "./tools/ToolBlock";
 
 const VERBS = ["思索中", "推敲中", "琢磨中", "斟酌中", "构思中", "整理思路", "翻阅资料", "演算中", "落笔中", "打磨中"];
 
@@ -41,16 +41,10 @@ export const StreamingView = memo(function StreamingView({ stream }: { stream: S
           } catch {
             /* still streaming */
           }
-          const meta = toolMeta(b.name ?? "tool", input);
-          const Icon = meta.icon;
+          // The same head as the finished card that replaces it, so nothing jumps when the call is complete.
           return (
             <div key={b.index} className="rz-tool pending">
-              <div className="rz-tool-head static">
-                <span className="rz-tool-icon"><Icon size={15} /></span>
-                <span className="rz-tool-label">{meta.label}</span>
-                <span className="rz-tool-summary mono">{meta.summary || (b.text ? `${b.text.length} 字符…` : "")}</span>
-                <LoaderCircle size={14} className="spin" />
-              </div>
+              <ToolHead name={b.name ?? "tool"} input={input} state="running" fallbackSummary={b.text ? `${b.text.length} 字符…` : ""} />
             </div>
           );
         }

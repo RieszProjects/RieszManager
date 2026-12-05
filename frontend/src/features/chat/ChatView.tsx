@@ -1,27 +1,23 @@
 /** A conversation: header, transcript, live activity, pending prompts and the composer. */
-import { IconButton, ListItemIcon, Menu, MenuItem } from "@mui/material";
-import {
-  AlarmClock, Archive, ArchiveRestore, ArrowLeftRight, Check, Copy, EllipsisVertical, GitFork, Hand, LoaderCircle, MonitorUp, Pencil, Pin, Power, RotateCcw, SquareTerminal, TriangleAlert, X,
-} from "lucide-react";
+import { IconButton } from "@mui/material";
+import { AlarmClock, EllipsisVertical, LoaderCircle, Pin, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useSchedules } from "@/features/schedules/store";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { api } from "@/api/client";
-import { setKeepAlive } from "@/lib/keepAlive";
 import { socket } from "@/api/socket";
-import type { QueueEntry, SessionState } from "@/api/types";
+import type { QueueEntry, SessionSummary } from "@/api/types";
 import { Mascot } from "@/components/Mascot";
 import { StatusDot } from "@/components/StatusDot";
-import { copyText } from "@/lib/clipboard";
 import { clockTime } from "@/lib/format";
-import { handOff } from "@/lib/handoff";
 import { BURST_GAP_MS, formatTps, isLive, type TpsState } from "@/lib/tps";
-import { harnessLabel, resumeCommand, useHarnessLabel, useHarnesses, useRouteTag } from "@/lib/harnesses";
+import { harnessLabel, useHarnessLabel, useRouteTag } from "@/lib/harnesses";
 import { sessionTitle, useApp } from "@/store/app";
-import { useOrganize } from "@/store/organize";
 import { useSessions } from "@/store/sessions";
 import { toast, useUi } from "@/store/ui";
+import { SessionMenu } from "../sessions/SessionMenu";
 import { Composer } from "../composer/Composer";
 import { NotesButton } from "../notes/NotesButton";
+import { TaskButton } from "../tasks/TaskButton";
 import { NodesButton } from "../nodes/NodesButton";
 import { NodeApprovalBanner } from "../nodes/NodeApprovalBanner";
 import { ConversationShell } from "./ConversationShell";
@@ -54,124 +50,13 @@ function QueueBar({ sessionId, queue }: { sessionId: string; queue: QueueEntry[]
   );
 }
 
-/** "Continue in another tool": the conversation, without thinking, rewritten in that tool's own history. */
-function HandoffMenu({ sessionId, harness, anchor, onClose }: { sessionId: string; harness: string; anchor: HTMLElement | null; onClose: () => void }) {
-  const harnesses = useHarnesses();
-  const [busy, setBusy] = useState<string | null>(null);
-  const targets = harnesses.filter((h) => h.id !== harness);
-  const go = async (target: string) => {
-    setBusy(target);
-    try {
-      await handOff(sessionId, target);
-      onClose();
-    } catch (err) {
-      toast((err as Error).message, "error");
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      transformOrigin={{ vertical: "top", horizontal: "right" }}>
-      {targets.map((h) => (
-        <MenuItem key={h.id} disabled={!h.available || Boolean(busy)} onClick={() => void go(h.id)}>
-          <ListItemIcon>{busy === h.id ? <LoaderCircle size={16} className="spin" /> : <ArrowLeftRight size={16} />}</ListItemIcon>
-          <span className="rz-menu-grow">转到 {h.name} 继续</span>
-        </MenuItem>
-      ))}
-    </Menu>
-  );
-}
-
-function SessionMenu({ sessionId, state, cwd, title, keepAlive, harness }: {
-  sessionId: string; state: SessionState | null; cwd: string | null; title: string; keepAlive: boolean; harness?: string;
-}) {
-  const [handoffAnchor, setHandoffAnchor] = useState<HTMLElement | null>(null);
-  const setScheduleSession = useUi((s) => s.setScheduleSession);
-  const scheduleCount = useSchedules((s) => s.items.filter((x) => x.sessionId === sessionId && x.enabled).length);
+/** The header's "⋮" button: the session's actions menu. */
+function HeaderMenu({ session }: { session: SessionSummary }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const navigate = useUi((s) => s.navigate);
-  const setRenameTarget = useUi((s) => s.setRenameTarget);
-  const archived = useOrganize((s) => s.archived.session.has(sessionId));
-  const setArchived = useOrganize((s) => s.setArchived);
-  const close = () => setAnchor(null);
-  const run = async (fn: () => Promise<void>) => {
-    close();
-    try {
-      await fn();
-    } catch (err) {
-      toast((err as Error).message, "error");
-    }
-  };
   return (
     <>
-      <IconButton size="small" onClick={(e) => setAnchor(e.currentTarget)} aria-label="更多"><EllipsisVertical size={18} /></IconButton>
-      <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={close} anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}>
-        <MenuItem onClick={() => { close(); setRenameTarget({ sessionId, title }); }}>
-          <ListItemIcon><Pencil size={16} /></ListItemIcon>重命名
-        </MenuItem>
-        <MenuItem onClick={() => { close(); void setArchived("session", sessionId, !archived); }}>
-          <ListItemIcon>{archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}</ListItemIcon>
-          {archived ? "取消归档" : "归档"}
-        </MenuItem>
-        <MenuItem onClick={() => run(async () => {
-          const res = await api<{ sessionId: string }>(`sessions/${sessionId}/fork`, { body: {} });
-          navigate({ view: "session", sessionId: res.sessionId });
-        })}>
-          <ListItemIcon><GitFork size={16} /></ListItemIcon>分叉为新会话
-        </MenuItem>
-        <MenuItem onClick={() => { close(); setScheduleSession(sessionId); }}>
-          <ListItemIcon><AlarmClock size={16} /></ListItemIcon>
-          <span className="rz-menu-grow">定时唤醒</span>
-          {scheduleCount > 0 && <span className="dim">{scheduleCount}</span>}
-        </MenuItem>
-        <MenuItem onClick={() => run(() => setKeepAlive(sessionId, !keepAlive))}>
-          <ListItemIcon><Pin size={16} /></ListItemIcon>
-          <span className="rz-menu-grow">保持运行</span>
-          {keepAlive && <Check size={15} className="rz-menu-check" />}
-        </MenuItem>
-        {state?.hosted && state.alive && (
-          <MenuItem onClick={() => run(async () => {
-            const res = await api<{ keepAliveCleared?: boolean }>(`sessions/${sessionId}/stop`, { body: {} });
-            toast(res.keepAliveCleared ? "已结束后台进程，并关闭了保持运行" : "已结束后台进程，下次发送消息时会自动恢复", "success");
-          })}>
-            <ListItemIcon><Power size={16} /></ListItemIcon>结束后台进程
-          </MenuItem>
-        )}
-        {!state?.alive && (
-          <MenuItem onClick={() => run(async () => {
-            await api(`sessions/${sessionId}/start`, { body: {} });
-          })}>
-            <ListItemIcon><MonitorUp size={16} /></ListItemIcon>预先启动进程
-          </MenuItem>
-        )}
-        {state?.external && state.alive && !state.busy && (
-          <MenuItem onClick={() => run(async () => {
-            await api(`sessions/${sessionId}/takeover`, { body: {} });
-            socket.resubscribe(sessionId);
-          })}>
-            <ListItemIcon><Hand size={16} /></ListItemIcon>从终端转到这里
-          </MenuItem>
-        )}
-        <MenuItem onClick={() => { setHandoffAnchor(anchor); close(); }}>
-          <ListItemIcon><ArrowLeftRight size={16} /></ListItemIcon>转到其他工具继续
-        </MenuItem>
-        <MenuItem onClick={() => run(async () => {
-          if (await copyText(sessionId)) toast("已复制会话 ID", "success");
-        })}>
-          <ListItemIcon><Copy size={16} /></ListItemIcon>复制会话 ID
-        </MenuItem>
-        {resumeCommand(harness, sessionId) && (
-          <MenuItem onClick={() => run(async () => {
-            const cmd = `${cwd ? `cd ${JSON.stringify(cwd)} && ` : ""}${resumeCommand(harness, sessionId)}`;
-            if (await copyText(cmd)) toast("已复制终端恢复命令", "success");
-          })}>
-            <ListItemIcon><SquareTerminal size={16} /></ListItemIcon>复制终端恢复命令
-          </MenuItem>
-        )}
-      </Menu>
-      <HandoffMenu sessionId={sessionId} harness={harness ?? "claude"} anchor={handoffAnchor} onClose={() => setHandoffAnchor(null)} />
+      <IconButton size="small" onClick={(e) => setAnchor(e.currentTarget)} aria-label="会话操作"><EllipsisVertical size={18} /></IconButton>
+      <SessionMenu session={session} anchor={anchor} onClose={() => setAnchor(null)} />
     </>
   );
 }
@@ -360,8 +245,8 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         <>
           <NodesButton sessionId={sessionId} />
           <NotesButton sessionId={sessionId} />
-          <SessionMenu sessionId={sessionId} state={state} cwd={summary?.cwd ?? null} title={sessionTitle(summary)} keepAlive={keepAlive}
-            harness={harness} />
+          <TaskButton sessionId={sessionId} />
+          {summary && <HeaderMenu session={summary} />}
         </>
       }
       body={

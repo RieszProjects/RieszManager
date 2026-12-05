@@ -14,6 +14,7 @@ import { Composer } from "../composer/Composer";
 import { NodeApprovalBanner } from "../nodes/NodeApprovalBanner";
 import { NodesButton } from "../nodes/NodesButton";
 import { NotesButton } from "../notes/NotesButton";
+import { TaskButton } from "../tasks/TaskButton";
 import { ConversationShell } from "./ConversationShell";
 import { MessageList } from "./MessageList";
 import type { SessionContextValue } from "./SessionContext";
@@ -252,6 +253,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
         <>
           <NodesButton sessionId={target.sessionId} />
           <NotesButton sessionId={target.sessionId} />
+          <TaskButton sessionId={target.sessionId} />
         </>
       }
       body={

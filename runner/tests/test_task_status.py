@@ -320,13 +320,41 @@ class TaskStatusUnitTest(unittest.IsolatedAsyncioTestCase):
         reloaded = TaskStatusManager(self.hub)  # type: ignore[arg-type]
         self.assertEqual(len(reloaded.view(self.sid)["checklistCompletions"]), 2)
 
-        # Agent owns the checklist: removing all items persists (default item does NOT resurrect) and allows completion.
-        await reloaded.remove_checklist_item(self.sid, "fact_check")
+        # The default standard can be neither removed nor changed: the list is never empty, so a completion is never free.
+        with self.assertRaises(TaskStatusError):
+            await reloaded.remove_checklist_item(self.sid, "fact_check")
+        with self.assertRaises(TaskStatusError):
+            await reloaded.update_checklist_item(self.sid, "fact_check", title="改掉")
         await reloaded.remove_checklist_item(self.sid, "c1")
         reloaded2 = TaskStatusManager(self.hub)  # type: ignore[arg-type]
-        self.assertEqual(reloaded2.get_checklist(self.sid), [])
-        done_empty = await reloaded2.set_status(self.sid, "completed", "无检查项时可直接完成")
-        self.assertEqual(done_empty["status"], "completed")
+        self.assertEqual([it["id"] for it in reloaded2.get_checklist(self.sid)], ["fact_check"])
+
+        # Nothing stays checked: every later completion answers every standard again.
+        await reloaded2.set_status(self.sid, "working", "下一个任务")
+        self.assertEqual(reloaded2.view(self.sid)["checklistCompletions"], [])
+        with self.assertRaises(TaskStatusError) as again:
+            await reloaded2.set_status(self.sid, "completed", "又做完了")
+        self.assertIn("fact_check", str(again.exception))
+        with self.assertRaises(TaskStatusError):
+            await reloaded2.set_status(self.sid, "completed", "已经完成的任务再次标记完成也要重答")
+        done_again = await reloaded2.set_status(self.sid, "completed", "这次也逐条核对了",
+                                                checklist_completions=[{"id": "fact_check", "how": "这次的结论都对照了命令输出"}])
+        self.assertEqual(done_again["checklistCompletions"][0]["how"], "这次的结论都对照了命令输出")
+        with self.assertRaises(TaskStatusError):
+            await reloaded2.set_status(self.sid, "completed", "完成后再标一次完成，不带说明")
+
+    async def test_stored_checklist_without_the_default_gets_it_back(self):
+        """A list saved before the default became fixed (with it removed) still has it on load."""
+        import json as _json
+        self.hub.cfg.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.hub.cfg.state_dir / "task_status.json").write_text(_json.dumps({
+            "statuses": {}, "checklists": {self.sid: {"initialized": True, "items": [
+                {"id": "c1", "title": "界面实测", "description": "", "default": False}]}}}), encoding="utf-8")
+        mgr = TaskStatusManager(self.hub)  # type: ignore[arg-type]
+        self.assertEqual([it["id"] for it in mgr.get_checklist(self.sid)], ["fact_check", "c1"])
+        with self.assertRaises(TaskStatusError):
+            await mgr.set_status(self.sid, "completed", "只答了自己加的",
+                                 checklist_completions=[{"id": "c1", "how": "截图核对"}])
 
 
 class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
@@ -407,7 +435,7 @@ class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
             )
             self.assertFalse(is_err)
             self.assertIn("已完成", text)
-            self.assertIn("Checklist 完成说明", text)
+            self.assertIn("本次验收说明", text)
 
             text, is_err = await relay.call("task_checklist_remove", id="c1")
             self.assertFalse(is_err)
