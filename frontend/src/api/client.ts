@@ -31,7 +31,8 @@ async function parse(resp: Response): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch {
-    return { error: text.slice(0, 300) };
+    // A plain-text error is shown as it is; an HTML page (a proxy's 502) is not.
+    return /^\s*</.test(text) ? {} : { error: text.slice(0, 300) };
   }
 }
 

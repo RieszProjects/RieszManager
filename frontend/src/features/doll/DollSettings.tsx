@@ -22,7 +22,7 @@ export function DollSettings() {
       <div className="rz-settings-row">
         <div>
           <div className="rz-settings-title"><Mascot pose="icon" size={18} /> 莉思玩偶</div>
-          <div className="dim">让看板娘莉思从角落探出头来，可以捏，点她查看套餐用量。只影响这台设备</div>
+          <div className="dim">只影响这台设备</div>
         </div>
         <Switch checked={enabled} onChange={(e) => update({ enabled: e.target.checked })} />
       </div>

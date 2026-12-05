@@ -13,6 +13,12 @@ import { ToolBlock } from "./tools/ToolBlock";
 
 const MENTION_RE = /(^|\s)(@[^\s]+)/g;
 
+/** How an `@path` mention is shown: its last named part (`@frontend/src/` → src). */
+function mentionName(mention: string): string {
+  const parts = mention.slice(1).split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : mention;
+}
+
 function UserText({ text }: { text: string }) {
   const parts: (string | { mention: string })[] = [];
   let last = 0;
@@ -25,7 +31,7 @@ function UserText({ text }: { text: string }) {
   if (last < text.length) parts.push(text.slice(last));
   return (
     <div className="rz-user-text">
-      {parts.map((p, i) => (typeof p === "string" ? p : <span key={i} className="rz-mention">{p.mention.split("/").pop()}</span>))}
+      {parts.map((p, i) => (typeof p === "string" ? p : <span key={i} className="rz-mention" title={p.mention}>{mentionName(p.mention)}</span>))}
     </div>
   );
 }
@@ -162,11 +168,13 @@ function CompactDivider({ item }: { item: CompactItem }) {
   );
 }
 
+const TASK_STATUS: Record<string, string> = { completed: "已完成", failed: "失败", killed: "已停止", stopped: "已停止", running: "运行中" };
+
 function TaskNotice({ item }: { item: TaskItem }) {
   return (
     <div className={`rz-task status-${item.status}`}>
       <Radio size={13} />
-      <span>{item.summary || `后台任务 ${item.taskId} ${item.status}`}</span>
+      <span>{item.summary || `后台任务${TASK_STATUS[item.status] ?? ""}`}</span>
     </div>
   );
 }

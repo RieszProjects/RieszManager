@@ -1,16 +1,19 @@
 import { Button, Checkbox, FormControlLabel, IconButton, InputAdornment, TextField } from "@mui/material";
 import { Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Mascot } from "@/components/Mascot";
 import { useAuth } from "@/store/auth";
 
 function PasswordStep() {
   const login = useAuth((s) => s.login);
+  const notice = useAuth((s) => s.notice);
+  const setNotice = useAuth((s) => s.setNotice);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(notice);
+  useEffect(() => setNotice(null), [setNotice]);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -64,6 +67,8 @@ function PasswordStep() {
 function TotpStep() {
   const verify = useAuth((s) => s.verify);
   const refresh = useAuth((s) => s.refresh);
+  const logout = useAuth((s) => s.logout);
+  const setNotice = useAuth((s) => s.setNotice);
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +83,10 @@ function TotpStep() {
     } catch (err) {
       setError((err as Error).message);
       setCode("");
-      if ((err as { code?: string }).code === "pending_expired") await refresh();
+      if ((err as { code?: string }).code === "pending_expired") {
+        setNotice((err as Error).message);
+        await refresh();
+      }
     } finally {
       setBusy(false);
     }
@@ -114,7 +122,7 @@ function TotpStep() {
         <button type="button" className="rz-linklike" onClick={() => { setRecovery(!recovery); setCode(""); setError(null); }}>
           {recovery ? "使用验证码" : "使用恢复码"}
         </button>
-        <button type="button" className="rz-linklike" onClick={() => void refresh().then(() => window.location.reload())}>
+        <button type="button" className="rz-linklike" onClick={() => void logout()}>
           返回
         </button>
       </div>

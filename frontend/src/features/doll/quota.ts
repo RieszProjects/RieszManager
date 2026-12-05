@@ -57,9 +57,12 @@ export function useLimits() {
   return { limits, reload: load };
 }
 
-export function quotas(usage: Usage | null, limits: SubscriptionLimits[] | null, balances: Balances | null): Quota[] {
+export function quotas(usage: Usage | null, limits: SubscriptionLimits[] | null, balances: Balances | null, usageFailed = false): Quota[] {
   const out: Quota[] = [];
-  if (!usage) out.push({ id: CLAUDE_ROUTE, route: CLAUDE_ROUTE, label: "Claude 订阅", windows: null });
+  if (!usage) {
+    out.push({ id: CLAUDE_ROUTE, route: CLAUDE_ROUTE, label: "Claude 订阅", windows: usageFailed ? [] : null,
+               ...(usageFailed ? { error: "查询失败" } : {}) });
+  }
   else if (usage.plan !== "api")
     out.push({ id: CLAUDE_ROUTE, route: CLAUDE_ROUTE, label: "Claude 订阅", windows: usage.windows, limited: Boolean(usage.limited),
                error: usage.windows.length ? null : usage.error ?? "没有拿到用量数据" });

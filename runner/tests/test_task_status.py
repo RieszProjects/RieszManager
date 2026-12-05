@@ -424,7 +424,7 @@ class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(is_err)
             self.assertIn("reason", text)
 
-            # Valid interrupted status persisted & visible in session summary/state & HTTP endpoint.
+            # Valid interrupted status persisted & visible in session state & HTTP endpoint (not in the list summary).
             text, is_err = await relay.call("task_status_set", status="interrupted", reason="等待用户提供凭证")
             self.assertFalse(is_err)
             self.assertIn("未完成而中断", text)
@@ -432,7 +432,7 @@ class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
 
             status, detail = await self.api("GET", f"sessions/{sid}")
             self.assertEqual(status, 200)
-            self.assertEqual(detail["session"]["taskStatus"]["status"], "interrupted")
+            self.assertNotIn("taskStatus", detail["session"])
             self.assertEqual(detail["state"]["taskStatus"]["reason"], "等待用户提供凭证")
 
             status, ts_data = await self.api("GET", f"sessions/{sid}/task-status")

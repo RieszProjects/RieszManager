@@ -14,7 +14,7 @@ import { toast, useUi } from "@/store/ui";
 import { useSessionContext } from "../SessionContext";
 import { ReadBody } from "./ReadPreview";
 import { isSendFile, SentFiles } from "./SentFiles";
-import { mcpParts, toolMeta } from "./toolMeta";
+import { mcpParts, rieszTool, toolMeta } from "./toolMeta";
 
 const OPEN_BY_DEFAULT = new Set(["Edit", "MultiEdit", "Write", "TodoWrite", "ExitPlanMode", "AskUserQuestion", "NotebookEdit", "ApplyPatch"]);
 const str = (v: unknown): string => (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v, null, 2));
@@ -316,20 +316,6 @@ function SubagentBar({ tool }: { tool: ToolBlockType }) {
   );
 }
 
-/** Riesz Manager's own tools under any harness's naming (mcp__riesz__x, "Run mcp_riesz_x", "x(...)"). */
-const RIESZ_LABELS: Record<string, string> = {
-  send_file: "发送文件", browser_task: "浏览器任务", subagent_start: "子代理", subagent_send: "发给子代理",
-  note_write: "写便签", note_list: "查看便签", note_delete: "删除便签",
-};
-function rieszTool(name: string): string | null {
-  const n = name.replace(/^Run /, "");
-  const m = /^mcp_+riesz_+([a-z_]+)$/i.exec(n) ?? /^([a-z_]+)\b/.exec(n);
-  return m && RIESZ_LABELS[m[1]] ? m[1] : null;
-}
-function rieszLabel(name: string): string | null {
-  const tool = rieszTool(name);
-  return tool ? RIESZ_LABELS[tool] : null;
-}
 
 /** Under a browser_task / subagent_start / subagent_send call: a link to the session that did the work. */
 function ChildSessionLink({ tool }: { tool: ToolBlockType }) {
@@ -394,8 +380,8 @@ function ToolBlockImpl({ tool }: { tool: ToolBlockType }) {
         <span className="rz-tool-icon">
           {pending ? <LoaderCircle size={15} className="spin" /> : terminated ? <CircleSlash size={15} /> : error ? <TriangleAlert size={15} /> : <Icon size={15} />}
         </span>
-        <span className="rz-tool-label">{rieszLabel(tool.name) ?? meta.label}</span>
-        {mcp && !rieszLabel(tool.name) && <span className="rz-tool-server">{mcp.server}</span>}
+        <span className="rz-tool-label">{meta.label}</span>
+        {mcp && !rieszTool(tool.name) && <span className="rz-tool-server">{mcp.server}</span>}
         <span className="rz-tool-summary mono">{meta.summary}</span>
         {terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
         <ChevronRight size={14} className="rz-chevron" />

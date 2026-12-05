@@ -4,7 +4,8 @@
  * - `\(…\)` becomes `$…$` and `\[…\]` becomes a display formula.
  * - A `$` that does not open or close a formula is escaped (`\$`), so that "from $5 to $10" stays text.
  *   A pair counts as a formula by Pandoc's rule: no space right after the opening `$`, no space right before
- *   the closing one, no digit right after it, and no other `$` or blank line in between.
+ *   the closing one, no digit right after it, and no other `$` or blank line in between. Shell variables
+ *   written as prose (`$HOME/$USER`, `$PATH:$HOME`) are not formulas either.
  * - `$$…$$` alone on a line becomes a display formula (remark-math shows it inline otherwise).
  *
  * Code (fenced blocks and `code spans`) is left as it is.
@@ -37,7 +38,8 @@ function splitCode(source: string): string[] {
   let text = "";
   // Code spans in the text between the blocks: a run of backticks up to the next run of the same length.
   const spans = (chunk: string) => {
-    const re = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g;
+    // A code span does not run over a blank line: a stray backtick must not pair with one paragraphs later.
+    const re = /(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?)(?<!`)\1(?!`)/g;
     let last = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(chunk))) {
@@ -98,7 +100,8 @@ function dollars(text: string): string {
         if (c === "\n" && /^[ \t]*\n/.test(text.slice(j + 1))) break;   // a blank line ends the paragraph
         if (c !== "$") continue;
         const single = text[j + 1] !== "$";
-        if (single && j > i + 1 && !isSpace(text[j - 1]) && !/\d/.test(text[j + 1] ?? "")) close = j;
+        const shellVar = /^[A-Za-z_][A-Za-z0-9_]*[/:]$/.test(text.slice(i + 1, j));
+        if (single && j > i + 1 && !isSpace(text[j - 1]) && !/\d/.test(text[j + 1] ?? "") && !shellVar) close = j;
         break;   // the first dollar decides: it closes the formula, or there is none
       }
     }
@@ -116,8 +119,15 @@ function dollars(text: string): string {
 /** `\(…\)` and `\[…\]` to dollars, and `$$…$$` alone on a line to a display formula. */
 function brackets(text: string): string {
   return text
-    .replace(/(^|[^\\])\\\[([\s\S]+?)\\\]/g, (all, before: string, body: string) =>
-      /\n[ \t]*\n/.test(body) ? all : `${before}\n$$\n${body.trim()}\n$$\n`)
+    .replace(/(^|[^\\])\\\[([\s\S]+?)\\\]/g, (all, before: string, body: string, at: number, whole: string) => {
+      if (/\n[ \t]*\n/.test(body)) return all;
+      // In a list item or a quote a display block would end the list or the quote: there it stays in the line,
+      // as an inline formula.
+      const lineStart = whole.lastIndexOf("\n", at + before.length - 1) + 1;
+      const prefix = whole.slice(lineStart, at + before.length);
+      if (/^[ \t]*([-*+]|\d+[.)]|>)[ \t]/.test(prefix)) return `${before}$${body.trim().replace(/\s*\n\s*/g, " ")}$`;
+      return `${before}\n$$\n${body.trim()}\n$$\n`;
+    })
     .replace(/(^|[^\\])\\\(([^\n]*?(?:\n[^\n]+?)*?)\\\)/g, (all, before: string, body: string) =>
       body.trim() && !body.includes("$") ? `${before}$${body.trim()}$` : all)
     .replace(/^([ \t]*)\$\$(?!\$)([^\n$]+?)\$\$[ \t]*$/gm, (_all, indent: string, body: string) =>

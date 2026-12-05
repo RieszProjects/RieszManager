@@ -1,12 +1,13 @@
 /** Inline prompts the agent is waiting on: tool permissions, questions and plan approval. */
 import { Button, TextField } from "@mui/material";
 import { Check, ShieldQuestion, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { PermissionRequest, PermissionSuggestion } from "@/api/types";
 import { CodeBlock } from "@/components/CodeBlock";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
+import { permissionLabel } from "@/lib/format";
 import { harnessLabel } from "@/lib/harnesses";
 import { languageFor } from "@/lib/language";
 import { toast } from "@/store/ui";
@@ -26,7 +27,7 @@ async function answer(sessionId: string, requestId: string, body: Record<string,
 
 function suggestionLabel(s: PermissionSuggestion): string | null {
   if (s.type === "setMode" && s.mode === "acceptEdits") return "允许，并自动接受本会话的编辑";
-  if (s.type === "setMode" && s.mode) return `允许，并切换到 ${s.mode}`;
+  if (s.type === "setMode" && s.mode) return `允许，并切换到「${permissionLabel(s.mode)}」`;
   if (s.type === "addRules" && s.rules?.length) {
     const r = s.rules[0];
     return `允许，且不再询问 ${r.toolName}${r.ruleContent ? `(${r.ruleContent})` : ""}`;
@@ -56,6 +57,13 @@ function ToolPermission({ req }: { req: PermissionRequest }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [showFeedback, setShowFeedback] = useState(false);
+  // Ready for Enter, but never taken from where the user is typing: a keystroke meant for the text would approve.
+  const allowRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (req.defaultToNo) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) allowRef.current?.focus();
+  }, [req.requestId, req.defaultToNo]);
   const meta = toolMeta(req.toolName, req.input ?? {}, cwd);
   const suggestions = useMemo(
     () => (req.suppressAlwaysAllow ? [] : req.suggestions.map((s) => ({ s, label: suggestionLabel(s) })).filter((x) => x.label)),
@@ -89,7 +97,7 @@ function ToolPermission({ req }: { req: PermissionRequest }) {
         />
       )}
       <div className="rz-prompt-actions">
-        <Button variant="contained" startIcon={<Check size={15} />} disabled={busy} autoFocus={!req.defaultToNo}
+        <Button ref={allowRef} variant="contained" startIcon={<Check size={15} />} disabled={busy}
           onClick={() => run({ behavior: "allow" })}>
           允许
         </Button>

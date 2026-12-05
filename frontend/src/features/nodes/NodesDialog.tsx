@@ -2,23 +2,25 @@
 import {
   Button, Dialog, DialogContent, DialogTitle, IconButton, TextField, Tooltip,
 } from "@mui/material";
-import { Check, Copy, Laptop, Pencil, Plus, Power, RefreshCw, Square, X } from "lucide-react";
-import { useState } from "react";
+import { Check, CircleCheck, CircleSlash, CircleX, Copy, Laptop, LoaderCircle, Pencil, Plus, Power, RefreshCw, Square, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { copyText } from "@/lib/clipboard";
 import { sessionTitle as getSessionTitle, useApp } from "@/store/app";
 import { toast } from "@/store/ui";
+import { NodeApprovalCard, RISK_LABEL } from "./NodeApprovalBanner";
 import { NODE_MODE_LABEL, accessibleNodeOwners, type LiveNodeInfo, type NodeCommand, useNodes } from "./store";
 
-const RISK_TEXT: Record<string, string> = { low: "低风险", medium: "中风险", high: "高风险" };
+const CMD_ICON = { running: LoaderCircle, done: CircleCheck, killed: CircleSlash } as const;
 
 function CmdItem({ cmd, onKill }: { cmd: NodeCommand; onKill: () => void }) {
   const [expanded, setExpanded] = useState(cmd.status === "running");
   return (
     <div className={`rz-node-cmd status-${cmd.status}`}>
       <div className="rz-node-cmd-head" onClick={() => setExpanded((e) => !e)}>
-        <span className="rz-node-cmd-status">
-          {cmd.status === "running" ? "⏳" : cmd.status === "done" ? "✓" : cmd.status === "killed" ? "⊘" : "✗"}
-        </span>
+        {(() => {
+          const Icon = CMD_ICON[cmd.status as keyof typeof CMD_ICON] ?? CircleX;
+          return <Icon size={13} className={`rz-node-cmd-status${cmd.status === "running" ? " spin" : ""}`} />;
+        })()}
         <span className="mono clamp-1 rz-node-cmd-text">{cmd.command}</span>
         {cmd.status === "running" && (
           <Tooltip title="终止该命令">
@@ -30,7 +32,7 @@ function CmdItem({ cmd, onKill }: { cmd: NodeCommand; onKill: () => void }) {
       </div>
       {expanded && (
         <div className="rz-node-cmd-body">
-          {cmd.riskReason && <div className="dim">风控（{RISK_TEXT[cmd.risk] ?? cmd.risk}）：{cmd.riskReason}</div>}
+          {cmd.riskReason && <div className="dim">{RISK_LABEL[cmd.risk] ?? cmd.risk}：{cmd.riskReason}</div>}
           <pre className="mono rz-node-cmd-out">{cmd.output || "（暂无输出）"}</pre>
         </div>
       )}
@@ -64,14 +66,18 @@ function NodeCard({ n, inherited }: { n: LiveNodeInfo; inherited?: boolean }) {
         <span className="rz-node-dot on" />
         <div className="rz-node-card-title">
           {editingName ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div className="rz-node-name-row">
               <TextField
                 size="small"
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === "Enter") void saveRename();
-                  if (e.key === "Escape") setEditingName(false);
+                  if (e.key === "Escape") {
+                    e.stopPropagation();     // ends the edit, not the dialog
+                    setEditingName(false);
+                  }
                 }}
                 autoFocus
                 sx={{ "& input": { py: 0.4, fontSize: 13 } }}
@@ -80,9 +86,9 @@ function NodeCard({ n, inherited }: { n: LiveNodeInfo; inherited?: boolean }) {
               <IconButton size="small" onClick={() => setEditingName(false)}><X size={14} /></IconButton>
             </div>
           ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div className="rz-node-name-row">
               <strong>{n.name}</strong>
-              <Tooltip title="修改节点名称（下次重连本会话自动沿用）">
+              <Tooltip title="改名">
                 <IconButton size="small" onClick={() => { setDraftName(n.name); setEditingName(true); }}>
                   <Pencil size={12} />
                 </IconButton>
@@ -91,16 +97,16 @@ function NodeCard({ n, inherited }: { n: LiveNodeInfo; inherited?: boolean }) {
           )}
           <span className="dim">{n.os || n.platform || "未知系统"}</span>
         </div>
-        <div className="rz-node-card-actions" style={{ gap: 6 }}>
+        <div className="rz-node-card-actions">
           {inherited && (
             <Tooltip title={`继承自父会话「${n.sessionTitle}」`}>
               <span className="rz-tag">继承自父会话</span>
             </Tooltip>
           )}
-          <Tooltip title="权限模式由电脑端控制（在电脑端按 m 切换）">
+          <Tooltip title="权限模式（在电脑端切换）">
             <span className="rz-tag">{NODE_MODE_LABEL[n.mode] ?? n.mode}</span>
           </Tooltip>
-          <Tooltip title="断开连接（立刻销毁本次临时连接）">
+          <Tooltip title="断开">
             <IconButton size="small" className="rz-danger" onClick={() => void kick(n.id)}>
               <Power size={15} />
             </IconButton>
@@ -110,11 +116,9 @@ function NodeCard({ n, inherited }: { n: LiveNodeInfo; inherited?: boolean }) {
 
       <div className="rz-node-meta">
         {n.note && <div>备注：{n.note}</div>}
-        <div className="mono dim">
-          {n.dirs.length
-            ? `允许目录：${n.dirs.join("  |  ")}`
-            : "⚠ 尚未在电脑端选择允许目录（请在电脑端按 e 添加目录）"}
-        </div>
+        {n.dirs.length
+          ? <div className="mono dim">允许目录：{n.dirs.join("  |  ")}</div>
+          : <div className="rz-node-warn">没有允许的目录（在电脑端添加）</div>}
       </div>
 
       {cmds.length > 0 && (
@@ -122,6 +126,24 @@ function NodeCard({ n, inherited }: { n: LiveNodeInfo; inherited?: boolean }) {
           {cmds.map((c) => <CmdItem key={c.id} cmd={c} onKill={() => void killCommand(n.id, c.id)} />)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A command to copy and run on the computer; a spinner until the download token it needs has arrived. */
+function CommandLine({ command, onCopy, children }: { command: string; onCopy: () => void; children?: ReactNode }) {
+  return (
+    <div className="rz-node-pair-cmd">
+      {command ? <code className="mono">{command}</code> : <LoaderCircle size={14} className="spin dim" />}
+      <span className="rz-spacer" />
+      <Tooltip title="复制命令">
+        <span>
+          <IconButton size="small" disabled={!command} onClick={onCopy}>
+            <Copy size={14} />
+          </IconButton>
+        </span>
+      </Tooltip>
+      {children}
     </div>
   );
 }
@@ -136,7 +158,6 @@ export function NodesDialog() {
   const downloadTokenPinned = useNodes((s) => s.downloadTokenPinned);
   const rotateDownloadToken = useNodes((s) => s.rotateDownloadToken);
   const createPairing = useNodes((s) => s.createPairing);
-  const resolveApproval = useNodes((s) => s.resolveApproval);
   const sessions = useApp((s) => s.sessions);
   const summary = sessionId ? sessions[sessionId] : undefined;
 
@@ -151,16 +172,16 @@ export function NodesDialog() {
   const sessionTitle = summary ? getSessionTitle(summary) : sessionId.slice(0, 8);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://your-server";
-  const bootstrapUrl = downloadToken
-    ? `${origin}/api/nodes/bootstrap.py?token=${encodeURIComponent(downloadToken)}`
-    : `${origin}/api/nodes/bootstrap.py?token=<loading>`;
-  const oneLiner = `python -c "import urllib.request as u; exec(u.urlopen(u.Request('${bootstrapUrl}', headers={'User-Agent': 'riesz-node/1'})).read())"`;
+  const bootstrapUrl = `${origin}/api/nodes/bootstrap.py?token=${encodeURIComponent(downloadToken)}`;
+  // Without the download token the command would not work: nothing to show or copy until it has arrived.
+  const oneLiner = downloadToken
+    ? `python -c "import urllib.request as u; exec(u.urlopen(u.Request('${bootstrapUrl}', headers={'User-Agent': 'riesz-node/1'})).read())"`
+    : "";
 
   const onCreatePair = async () => {
     setBusy(true);
     try {
       await createPairing(sessionId);
-      toast("已为本会话生成 5 分钟有效的一次性配对码", "success");
     } catch (err) {
       toast((err as Error).message, "error");
     } finally {
@@ -168,17 +189,16 @@ export function NodesDialog() {
     }
   };
 
-  const copyCmd = (cmd: string) => {
-    void copyText(cmd);
-    toast("已复制", "success");
+  const copyCmd = async (cmd: string) => {
+    if (await copyText(cmd)) toast("已复制", "success");
+    else toast("复制失败", "error");
   };
 
   return (
     <Dialog open onClose={() => openForSession(null)} maxWidth="md" fullWidth>
       <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1, pr: 6 }}>
         <Laptop size={18} />
-        <span>本地电脑 · {sessionTitle}</span>
-        <span className="dim mono" style={{ fontSize: 12 }}>({sessionId.slice(0, 8)})</span>
+        <span className="clamp-1">本地电脑 · {sessionTitle}</span>
         <IconButton size="small" onClick={() => openForSession(null)} sx={{ position: "absolute", right: 12, top: 12 }}>
           <X size={18} />
         </IconButton>
@@ -186,32 +206,15 @@ export function NodesDialog() {
       <DialogContent dividers className="rz-nodes-dialog">
         {myApprovals.length > 0 && (
           <section className="rz-nodes-section">
-            <h4>待审批指令（{myApprovals.length}）</h4>
-            {myApprovals.map((ap) => (
-              <div key={ap.id} className="rz-node-approval-card">
-                <div className="rz-node-approval-head">
-                  <strong>[{ap.nodeName}]</strong>
-                  <span className={`rz-tag risk-${ap.risk}`}>{RISK_TEXT[ap.risk] ?? ap.risk}</span>
-                </div>
-                <pre className="mono rz-node-approval-cmd">{ap.command}</pre>
-                <div className="dim">{ap.reason}</div>
-                <div className="rz-node-approval-actions">
-                  <Button size="small" variant="contained" startIcon={<Check size={14} />}
-                    onClick={() => void resolveApproval(ap.id, true)}>允许</Button>
-                  <Button size="small" variant="outlined" color="error" startIcon={<X size={14} />}
-                    onClick={() => void resolveApproval(ap.id, false)}>拒绝</Button>
-                </div>
-              </div>
-            ))}
+            <h4>待审批（{myApprovals.length}）</h4>
+            {myApprovals.map((ap) => <NodeApprovalCard key={ap.id} ap={ap} />)}
           </section>
         )}
 
         <section className="rz-nodes-section">
-          <h4>本会话已连接的电脑（{myNodes.length}）</h4>
+          <h4>已连接（{myNodes.length}）</h4>
           {myNodes.length === 0 ? (
-            <div className="dim" style={{ fontSize: 13 }}>
-              当前会话还没有连接本地电脑。在下方生成一次性配对码并在电脑端运行命令即可直连到此会话（仅本会话可见，断开即彻底失效）。
-            </div>
+            <div className="dim rz-nodes-empty">还没有连接的电脑</div>
           ) : (
             <div className="rz-nodes-list">
               {myNodes.map((n) => <NodeCard key={n.id} n={n} inherited={n.sessionId !== sessionId} />)}
@@ -220,65 +223,44 @@ export function NodesDialog() {
         </section>
 
         <section className="rz-nodes-section">
-          <h4>接入本地电脑到此会话</h4>
-          <p className="dim" style={{ margin: "0 0 10px", fontSize: 12.5 }}>
-            每次连接都是独立的一次性加密通道（不保存私钥、服务端不记录设备，断开即销毁）；仅本会话能看到并调用。权限模式与允许目录全部在电脑端控制，同一电脑再次绑定本会话时会自动恢复上次的权限、目录与名称。
-          </p>
+          <h4>连接本地电脑</h4>
           <div className="rz-nodes-pair-form">
             <Button variant="contained" size="small" startIcon={<Plus size={15} />} disabled={busy} onClick={onCreatePair}>
-              生成一次性配对码
+              生成配对码
             </Button>
           </div>
 
           {myPairings.map((p) => {
-            const cmd = `${oneLiner} -- --code ${p.code}`;
+            const cmd = oneLiner && `${oneLiner} -- --code ${p.code}`;
             return (
               <div key={p.code} className="rz-node-pair-box">
                 <div className="rz-node-pair-code">
                   <span className="mono">{p.code}</span>
-                  <Tooltip title="只复制配对码">
-                    <IconButton size="small" onClick={() => copyCmd(p.code)}><Copy size={13} /></IconButton>
+                  <Tooltip title="复制配对码">
+                    <IconButton size="small" onClick={() => void copyCmd(p.code)}><Copy size={13} /></IconButton>
                   </Tooltip>
-                  <span className="dim" style={{ marginLeft: "auto" }}>
-                    直连本会话 · 一次性 · 5 分钟有效
-                  </span>
+                  <span className="rz-spacer" />
+                  <span className="dim">5 分钟内有效</span>
                 </div>
-                <div className="rz-node-pair-cmd">
-                  <code className="mono">{cmd}</code>
-                  <Tooltip title="复制含配对码的一键命令">
-                    <span>
-                      <IconButton size="small" disabled={!downloadToken} onClick={() => copyCmd(cmd)}>
-                        <Copy size={14} />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                </div>
+                <CommandLine command={cmd} onCopy={() => void copyCmd(cmd)} />
               </div>
             );
           })}
 
-          <div className="rz-node-pair-box" style={{ marginTop: 12 }}>
+          <div className="rz-node-pair-box">
             <div className="rz-node-pair-code">
-              <span style={{ fontSize: 12.5, fontWeight: 600 }}>通用一键启动命令（可存进快捷脚本，启动后输入配对码）</span>
+              <span className="rz-node-pair-label">通用启动命令</span>
               <span className="dim">需 Python 3.10+</span>
             </div>
-            <div className="rz-node-pair-cmd">
-              <code className="mono">{oneLiner}</code>
-              <Tooltip title="复制通用一键启动命令">
-                <span>
-                  <IconButton size="small" disabled={!downloadToken} onClick={() => copyCmd(oneLiner)}>
-                    <Copy size={14} />
-                  </IconButton>
-                </span>
-              </Tooltip>
+            <CommandLine command={oneLiner} onCopy={() => void copyCmd(oneLiner)}>
               {!downloadTokenPinned && (
-                <Tooltip title="重置下载口令（旧链接将立即失效）">
+                <Tooltip title="重置下载口令（旧命令随即失效）">
                   <IconButton size="small" onClick={() => void rotateDownloadToken().catch((e) => toast((e as Error).message, "error"))}>
                     <RefreshCw size={14} />
                   </IconButton>
                 </Tooltip>
               )}
-            </div>
+            </CommandLine>
           </div>
         </section>
       </DialogContent>

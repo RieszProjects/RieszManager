@@ -539,7 +539,6 @@ class Hub:
         data["handedOffTo"] = (self.prefs.get(session_id) or {}).get("handedOffTo")
         data["autoResume"] = self.auto_resume.view(session_id)
         data["quotaFallback"] = self.quota_fallback.view(session_id)
-        data["taskStatus"] = self.task_status.view(session_id) if hasattr(self, "task_status") else None
         return data
 
     def _live_info(self, session_id: str) -> dict[str, Any] | None:

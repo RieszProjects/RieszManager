@@ -230,7 +230,10 @@ export const useSessions = create<SessionsStore>((set, get) => {
         const res = await api<{ items: Item[]; hasMore: boolean }>(`sessions/${sid}/items`, {
           query: { before: d.items[0].seq, limit: 160 },
         });
-        update(sid, (cur) => ({ items: mergeItems(cur.items, res.items), hasMore: res.hasMore, loadingOlder: false }));
+        // The list was replaced meanwhile (a reset): this page belongs to the old one.
+        update(sid, (cur) => (cur.resetSeq !== d.resetSeq
+          ? { loadingOlder: false }
+          : { items: mergeItems(cur.items, res.items), hasMore: res.hasMore, loadingOlder: false }));
       } catch {
         update(sid, () => ({ loadingOlder: false }));
       }

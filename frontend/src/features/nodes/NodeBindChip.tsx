@@ -21,7 +21,7 @@ export function NodeBindChip({ sessionId }: { sessionId: string }) {
       type="button"
       className="rz-chip rz-node-bound"
       onClick={() => openForSession(sessionId)}
-      title="管理本会话已连接的本地电脑（改名、调权限、查看输出或断开）"
+      title="本地电脑"
     >
       <Laptop size={13} />
       <span>{label}</span>

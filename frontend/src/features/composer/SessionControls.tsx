@@ -3,7 +3,7 @@ import { ListItemText, ListSubheader, Menu, MenuItem } from "@mui/material";
 import { Bot, Check, ChevronDown, Cpu, LoaderCircle, Shield } from "lucide-react";
 import { useState } from "react";
 import type { ApiRoute, HarnessInfo, HarnessMode, ModelInfo } from "@/api/types";
-import { modelLabel, modeTier, PERMISSION_MODES, permissionLabel } from "@/lib/format";
+import { effortLabel, modelLabel, modeTier, PERMISSION_MODES, permissionLabel } from "@/lib/format";
 import { harnessLabel } from "@/lib/harnesses";
 
 interface ModeProps {
@@ -170,7 +170,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
     <>
       <button type="button" className="rz-chip" disabled={disabled || (!shown.length && !grouped)} onClick={(e) => setAnchor(e.currentTarget)} title={titleOverride ?? "模型与推理强度"}>
         <Cpu size={13} />
-        <span>{effort ? `${name} · ${effort}` : name}</span>
+        <span>{effort ? `${name} · ${effortLabel(effort)}` : name}</span>
         {!disabled && <ChevronDown size={12} />}
       </button>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
@@ -180,7 +180,6 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
           ? routes!.filter((r) => r.available).flatMap((r) => [
               <ListSubheader key={`h|${r.id}`} className="rz-route-head">
                 {r.label}{r.plan ? ` · ${r.plan}` : ""}
-                {routeLocked && r.id !== currentRoute?.id && <span className="dim">（这个会话不能换过去）</span>}
               </ListSubheader>,
               ...(r.models?.length
                 ? r.models.map((m) => item(m, r))
@@ -197,7 +196,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
           {levels.map((level) => (
             <button key={level} type="button" className={`rz-effort${level === effort ? " on" : ""}`}
               onClick={() => { setAnchor(null); onEffort(level); }}>
-              {level}
+              {effortLabel(level)}
             </button>
           ))}
         </div>

@@ -120,6 +120,16 @@ function ScheduleForm({ initial, timezone, onCancel, onSave }: {
   );
 }
 
+/** How the last run went (runner/riesz_runner/schedules.py), as shown; nothing for a plain delivery. */
+function resultLabel(result: string | null | undefined): string {
+  if (!result || result === "sent") return "";
+  if (result === "held") return "等待会话空闲";
+  if (result === "missed") return "错过";
+  if (result.startsWith("skipped")) return "跳过（上一条还在排队）";
+  if (result.startsWith("failed")) return "发送失败";
+  return result;
+}
+
 function ScheduleCard({ s, onEdit }: { s: Schedule; onEdit: () => void }) {
   const { update, remove, runNow } = useSchedules.getState();
   const [confirm, setConfirm] = useState(false);
@@ -129,7 +139,11 @@ function ScheduleCard({ s, onEdit }: { s: Schedule; onEdit: () => void }) {
       <div className="rz-sched-card-main">
         <div className="rz-sched-card-title">{s.name || s.rule}</div>
         <div className="dim">{s.name ? `${s.rule} · ` : ""}{s.enabled && s.next ? `下次 ${clockTime(s.next)}` : "已暂停"}</div>
-        {s.last && <div className="dim">上次 {clockTime(s.last)}{s.lastResult && s.lastResult !== "sent" ? ` · ${s.lastResult}` : ""}</div>}
+        {s.last && (
+          <div className="dim" title={s.lastResult?.startsWith("failed: ") ? s.lastResult.slice(8) : undefined}>
+            上次 {clockTime(s.last)}{resultLabel(s.lastResult) ? ` · ${resultLabel(s.lastResult)}` : ""}
+          </div>
+        )}
         <div className="rz-sched-prompt clamp-1">{s.prompt}</div>
       </div>
       {!s.readonly && (
@@ -166,7 +180,7 @@ export function ScheduleDialog() {
     <Dialog open={Boolean(sessionId)} onClose={close} fullWidth maxWidth="sm" fullScreen={isMobile}>
       <DialogTitle sx={{ fontFamily: "var(--font-display)", fontSize: 21, display: "flex", alignItems: "center", gap: 1 }}>
         <AlarmClock size={18} /> 定时唤醒
-        <span className="dim clamp-1" style={{ fontSize: 13, fontFamily: "var(--font-sans)" }}>{session ? sessionTitle(session) : ""}</span>
+        <span className="dim clamp-1 rz-sched-session">{session ? sessionTitle(session) : ""}</span>
       </DialogTitle>
       <DialogContent>
         {editing ? (

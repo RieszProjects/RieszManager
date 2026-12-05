@@ -50,7 +50,6 @@ function QueueBar({ sessionId, queue }: { sessionId: string; queue: QueueEntry[]
           <button type="button" aria-label="撤回" onClick={() => void cancel(q.uuid)}><X size={13} /></button>
         </div>
       ))}
-      {visible.some((q) => q.state !== "held") && <div className="rz-queue-hint">按 <kbd>Esc</kbd> 中断当前任务并立即发送</div>}
     </div>
   );
 }
@@ -315,7 +314,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           </button>
         </div>
       )}
-      {turn.terminated && !state?.autoResume && <div className="rz-terminated">已终止 · 上次运行没有完成</div>}
+      {turn.terminated && !state?.autoResume && <div className="rz-terminated">已终止</div>}
     </>
   );
 

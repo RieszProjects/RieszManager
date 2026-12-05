@@ -7,7 +7,7 @@ export function StatusDot({ live, size = 8 }: { live: LiveInfo | null | undefine
   const waiting = live.waiting;
   const busy = live.busy;
   const bg = waiting ? color.amber : busy ? color.sage : live.hosted ? color.sageDeep : color.text4;
-  const title = waiting ? "等待确认" : busy ? "运行中" : live.hosted ? "已连接（空闲）" : "在终端中打开";
+  const title = waiting ? "等待确认" : busy ? "工作中" : live.hosted ? "空闲" : "在终端中打开";
   return (
     <span
       title={title}

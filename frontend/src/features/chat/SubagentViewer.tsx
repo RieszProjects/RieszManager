@@ -3,6 +3,7 @@ import { IconButton, Tooltip } from "@mui/material";
 import { ArrowLeft, GitBranch, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api/client";
+import { socket } from "@/api/socket";
 import type { Item, LiveInfo, SessionState } from "@/api/types";
 import { StatusDot } from "@/components/StatusDot";
 import { useHarnessLabel, useRouteTag } from "@/lib/harnesses";
@@ -60,6 +61,9 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
   /** Earlier pages were loaded by hand: refreshes of the latest page leave "load earlier" alone. */
   const olderLoaded = useRef(false);
   const loadingOlderRef = useRef(false);
+
+  // The parent's state (tasks, mode, model) keeps coming only while someone is subscribed to it.
+  useEffect(() => socket.subscribeSession(target.sessionId), [target.sessionId]);
 
   const projectId = target.projectId ?? parentSummary?.project ?? null;
   useEffect(() => {
@@ -291,7 +295,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
             harness={harness}
             api={state?.api ?? parentSummary?.api}
             readOnly
-            placeholder="内置子代理由父会话驱动，当前为只读模式"
+            placeholder="只读"
             readOnlyModeLabel={isResearchSandbox ? "只读沙箱" : undefined}
             readOnlyModeTier={isResearchSandbox ? "readonly" : undefined}
             readOnlyModeTitle={isResearchSandbox ? "研究型子代理运行在只读沙箱中" : "权限模式（继承父会话）"}

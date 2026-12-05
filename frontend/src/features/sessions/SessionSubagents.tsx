@@ -41,21 +41,32 @@ const RECENT_SECONDS = 600;
 
 interface ListsStore {
   lists: Record<string, SubagentEntry[]>;
+  /** Sessions whose list could not be loaded (shown as such instead of a spinner that never ends). */
+  failed: Record<string, boolean>;
   load: (sessionId: string) => Promise<void>;
 }
 
 const inFlight = new Set<string>();
+/** Asked to load again while a load was running: it may have started before the change, so load once more after it. */
+const again = new Set<string>();
 
-export const useSubagentLists = create<ListsStore>((set) => ({
+export const useSubagentLists = create<ListsStore>((set, get) => ({
   lists: {},
+  failed: {},
   load: async (sessionId) => {
-    if (inFlight.has(sessionId)) return;
+    if (inFlight.has(sessionId)) {
+      again.add(sessionId);
+      return;
+    }
     inFlight.add(sessionId);
     try {
       const res = await api<{ subagents: SubagentEntry[] }>(`sessions/${sessionId}/subagents`);
-      set((s) => ({ lists: { ...s.lists, [sessionId]: res.subagents } }));
+      set((s) => ({ lists: { ...s.lists, [sessionId]: res.subagents }, failed: { ...s.failed, [sessionId]: false } }));
+    } catch {
+      set((s) => ({ failed: { ...s.failed, [sessionId]: true } }));
     } finally {
       inFlight.delete(sessionId);
+      if (again.delete(sessionId)) void get().load(sessionId);
     }
   },
 }));
@@ -177,6 +188,7 @@ export function SubagentToggle({ sessionId, active, running, open }: { sessionId
 export function SessionSubagents({ session, live }: { session: SessionSummary; live: LiveInfo | undefined }) {
   const sessionId = session.sessionId;
   const list = useSubagentLists((s) => s.lists[sessionId]);
+  const failed = useSubagentLists((s) => Boolean(s.failed[sessionId]));
   const openSubagent = useUi((s) => s.openSubagent);
   const navigate = useUi((s) => s.navigate);
   const route = useUi((s) => s.route);
@@ -211,7 +223,11 @@ export function SessionSubagents({ session, live }: { session: SessionSummary; l
   }, [selectedKey, olderShown, list]);
 
   if (!list) {
-    return <div className="rz-subagent-rows"><div className="rz-subagent-row dim"><LoaderCircle size={12} className="spin" /></div></div>;
+    return (
+      <div className="rz-subagent-rows">
+        <div className="rz-subagent-row dim">{failed ? "加载失败" : <LoaderCircle size={12} className="spin" />}</div>
+      </div>
+    );
   }
   const row = (a: SubagentEntry, active: boolean, inOlder = false) => {
     const selected = isEntrySelected(a, current, route);

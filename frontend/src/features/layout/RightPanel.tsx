@@ -1,6 +1,6 @@
 /** Right panel: the current project's sessions and files. */
 import { IconButton, Tooltip } from "@mui/material";
-import { FolderGit2, GitBranch, Plus, X } from "lucide-react";
+import { FolderGit2, GitBranch, LoaderCircle, Plus, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type { Project } from "@/api/types";
@@ -30,6 +30,7 @@ export function RightPanel({ variant = "drawer", onClose }: Props) {
   const subagent = useUi((s) => s.subagent);
   const navigate = useUi((s) => s.navigate);
   const project = useApp((s) => s.projects.find((p) => p.id === projectId));
+  const projectsLoaded = useApp((s) => s.projectsLoaded);
   const sessions = useApp((s) => s.sessions);
   const [detail, setDetail] = useState<Project | null>(() => (projectId ? detailCache.get(projectId) ?? null : null));
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -74,7 +75,9 @@ export function RightPanel({ variant = "drawer", onClose }: Props) {
   if (!projectId || !project) {
     return (
       <aside className={cls}>
-        <div className="rz-right-empty dim">选择一个会话或项目后，这里会显示它的会话和文件。</div>
+        <div className="rz-right-empty dim">
+          {!projectId ? "未选择项目" : projectsLoaded ? "项目不存在" : <LoaderCircle size={18} className="spin" />}
+        </div>
       </aside>
     );
   }
@@ -104,8 +107,8 @@ export function RightPanel({ variant = "drawer", onClose }: Props) {
         </div>
       )}
       <div className="rz-side-tabs rz-right-tabs" role="tablist">
-        <button type="button" className={showFiles ? "on" : ""} onClick={() => setTab("files")} disabled={!project.filesAllowed}>文件</button>
-        <button type="button" className={showFiles ? "" : "on"} onClick={() => setTab("sessions")}>会话 <span className="dim">{list.length}</span></button>
+        <button type="button" role="tab" aria-selected={showFiles} className={showFiles ? "on" : ""} onClick={() => setTab("files")} disabled={!project.filesAllowed}>文件</button>
+        <button type="button" role="tab" aria-selected={!showFiles} className={showFiles ? "" : "on"} onClick={() => setTab("sessions")}>会话 <span className="dim">{list.length}</span></button>
       </div>
       <div className="rz-right-body">
         {!showFiles ? (

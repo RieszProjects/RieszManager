@@ -165,7 +165,7 @@ $EDITOR .env                 # 至少设置 WORKSPACE_ROOT 和 RIESZ_PUBLIC_ORIG
 
 - **访问安全**：单用户自托管设计，密码与密钥保存在服务器 `.env`，支持 TOTP 两步验证与设备管理；网关默认只监听 `127.0.0.1`，runner 仅暴露同用户可访问的 Unix socket 并校验令牌。
 - **预览与节点隔离**：HTML 预览运行在匿名沙箱中并拦截 `.env` / `.git` / 密钥文件；`riesz-node` 每次启动生成内存临时密钥对，具备服务端硬熔断与本地端目录白名单多层防护。详见 [部署教程：安全说明](https://rieszprojects.github.io/RieszManager/deploy.html#security)。
-- **本地开发**：分别运行 `runner`、`backend`、`frontend` 即可联调；接入新代理工具的完整规范见 [`runner/riesz_runner/drivers/README.md`](runner/riesz_runner/drivers/README.md)；修改文档站后运行 `python3 docs/_src/build.py` 重新生成静态页。
+- **本地开发**：分别运行 `runner`、`backend`、`frontend` 即可联调；接入新代理工具的完整规范见 [`runner/riesz_runner/drivers/README.md`](runner/riesz_runner/drivers/README.md)，前端设计原则见 [`frontend/DESIGN.md`](frontend/DESIGN.md)；修改文档站后运行 `python3 docs/_src/build.py` 重新生成静态页。
 
 <details>
 <summary>展开查看本地开发启动命令</summary>

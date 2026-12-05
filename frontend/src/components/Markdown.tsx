@@ -10,6 +10,7 @@ import { api } from "@/api/client";
 import { copyText } from "@/lib/clipboard";
 import { toast, useUi, type FileTarget } from "@/store/ui";
 import { prepareMath } from "@/lib/mathDelimiters";
+import { useSessionContext } from "@/features/chat/SessionContext";
 
 function textOf(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -44,6 +45,15 @@ function Pre({ children }: { children?: ReactNode }) {
   );
 }
 
+/** `decodeURIComponent` that keeps malformed input (a lone `%` in a path) instead of throwing. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 /** Links to local files survive (react-markdown drops unknown protocols); FileLink opens them. */
 function keepFileLinks(url: string): string {
   return url.startsWith("file://") ? url : defaultUrlTransform(url);
@@ -51,16 +61,19 @@ function keepFileLinks(url: string): string {
 
 /** A link to a local file (file:///...) in a reply: opened in the web app's file viewer (runner: open_file). */
 function FileLink({ href, children }: { href: string; children: ReactNode }) {
+  // The conversation the link is shown in (a subagent opened over another page included); else the open session.
+  const shownIn = useSessionContext().sessionId;
   const onClick = (e: MouseEvent) => {
     e.preventDefault();
     const route = useUi.getState().route;
-    if (route.view !== "session") return;
-    api<FileTarget>(`sessions/${route.sessionId}/open-file`, { body: { path: href } })
+    const sessionId = shownIn || (route.view === "session" ? route.sessionId : null);
+    if (!sessionId) return;
+    api<FileTarget>(`sessions/${sessionId}/open-file`, { body: { path: href } })
       .then((target) => useUi.getState().openFile(target))
       .catch((err: Error) => toast(err.message, "error"));
   };
   return (
-    <a href={href} onClick={onClick} title={decodeURIComponent(href.replace(/^file:\/\//, ""))}>
+    <a href={href} onClick={onClick} title={safeDecode(href.replace(/^file:\/\//, ""))}>
       {children}
     </a>
   );

@@ -26,8 +26,41 @@ export function mcpParts(name: string): { server: string; tool: string } | null 
   return { server: rest.slice(0, idx).replace(/_/g, " "), tool: rest.slice(idx + 2) };
 }
 
+/** Riesz Manager's own tools (runner/riesz_runner/tools.py), the same under every harness. */
+const RIESZ_LABELS: Record<string, string> = {
+  subagent_start: "子代理", subagent_send: "发给子代理", browser_task: "浏览器任务", send_file: "发送文件",
+  note_write: "写便签", note_list: "查看便签", note_delete: "删除便签",
+  task_status_set: "任务状态", task_status_get: "查看任务状态",
+  task_checklist_list: "查看验收清单", task_checklist_add: "添加验收项", task_checklist_update: "修改验收项", task_checklist_remove: "删除验收项",
+  schedule_add: "定时唤醒", schedule_list: "查看定时", schedule_change: "修改定时",
+  session_list: "查看会话", session_new: "新建会话", session_send: "发给会话", session_reply: "查看会话回复",
+  node_info: "本地电脑", node_exec: "在本地电脑运行", node_push: "传到本地电脑", node_pull: "从本地电脑取回",
+};
+
+/** The Riesz tool a call is, under any harness's naming (mcp__riesz__x, "Run mcp_riesz_x", "x(...)"). */
+export function rieszTool(name: string): string | null {
+  const n = name.replace(/^Run /, "");
+  const m = /^mcp_+riesz_+([a-z_]+)$/i.exec(n) ?? /^([a-z_]+)\b/.exec(n);
+  return m && RIESZ_LABELS[m[1]] ? m[1] : null;
+}
+
+/** What a Riesz tool call is about, in one line. */
+function rieszSummary(tool: string, input: Record<string, unknown>): string {
+  if (tool.startsWith("note_")) return firstLine(str(input.title ?? input.content ?? input.id ?? ""));
+  if (tool === "task_status_set") return firstLine(str(input.reason ?? input.status));
+  if (tool.startsWith("task_checklist_")) return firstLine(str(input.title ?? input.id ?? ""));
+  if (tool === "send_file") return shortPath(str(input.path ?? input.file_path ?? ""));
+  return firstLine(str(input.description ?? input.prompt ?? input.message ?? input.text ?? input.command ?? input.title ?? ""));
+}
+
 export function toolMeta(name: string, input: Record<string, unknown>, cwd?: string | null): ToolMeta {
   const path = (key = "file_path") => shortPath(str(input[key]), cwd);
+  const riesz = rieszTool(name);
+  if (riesz) {
+    const icon = riesz.startsWith("note_") ? StickyNote : riesz.startsWith("task_") ? ListChecks
+      : riesz.startsWith("schedule_") ? Timer : riesz.startsWith("subagent_") || riesz.startsWith("session_") ? Bot : Plug;
+    return { icon, label: RIESZ_LABELS[riesz], summary: rieszSummary(riesz, input) };
+  }
   switch (name) {
     case "Bash":
       return { icon: SquareTerminal, label: "命令", summary: firstLine(str(input.command)) };
@@ -59,7 +92,7 @@ export function toolMeta(name: string, input: Record<string, unknown>, cwd?: str
       return { icon: ListChecks, label: "任务清单", summary: "" };
     case "Task":
     case "Agent":
-      return { icon: Bot, label: str(input.subagent_type) || "子代理", summary: str(input.description) };
+      return { icon: Bot, label: "子代理", summary: str(input.description) };
     case "WebFetch":
       return { icon: Globe, label: "抓取网页", summary: str(input.url) };
     case "WebSearch":
@@ -95,9 +128,6 @@ export function toolMeta(name: string, input: Record<string, unknown>, cwd?: str
     default: {
       const mcp = mcpParts(name);
       if (mcp) {
-        if (mcp.tool.startsWith("note_")) {
-          return { icon: StickyNote, label: mcp.tool, summary: firstLine(str(input.title ?? input.content ?? input.id ?? "")) };
-        }
         const icon = mcp.server.includes("chrome") ? MonitorSmartphone : Plug;
         const action = str(input.action);
         return { icon, label: mcp.tool, summary: action || firstLine(str(input.url ?? input.query ?? input.text ?? "")) };

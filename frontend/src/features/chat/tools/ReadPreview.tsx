@@ -6,7 +6,7 @@
  * - Markdown renders formatted content (with source toggle); code renders syntax-highlighted with real startLine.
  */
 import { Code2, Eye } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, fileRawUrl, imageUrl, readPreviewUrl } from "@/api/client";
 import type { ToolResult } from "@/api/types";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -129,7 +129,13 @@ export function parseReadOutput(raw: string, offsetHint?: unknown): ParsedRead {
 /** Resolve `{ project, path }` for a Read file path: workspace files synchronously, artifacts via open-file. */
 function useResolvedTarget(sessionId: string, absPath: string, enabled: boolean): { target: { project: string; path: string } | null; failed: boolean } {
   const workspaceRoot = useApp((s) => s.config?.workspaceRoot);
-  const direct = enabled ? workspaceTarget(absPath, workspaceRoot) : null;
+  // Kept as the same object while it names the same file: effects that depend on the target run once per file.
+  const directFresh = enabled ? workspaceTarget(absPath, workspaceRoot) : null;
+  const direct = useMemo(
+    () => directFresh,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [directFresh?.project, directFresh?.path],
+  );
   const [resolved, setResolved] = useState<{ project: string; path: string } | null>(null);
   const [failed, setFailed] = useState(false);
 

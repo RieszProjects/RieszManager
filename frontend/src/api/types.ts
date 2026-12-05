@@ -120,8 +120,6 @@ export interface SessionSummary {
   autoResume?: AutoResumeInfo | null;
   /** Temporary fallback to DeepSeek API while Claude subscription quota is exhausted. */
   quotaFallback?: QuotaFallbackInfo | null;
-  /** Agent-declared task status (working / completed / interrupted) with mandatory reason. */
-  taskStatus?: TaskStatusInfo | null;
 }
 
 export interface LiveProcess {

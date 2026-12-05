@@ -12,8 +12,8 @@ import { toast, useUi } from "@/store/ui";
 import { SessionRow } from "../sessions/SessionRow";
 import { useSchedules } from "../schedules/store";
 import { Composer } from "../composer/Composer";
+import { ConversationShell } from "../chat/ConversationShell";
 import { MobileHeaderButtons } from "../layout/MobileHeaderButtons";
-import { RightDock, RightPanelButton } from "../layout/RightDock";
 
 type DayPart = "night" | "morning" | "noon" | "afternoon" | "evening";
 
@@ -39,7 +39,7 @@ const IDLE_LINES: Record<DayPart, string[]> = {
   night: ["我先眯一会儿。你忙完也早点睡。", "……这个点还在写代码吗。", "夜里安静，适合把事情做完。别熬太晚。"],
   morning: ["……早。我还没完全醒。", "新的一天。先从哪个项目开始？", "选一个项目开始新会话，或者接着昨天的工作。"],
   noon: ["吃过饭再开始也来得及。", "中午容易犯困。我是说，我。", "选一个项目，或者接着上午的会话。"],
-  afternoon: ["……刚才没睡着。你说。", "下午了。有什么想交给 Claude 的？", "选一个项目开始新会话，或者继续之前的工作。"],
+  afternoon: ["……刚才没睡着。你说。", "下午了。还有什么要做的？", "选一个项目开始新会话，或者继续之前的工作。"],
   evening: ["今天辛苦了。还要继续吗？", "晚上了。把剩下的收个尾？", "选一个项目开始新会话，或者继续之前的工作。"],
 };
 
@@ -122,11 +122,13 @@ function HomeInterrupted() {
   const live = useApp((s) => s.live);
   const navigate = useUi((s) => s.navigate);
   const [pending, setPending] = useState<Set<string>>(new Set());
+  const view = useOrganizeView();
   const list = useMemo(
     () => Object.values(sessions)
-      .filter((s) => s.interrupted && !live[s.sessionId]?.busy)
+      // Only sessions shown in the lists: not ones continued elsewhere, subagents or archived ones.
+      .filter((s) => s.interrupted && !live[s.sessionId]?.busy && view.sessionVisible(s))
       .sort((a, b) => (b.interrupted ?? 0) - (a.interrupted ?? 0)),
-    [sessions, live],
+    [sessions, live, view],
   );
   if (!list.length) return null;
 
@@ -282,41 +284,29 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const projectsLoaded = useApp((s) => s.projectsLoaded);
   const navigate = useUi((s) => s.navigate);
   const setContextProject = useUi((s) => s.setContextProject);
-  const isMobile = useIsMobile();
   useEffect(() => setContextProject(projectId), [projectId, setContextProject]);
 
   return (
-    <div className="rz-chat">
-      <header className="rz-chat-head">
-        {isMobile && <MobileHeaderButtons side="left" />}
-        <div className="rz-chat-title">
-          <div className="clamp-1 rz-chat-title-text">{project?.name ?? (projectsLoaded ? "未知项目" : "")}</div>
-          <div className="rz-chat-sub dim mono clamp-1">{project?.path}</div>
+    <ConversationShell
+      title={project?.name ?? (projectsLoaded ? "未知项目" : "")}
+      subtitle={<span className="dim mono clamp-1">{project?.path}</span>}
+      body={
+        <div className="rz-project-body">
+          <div className="rz-project-empty">
+            <Mascot pose="working" className="rz-project-mascot" />
+            <h2 className="rz-home-title small">在 {project?.name ?? "此项目"} 中开始新会话</h2>
+          </div>
         </div>
-        {isMobile ? <MobileHeaderButtons side="right" /> : <RightPanelButton />}
-      </header>
-      <div className="rz-chat-row">
-      <div className="rz-chat-col">
-      <div className="rz-chat-body rz-project-body">
-        <div className="rz-project-empty">
-          <Mascot pose="working" className="rz-project-mascot" />
-          <h2 className="rz-home-title small">在 {project?.name ?? "此项目"} 中开始新会话</h2>
-          <p className="dim">工作目录：<span className="mono">{project?.path}</span></p>
-        </div>
-      </div>
-      <div className="rz-chat-bottom">
+      }
+      bottom={
         <Composer
           sessionId={null}
           projectId={projectId}
           state={null}
           autoFocus
-          placeholder="描述你想做的事，/ 打开命令，@ 引用文件"
           onCreated={(sid) => navigate({ view: "session", sessionId: sid })}
         />
-      </div>
-      </div>
-      <RightDock />
-      </div>
-    </div>
+      }
+    />
   );
 }

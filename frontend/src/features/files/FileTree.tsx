@@ -21,9 +21,12 @@ interface Props {
   changes?: Record<string, string>;
 }
 
+/** Per project: listings and open folders, so the tree looks the same when a view switch mounts it again. */
+const treeCache = new Map<string, { children: Record<string, FileEntry[]>; expanded: Set<string> }>();
+
 export function FileTree({ projectId, changes = {} }: Props) {
-  const [children, setChildren] = useState<Record<string, FileEntry[]>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set([""]));
+  const [children, setChildren] = useState<Record<string, FileEntry[]>>(() => treeCache.get(projectId)?.children ?? {});
+  const [expanded, setExpanded] = useState<Set<string>>(() => treeCache.get(projectId)?.expanded ?? new Set([""]));
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const openFile = useUi((s) => s.openFile);
@@ -50,10 +53,17 @@ export function FileTree({ projectId, changes = {} }: Props) {
   );
 
   useEffect(() => {
-    setChildren({});
-    setExpanded(new Set([""]));
+    const cached = treeCache.get(projectId);
+    setChildren(cached?.children ?? {});
+    setExpanded(cached?.expanded ?? new Set([""]));
+    // Shown from the cache at once, then brought up to date.
     void load("");
+    for (const p of cached?.expanded ?? []) if (p) void load(p);
   }, [projectId, load]);
+
+  useEffect(() => {
+    treeCache.set(projectId, { children, expanded });
+  }, [projectId, children, expanded]);
 
   const toggle = (path: string) => {
     setExpanded((s) => {
@@ -104,7 +114,6 @@ export function FileTree({ projectId, changes = {} }: Props) {
   return (
     <div className="rz-tree">
       <div className="rz-tree-toolbar">
-        <span className="dim">只读</span>
         <button type="button" onClick={() => { setChildren({}); void load(""); for (const p of expanded) if (p) void load(p); }} aria-label="刷新">
           <RefreshCw size={13} />
         </button>

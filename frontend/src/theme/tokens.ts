@@ -1,6 +1,7 @@
 /**
  * Design tokens for the "contemporary dark academia" look: deep green-black
  * surfaces, parchment text, muted sage (gray-green) and muted amber (gray-orange).
+ * The colours are mirrored as CSS variables in global.css `:root`; change both together.
  */
 export const color = {
   bg: "#121513",
@@ -24,8 +25,15 @@ export const color = {
   amberMuted: "rgba(198, 150, 107, 0.14)",
   danger: "#c46e62",
   dangerMuted: "rgba(196, 110, 98, 0.14)",
+  dangerStrong: "#e09a8e",
   warn: "#cfa865",
   info: "#8aa3b0",
+  infoStrong: "#9fb6c2",
+  slate: "#7fa2b8",
+  rose: "#c9786c",
+  codeBg: "#141815",
+  onAmber: "#1b130c",
+  onSage: "#141914",
 } as const;
 
 export const font = {

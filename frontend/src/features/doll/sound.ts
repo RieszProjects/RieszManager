@@ -13,7 +13,8 @@ let ctx: AudioContext | null = null;
 function audio(): AudioContext | null {
   try {
     ctx ??= new AudioContext();
-    if (ctx.state === "suspended") void ctx.resume();
+    // iOS leaves it "interrupted" after a call or a trip to the background, not "suspended".
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
     return ctx;
   } catch {
     return null;

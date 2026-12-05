@@ -8,8 +8,10 @@ import { relativeTime } from "@/lib/format";
 import { storage } from "@/lib/storage";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useApp } from "@/store/app";
+import { useSessions } from "@/store/sessions";
 import { toast, useUi } from "@/store/ui";
 import { notesForSession, useNotes, type Note, type NoteColor } from "./store";
+import { TaskCard } from "./TaskCard";
 
 interface Box {
   x: number;
@@ -24,6 +26,7 @@ const MIN_H = 220;
 const DEFAULT_W = 368;
 const DEFAULT_H = 440;
 const COLORS: NoteColor[] = ["amber", "sage", "slate", "rose"];
+const COLOR_NAMES: Record<NoteColor, string> = { amber: "琥珀", sage: "灰绿", slate: "蓝灰", rose: "玫红" };
 
 function clampBox(b: Box): Box {
   const vw = window.innerWidth;
@@ -120,7 +123,10 @@ export function NotesWindow() {
   const [draftColor, setDraftColor] = useState<NoteColor>("amber");
   const [saving, setSaving] = useState(false);
 
-  const sessionId = route.view === "session" ? route.sessionId : null;
+  // The conversation on screen: a subagent opened over another page belongs to its parent session.
+  const subagent = useUi((s) => s.subagent);
+  const sessionId = subagent?.sessionId ?? (route.view === "session" ? route.sessionId : null);
+  const task = useSessions((s) => (sessionId ? s.data[sessionId]?.state?.taskStatus ?? null : null));
   const visible = useMemo(
     () => (sessionId ? notesForSession(items, sessions, sessionId) : []),
     [items, sessions, sessionId],
@@ -269,7 +275,7 @@ export function NotesWindow() {
                       type="button"
                       className={`rz-note-color color-${c}${draftColor === c ? " on" : ""}`}
                       onClick={() => setDraftColor(c)}
-                      aria-label={c}
+                      aria-label={COLOR_NAMES[c]}
                     />
                   ))}
                 </div>
@@ -283,17 +289,11 @@ export function NotesWindow() {
           )}
 
           <div className="rz-notes-body">
-            {visible.length === 0 ? (
-              <div className="rz-notes-empty dim">本会话暂无便签</div>
-            ) : (
-              visible.map((n) => (
-                <NoteCard
-                  key={n.id}
-                  note={n}
-                  highlighted={n.id === focusNoteId}
-                />
-              ))
-            )}
+            {task && <TaskCard task={task} />}
+            {visible.map((n) => (
+              <NoteCard key={n.id} note={n} highlighted={n.id === focusNoteId} />
+            ))}
+            {!task && visible.length === 0 && <div className="rz-notes-empty dim">本会话暂无便签</div>}
           </div>
 
           {!isMobile && <div className="rz-notes-resize" onPointerDown={startResize} aria-hidden="true" />}

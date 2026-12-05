@@ -1,5 +1,5 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useApp } from "@/store/app";
 import { toast, useUi } from "@/store/ui";
 
@@ -11,9 +11,12 @@ export function RenameDialog() {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  // Set while rendering, not in an effect: the field is focused (and its text selected) as it mounts.
+  const [shownFor, setShownFor] = useState(target);
+  if (target !== shownFor) {
+    setShownFor(target);
     if (target) setValue(target.title);
-  }, [target]);
+  }
 
   const close = () => !busy && setTarget(null);
   const submit = async () => {

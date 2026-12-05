@@ -107,8 +107,12 @@ export const useNotes = create<NotesStore>((set, get) => ({
   },
   remove: async (id) => {
     set((s) => ({ items: s.items.filter((n) => n.id !== id) }));
-    await api(`notes/${id}/delete`, { body: {} });
-    await get().load();
+    try {
+      await api(`notes/${id}/delete`, { body: {} });
+    } finally {
+      // Also when it failed: the note comes back instead of staying hidden.
+      await get().load().catch(() => undefined);
+    }
   },
   clear: async (sessionId) => {
     await api("notes/clear", { body: sessionId ? { sessionId } : {} });
@@ -129,8 +133,8 @@ export function startNotes(): void {
     if (event.ev !== "notes") return;
     load();
     if (event.action === "create" && event.note) {
-      const route = useUi.getState().route;
-      const activeSid = route.view === "session" ? route.sessionId : null;
+      const { route, subagent } = useUi.getState();
+      const activeSid = subagent?.sessionId ?? (route.view === "session" ? route.sessionId : null);
       if (!activeSid) return;
       const chain = sessionChain(useApp.getState().sessions, activeSid);
       if (!chain.has(event.note.sessionId)) return;

@@ -68,14 +68,29 @@ export function useAttachments() {
     }
   }, []);
 
-  const remove = useCallback((localId: number) => setItems((cur) => cur.filter((a) => a.localId !== localId)), []);
-  const clear = useCallback(() => setItems([]), []);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  /** Drop the attachments `drop` picks, releasing their local previews. */
+  const dropWhere = useCallback((drop: (a: Attachment) => boolean) => {
+    for (const a of itemsRef.current) {
+      if (drop(a) && a.previewUrl?.startsWith("blob:")) {
+        URL.revokeObjectURL(a.previewUrl);
+        urls.current.delete(a.previewUrl);
+      }
+    }
+    setItems((cur) => cur.filter((a) => !drop(a)));
+  }, []);
+  const remove = useCallback((localId: number) => dropWhere((a) => a.localId === localId), [dropWhere]);
+  const clear = useCallback(() => dropWhere(() => true), [dropWhere]);
+  /** Drop the attachments that went out with a message (ones added while it was being sent stay). */
+  const removeUploaded = useCallback((ids: string[]) => dropWhere((a) => Boolean(a.upload && ids.includes(a.upload.id))), [dropWhere]);
 
   return {
     items,
     add,
     remove,
     clear,
+    removeUploaded,
     uploading: items.some((a) => a.status === "uploading"),
     ids: items.filter((a) => a.status === "done" && a.upload).map((a) => a.upload!.id),
   };

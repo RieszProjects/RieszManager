@@ -87,7 +87,8 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
-  const [mentionResults, setMentionResults] = useState<Suggestion[]>([]);
+  /** File search results and the `@` query they answer: results for an earlier query are never shown or picked. */
+  const [mentionResults, setMentionResults] = useState<{ query: string; items: Suggestion[] }>({ query: "", items: [] });
   const [localModel, setLocalModel] = useState<string | null>(null);
   const [localMode, setLocalMode] = useState<string | null>(null);
   const [localEffort, setLocalEffort] = useState<string | null>(null);
@@ -168,6 +169,15 @@ export function Composer({
   // It goes where the caret last was, or at the end; on its own line if the text before it is not empty.
   const textRef = useRef(text);
   textRef.current = text;
+  // Leaving the session (or the page) within the save delay above: keep the last words of the draft too.
+  useEffect(() => {
+    if (readOnly) return;
+    return () => {
+      const last = textRef.current;
+      if (last) storage.set(draftKey, last);
+      else storage.remove(draftKey);
+    };
+  }, [draftKey, readOnly]);
   /** The stretch of `text` the voice input is writing while it is still recognising: its start, the separator
    * put before the words, and what it holds now. */
   const voiceSpan = useRef<{ start: number; sep: string; text: string } | null>(null);
@@ -224,16 +234,17 @@ export function Composer({
 
   useEffect(() => {
     if (!mention || !projectId) {
-      setMentionResults([]);
+      setMentionResults({ query: "", items: [] });
       return;
     }
+    const query = mention.query;
     const ctrl = new AbortController();
     const t = window.setTimeout(async () => {
       try {
         const res = await api<{ results: { path: string; dir: boolean }[] }>("files/search", {
           query: { project: projectId, q: mention.query }, signal: ctrl.signal,
         });
-        setMentionResults(res.results.map((r) => ({ key: r.path, label: r.path, kind: r.dir ? "dir" : "file" })));
+        setMentionResults({ query, items: res.results.map((r) => ({ key: r.path, label: r.path, kind: r.dir ? "dir" : "file" })) });
       } catch {
         /* ignore */
       }
@@ -246,7 +257,10 @@ export function Composer({
   }, [mention?.query, projectId]);
 
   const menu = menuDismissed ? null : slash !== null ? "slash" : mention ? "mention" : null;
-  const menuItems = menu === "slash" ? slashItems : menu === "mention" ? mentionResults : [];
+  const mentionItems = mention && mentionResults.query === mention.query ? mentionResults.items : [];
+  const menuItems = menu === "slash" ? slashItems : menu === "mention" ? mentionItems : [];
+  /** What the keys act on must be what is on screen: the command menu shows even when empty, file results only when there are some. */
+  const menuVisible = !readOnly && (menu === "slash" || (menu === "mention" && mentionItems.length > 0));
   useEffect(() => setMenuIndex(0), [menu, slash, mention?.query]);
   useEffect(() => setMenuDismissed(false), [text.startsWith("/"), mention?.start]);
 
@@ -353,7 +367,9 @@ export function Composer({
     if (!value.trim() && attachments.ids.length === 0) return;
     if (sending) return;
     setSending(true);
-    const body: Record<string, unknown> = { text: value, attachments: attachments.ids, uuid: uuid4() };
+    const sentIds = attachments.ids;
+    const body: Record<string, unknown> = { text: value, attachments: sentIds, uuid: uuid4() };
+    let createdId: string | null = null;
     if (!hosted) {
       if (localModel) body.model = localModel;
       if (localMode) body.permissionMode = localMode;
@@ -372,13 +388,18 @@ export function Composer({
             ...(localRoute ? { api: localRoute } : {}),
           },
         });
-        storage.remove(draftKey);
-        onCreated?.(res.sessionId);
+        createdId = res.sessionId;
       }
-      setText("");
-      storage.remove(draftKey);
-      attachments.clear();
+      // What was typed while it was being sent stays in the box (sending can take seconds when a session starts).
+      const cur = textRef.current;
+      const rest = override !== undefined ? "" : cur.startsWith(value) ? cur.slice(value.length).replace(/^\s+/, "") : cur;
+      textRef.current = rest;
+      setText(rest);
+      if (rest) storage.set(draftKey, rest);
+      else storage.remove(draftKey);
+      attachments.removeUploaded(sentIds);
       history.reset();
+      if (createdId) onCreated?.(createdId);
     } catch (err) {
       toast((err as Error).message, "error");
     } finally {
@@ -388,7 +409,7 @@ export function Composer({
 
   const onKeyDown = async (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (menu && menuItems.length) {
+    if (menuVisible && menuItems.length) {
       if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
         e.preventDefault();
         setMenuIndex((i) => (i + 1) % menuItems.length);
@@ -399,14 +420,14 @@ export function Composer({
         setMenuIndex((i) => (i - 1 + menuItems.length) % menuItems.length);
         return;
       }
-      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+      if ((e.key === "Tab" && !e.shiftKey) || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
         pick(menuItems[menuIndex], e.key === "Enter");
         return;
       }
     }
     if (e.key === "Escape") {
-      if (menu) {
+      if (menuVisible) {
         e.preventDefault();
         setMenuDismissed(true);
         return;
@@ -493,15 +514,12 @@ export function Composer({
   const photoButton = isMobile || isCoarse();
   const canSend = (text.trim().length > 0 || attachments.ids.length > 0) && !sending;
   const showStop = busy && hosted && !canSend;
-  const defaultPlaceholder = external
-    ? busy
-      ? "终端里的会话正在工作，消息会在它空闲后送达"
-      : "发送后，这个终端会话会转到这里继续"
-    : busy
-      ? "继续输入，消息会在合适时机送达…"
-      : other
-        ? sessionId ? `给 ${harnessLabel(harness)} 发消息，/ 打开命令，@ 引用文件` : "描述你想做的事，/ 打开命令，@ 引用文件"
-        : "给 Claude 发消息，/ 打开命令，@ 引用文件";
+  // Sending to an idle terminal session ends that process and carries the session on here: the one case worth a word.
+  const defaultPlaceholder = external && !busy
+    ? "发送后从终端转到这里继续"
+    : !sessionId
+      ? "描述你想做的事"
+      : `给 ${other ? harnessLabel(harness) : "Claude"} 发消息`;
 
   const chips = (
     <>
@@ -539,7 +557,7 @@ export function Composer({
     <div className="rz-composer-wrap">
       {/* Phones: session controls sit above the box so the input row never wraps. */}
       {isMobile && <div className={`rz-composer-chips${readOnly ? " rz-composer-readonly-chips" : ""}`}>{chips}</div>}
-      {!readOnly && menu && (menu === "slash" ? true : mentionResults.length > 0) && (
+      {menuVisible && (
         <SuggestMenu
           items={menuItems}
           active={menuIndex}

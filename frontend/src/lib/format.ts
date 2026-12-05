@@ -100,6 +100,13 @@ export function modeTier(mode: string | null | undefined, options?: { id: string
   return PERMISSION_MODES.find((m) => m.value === mode)?.tier ?? FALLBACK_TIERS[mode] ?? "ask";
 }
 
+const EFFORT_LABELS: Record<string, string> = { low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", minimal: "最低", none: "关" };
+
+/** A reasoning effort level as shown (`high` → 高); unknown levels as they are. */
+export function effortLabel(level: string | null | undefined): string {
+  return level ? EFFORT_LABELS[level] ?? level : "";
+}
+
 export function permissionLabel(mode: string | null | undefined): string {
   return PERMISSION_MODES.find((m) => m.value === mode)?.label ?? "逐项确认";
 }

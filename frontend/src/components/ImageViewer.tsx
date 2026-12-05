@@ -10,7 +10,7 @@
  */
 import { Dialog, Fade, IconButton, Tooltip } from "@mui/material";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useUi } from "@/store/ui";
 
@@ -175,11 +175,23 @@ export function ImageViewer() {
   };
 
   const onWheel = (e: WheelEvent) => {
+    // Not passive (see below): a trackpad pinch (ctrl + wheel) zooms the image, not the whole page.
+    e.preventDefault();
     setAnimate(false);
     const v = viewRef.current;
     const s = Math.min(MAX_SCALE, Math.max(1, v.s * Math.exp(-e.deltaY * 0.0015)));
     setView(s === 1 ? FIT : zoomAt(v, s, local({ x: e.clientX, y: e.clientY })));
   };
+  const wheelRef = useRef(onWheel);
+  wheelRef.current = onWheel;
+  // React attaches wheel listeners as passive, so they cannot stop the browser's own zoom. The stage mounts
+  // inside the dialog's portal (a render after the dialog opens): attach when the element itself appears.
+  const wheelHandler = useRef((e: WheelEvent) => wheelRef.current(e));
+  const setStage = useCallback((el: HTMLDivElement | null) => {
+    stage.current?.removeEventListener("wheel", wheelHandler.current);
+    stage.current = el;
+    el?.addEventListener("wheel", wheelHandler.current, { passive: false });
+  }, []);
 
   const offset = swipe ?? { x: 0, y: 0 };
   const fade = swipe ? Math.max(0.35, 1 - Math.abs(swipe.y) / 400) : 1;
@@ -196,13 +208,12 @@ export function ImageViewer() {
       {url && (
         <>
           <div
-            ref={stage}
+            ref={setStage}
             className="rz-imgview-stage"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            onWheel={onWheel}
           >
             <img
               ref={img}

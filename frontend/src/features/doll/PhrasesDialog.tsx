@@ -55,7 +55,6 @@ export function PhrasesDialog({ open, onClose }: { open: boolean; onClose: () =>
         <IconButton size="small" onClick={onClose} aria-label="关闭"><X size={18} /></IconButton>
       </div>
       <DialogContent sx={{ pt: 1 }}>
-        <p className="dim rz-phrases-hint">点莉思，再点“快捷短语”，选中的一条会填进当前的输入框。可以写多行。</p>
         <div className="rz-phrases-list">
           {rows.map((r, i) => (
             <div key={r.key} className="rz-phrases-row">
@@ -77,7 +76,7 @@ export function PhrasesDialog({ open, onClose }: { open: boolean; onClose: () =>
               </div>
             </div>
           ))}
-          {rows.length === 0 && <div className="dim rz-phrases-empty">还没有快捷短语。</div>}
+          {rows.length === 0 && <div className="dim rz-phrases-empty">还没有快捷短语</div>}
         </div>
         <Button startIcon={<Plus size={15} />} onClick={() => setRows((rs) => [...rs, { key: ++rowKey, text: "" }])} disabled={rows.length >= 100}>
           添加短语

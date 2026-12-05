@@ -32,7 +32,7 @@ interface ListContext {
 function HeaderSlot({ context }: { context?: ListContext }) {
   return (
     <div className="rz-msg-header">
-      {context?.loadingOlder ? <LoaderCircle size={16} className="spin" /> : context?.hasMore ? <span className="dim">向上滚动加载更早的消息</span> : null}
+      {context?.loadingOlder ? <LoaderCircle size={16} className="spin" /> : null}
     </div>
   );
 }

@@ -1,4 +1,7 @@
-/** Shared full-height conversation frame used by both ChatView and read-only SubagentViewer. */
+/**
+ * Shared full-height conversation frame: ChatView, the read-only SubagentViewer, and the new-session page of a
+ * project (which has no session yet, so no context).
+ */
 import type { DragEventHandler, ReactNode } from "react";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { MobileHeaderButtons } from "../layout/MobileHeaderButtons";
@@ -6,7 +9,7 @@ import { RightDock, RightPanelButton } from "../layout/RightDock";
 import { SessionContext, type SessionContextValue } from "./SessionContext";
 
 interface Props {
-  context: SessionContextValue;
+  context?: SessionContextValue;
   headStart?: ReactNode;
   title: ReactNode;
   subtitle: ReactNode;
@@ -33,8 +36,7 @@ export function ConversationShell({
   onDrop,
 }: Props) {
   const isMobile = useIsMobile();
-  return (
-    <SessionContext.Provider value={context}>
+  const frame = (
       <div className="rz-chat" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <header className="rz-chat-head">
           {isMobile && <MobileHeaderButtons side="left" />}
@@ -55,6 +57,6 @@ export function ConversationShell({
         </div>
         {overlay}
       </div>
-    </SessionContext.Provider>
   );
+  return context ? <SessionContext.Provider value={context}>{frame}</SessionContext.Provider> : frame;
 }

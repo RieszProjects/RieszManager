@@ -64,6 +64,15 @@ interface LiveSession {
  * `onText(text, interim)`: interim text replaces the previous interim text of the same recording; the final
  * text (possibly empty) replaces it for good. `cancel()` ends a recording and drops whatever it would still deliver.
  */
+/** The browser speech recogniser's error codes, as shown. */
+const SPEECH_ERRORS: Record<string, string> = {
+  "not-allowed": "没有麦克风权限",
+  "service-not-allowed": "浏览器不允许使用语音识别",
+  "audio-capture": "找不到麦克风",
+  network: "语音识别需要联网",
+  "language-not-supported": "不支持这种语言的语音识别",
+};
+
 export function useVoiceInput(
   serverAvailable: boolean | null,
   liveAvailable: boolean,
@@ -82,6 +91,9 @@ export function useVoiceInput(
   const timer = useRef<number | null>(null);
   /** Bumped by cancel(): results of recordings started before it are dropped. */
   const generation = useRef(0);
+  /** A recording is being started (the microphone is opening): another tap must not start a second one. */
+  const starting = useRef(false);
+  const mounted = useRef(true);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
 
@@ -104,11 +116,15 @@ export function useVoiceInput(
     if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
   };
 
-  useEffect(() => () => {
-    stopTimer();
-    recorder.current?.stream.getTracks().forEach((t) => t.stop());
-    recognition.current?.stop();
-    if (live.current) closeLive(live.current);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      stopTimer();
+      recorder.current?.stream.getTracks().forEach((t) => t.stop());
+      recognition.current?.stop();
+      if (live.current) closeLive(live.current);
+    };
   }, []);
 
   /** Upload a finished recording; `fallbackText` (from a stream that failed) is kept if that fails too. */
@@ -150,13 +166,21 @@ export function useVoiceInput(
     recorder.current = rec;
   };
 
+  /** The microphone, or null when it cannot be opened or is no longer wanted once open (cancelled, unmounted). */
   const microphone = async (): Promise<MediaStream | null> => {
+    const mine = generation.current;
+    let stream: MediaStream;
     try {
-      return await openMicrophone();
+      stream = await openMicrophone();
     } catch {
       toast("无法使用麦克风", "error");
       return null;
     }
+    if (!mounted.current || generation.current !== mine) {
+      stream.getTracks().forEach((t) => t.stop());
+      return null;
+    }
+    return stream;
   };
 
   const startServer = async () => {
@@ -306,7 +330,7 @@ export function useVoiceInput(
       else if (interim) onTextRef.current(interim, true);
     };
     r.onerror = (ev) => {
-      if (ev.error !== "aborted" && ev.error !== "no-speech") toast(`语音识别出错：${ev.error}`, "error");
+      if (ev.error !== "aborted" && ev.error !== "no-speech") toast(SPEECH_ERRORS[ev.error] ?? "语音识别出错", "error");
     };
     r.onend = () => {
       setRecording(false);
@@ -328,9 +352,15 @@ export function useVoiceInput(
       recognition.current = null;
       return;
     }
-    if (mode === "live") await startLive();
-    else if (mode === "server") await startServer();
-    else if (mode === "browser") startBrowser();
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      if (mode === "live") await startLive();
+      else if (mode === "server") await startServer();
+      else if (mode === "browser") startBrowser();
+    } finally {
+      starting.current = false;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording, mode]);
 

@@ -52,7 +52,6 @@ export function SuggestMenu({ items, active, onPick, onHover, title, empty }: Pr
           );
         })}
       </div>
-      <div className="rz-suggest-foot"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>Tab</kbd> 补全 <kbd>Enter</kbd> 确认 <kbd>Esc</kbd> 关闭</div>
     </div>
   );
 }

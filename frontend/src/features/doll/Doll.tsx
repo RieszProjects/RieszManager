@@ -158,7 +158,7 @@ function BalanceValues({ balances }: { balances: { amount: number; unit: string 
 
 /** Every quota alike; the one the open session uses is marked and shown in full, the others briefly. */
 function QuotaRows({ list, current }: { list: Quota[]; current: string | null }) {
-  if (!list.length) return <div className="rz-doll-usage dim">没有可查的额度。</div>;
+  if (!list.length) return <div className="rz-doll-usage dim">没有可查的额度</div>;
   return (
     <div className="rz-doll-quotas">
       {list.map((q) => (
@@ -283,7 +283,7 @@ export default function Doll() {
   const sessions = useApp((s) => s.sessions);
   const route = useUi((s) => s.route);
   const navigate = useUi((s) => s.navigate);
-  const { usage, reload } = useUsage();
+  const { usage, failed: usageFailed, reload } = useUsage();
   const { balances, reload: reloadBalances } = useBalances();
   const { limits, reload: reloadLimits } = useLimits();
   // The session being looked at, and the route (subscription or API) it runs on.
@@ -293,7 +293,7 @@ export default function Doll() {
   const current = viewing
     ? sessionRoute(viewedState?.api ?? viewedSummary?.api, viewedState?.harness ?? viewedSummary?.harness)
     : null;
-  const list = useMemo(() => ordered(quotas(usage, limits, balances), current), [usage, limits, balances, current]);
+  const list = useMemo(() => ordered(quotas(usage, limits, balances, usageFailed), current), [usage, limits, balances, usageFailed, current]);
 
   const [pressed, setPressed] = useState(false);
   const [boing, setBoing] = useState(false);

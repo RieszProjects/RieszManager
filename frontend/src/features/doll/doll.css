@@ -15,8 +15,8 @@
 .rz-doll.desktop.side-left { right: auto; left: 0; }
 
 /* Phone: peeking in from a screen edge; the inline transform slides her in and out. */
-.rz-doll.mobile { right: 0; transition: transform 0.34s cubic-bezier(0.3, 0.8, 0.3, 1), top 0.25s ease; }
-.rz-doll.mobile.side-left { right: auto; left: 0; }
+.rz-doll.mobile { right: var(--safe-right); transition: transform 0.34s cubic-bezier(0.3, 0.8, 0.3, 1), top 0.25s ease; }
+.rz-doll.mobile.side-left { right: auto; left: var(--safe-left); }
 .rz-doll.dragging { transition: none; }
 .rz-doll.away .rz-doll-hit { pointer-events: none; }
 
@@ -227,7 +227,6 @@
   margin-bottom: 6px; font-size: 11.5px; letter-spacing: 0.04em; color: var(--text3);
 }
 .rz-doll-sec .rz-doll-usage { margin-top: 6px; padding-top: 0; border-top: 0; }
-.rz-doll-balances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .rz-doll-quotas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
 .rz-doll-quota { min-width: 0; }
 .rz-doll-quota .rz-doll-usage { margin-top: 5px; gap: 6px; }

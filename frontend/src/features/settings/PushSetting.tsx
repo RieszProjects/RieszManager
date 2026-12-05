@@ -6,10 +6,10 @@ import { disablePush, enablePush, pushState, testPush, type PushState } from "@/
 import { toast } from "@/store/ui";
 
 const HINT: Record<PushState, string> = {
-  on: "Claude 等你确认、向你提问、完成运行超过 1 分钟的任务或意外中断时提醒你；你正在看的会话不提醒",
-  off: "Claude 等你确认、向你提问、完成运行超过 1 分钟的任务或意外中断时提醒你；你正在看的会话不提醒",
-  denied: "通知权限被拒绝了：请在浏览器的网站设置里允许通知，然后再打开",
-  unsupported: "这个浏览器不支持推送（iPhone 需要先“添加到主屏幕”，再从主屏幕打开）",
+  on: "会话等待确认、提问、完成长任务或意外中断时提醒",
+  off: "会话等待确认、提问、完成长任务或意外中断时提醒",
+  denied: "通知权限被拒绝，请在浏览器的网站设置里允许",
+  unsupported: "这个浏览器不支持推送（iPhone 需先添加到主屏幕）",
 };
 
 export function PushSetting() {
@@ -27,7 +27,7 @@ export function PushSetting() {
       setState(next);
       if (on && next === "on") toast("推送通知已开启", "success");
     } catch (err) {
-      toast(`开启推送失败：${(err as Error).message}`, "error");
+      toast(`${on ? "开启" : "关闭"}推送失败：${(err as Error).message}`, "error");
       setState(await pushState().catch(() => "off" as const));
     } finally {
       setBusy(false);

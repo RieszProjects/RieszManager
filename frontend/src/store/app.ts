@@ -73,7 +73,14 @@ export const useApp = create<AppStore>((set, get) => ({
     const live: Record<string, LiveInfo> = { ...get().live };
     for (const s of res.sessions) {
       sessions[s.sessionId] = s;
-      if (s.live && !live[s.sessionId]) live[s.sessionId] = s.live;
+      // Processes hosted here: the list is current, while `session_live` events may have been missed (the page
+      // slept, the socket reconnected). Others come with the "live" process list.
+      if (s.live?.hosted || (!s.live && live[s.sessionId]?.hosted)) {
+        if (s.live) live[s.sessionId] = s.live;
+        else delete live[s.sessionId];
+      } else if (s.live && !live[s.sessionId]) {
+        live[s.sessionId] = s.live;
+      }
     }
     set({ sessions, sessionsLoaded: true, live });
   },

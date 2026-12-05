@@ -1,11 +1,14 @@
 import { create } from "zustand";
-import { api } from "@/api/client";
+import { ApiError, api } from "@/api/client";
 import type { AuthState } from "@/api/types";
 
 type Status = "loading" | "anonymous" | "totp" | "authenticated";
 
 interface AuthStore {
   status: Status;
+  /** Why the sign-in went back to the password step (shown there once). */
+  notice: string | null;
+  setNotice: (notice: string | null) => void;
   username: string | null;
   totpEnabled: boolean;
   totpSetupRequired: boolean;
@@ -17,8 +20,12 @@ interface AuthStore {
   markLoggedOut: () => void;
 }
 
+let retryTimer: number | undefined;
+
 export const useAuth = create<AuthStore>((set, get) => ({
   status: "loading",
+  notice: null,
+  setNotice: (notice) => set({ notice }),
   username: null,
   totpEnabled: false,
   totpSetupRequired: false,
@@ -32,10 +39,15 @@ export const useAuth = create<AuthStore>((set, get) => ({
     }),
 
   refresh: async () => {
+    window.clearTimeout(retryTimer);
     try {
       get().apply(await api<AuthState>("auth/state"));
-    } catch {
-      set({ status: "anonymous" });
+    } catch (err) {
+      // Only the server saying so means signed out. Unreachable (offline, restarting, a proxy error): try again,
+      // keeping whatever is shown now.
+      const status = err instanceof ApiError ? err.status : 0;
+      if (status === 401 || status === 403) set({ status: "anonymous" });
+      else retryTimer = window.setTimeout(() => void get().refresh(), 3000);
     }
   },
 

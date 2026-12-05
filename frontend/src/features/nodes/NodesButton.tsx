@@ -17,10 +17,10 @@ export function NodesButton({ sessionId }: { sessionId: string }) {
   const isOpen = dialogSessionId === sessionId;
 
   const title = pending > 0
-    ? `本会话本地电脑（${mine.length} 台已连 · ${pending} 条待审批）`
+    ? `本地电脑（${pending} 条待审批）`
     : mine.length > 0
-      ? `本会话本地电脑（${mine.length} 台已连）`
-      : "接入本地电脑到此会话";
+      ? `本地电脑（已连接 ${mine.length} 台）`
+      : "本地电脑";
 
   return (
     <Tooltip title={title}>

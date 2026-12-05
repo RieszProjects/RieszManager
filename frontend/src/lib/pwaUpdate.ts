@@ -32,6 +32,11 @@ function busyTyping(): boolean {
   return (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && Boolean(el.value);
 }
 
+/** A dialog is open: it may hold what the user has not saved yet (a form, recovery codes shown once). */
+function dialogOpen(): boolean {
+  return Boolean(document.querySelector("body > .MuiModal-root:not(.MuiModal-hidden)"));
+}
+
 export function setupPwaUpdates(): void {
   if (!("serviceWorker" in navigator)) return;
   let resumedAt = performance.now();
@@ -46,7 +51,7 @@ export function setupPwaUpdates(): void {
         void updateSW(true);
       };
       const justResumed = performance.now() - resumedAt < RESUME_WINDOW_MS;
-      if (document.visibilityState === "hidden" || (justResumed && !busyTyping())) apply();
+      if ((document.visibilityState === "hidden" && !dialogOpen()) || (justResumed && !busyTyping() && !dialogOpen())) apply();
       else useAppUpdate.setState({ ready: true, apply });
     },
     onRegisteredSW(_url, registration) {
@@ -59,7 +64,7 @@ export function setupPwaUpdates(): void {
         if (document.visibilityState === "visible") {
           resumedAt = performance.now();
           check();
-        } else if (useAppUpdate.getState().ready) {
+        } else if (useAppUpdate.getState().ready && !dialogOpen()) {
           useAppUpdate.getState().apply();
         }
       });

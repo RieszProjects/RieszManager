@@ -402,7 +402,6 @@ class Harnesses:
             "subagentOf": (self.hub.prefs.get(session_id) or {}).get("subagentOf"),
             "api": rec.get("api"), "handoffFrom": rec.get("handoffFrom"), "handedOffTo": rec.get("handedOffTo"),
             "autoResume": self.hub.auto_resume.view(session_id),
-            "taskStatus": self.hub.task_status.view(session_id) if hasattr(self.hub, "task_status") else None,
         }
 
     def summaries(self, project: str | None = None) -> list[dict[str, Any]]:

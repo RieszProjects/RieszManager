@@ -27,7 +27,8 @@ export function windowName(w: UsageWindow): string {
   const rawScope = /\(([^)]+)\)/.exec(w.label)?.[1];
   const base = w.kind === "session" ? "5 小时" : w.kind === "week" ? "本周" : w.kind === "day" ? "今日" : w.label;
   if (!rawScope || /all models/i.test(rawScope)) return base;
-  const scope = /^(claude\s*(和|and)\s*gpt(\s*(模型|models))?)$/i.test(rawScope.trim()) ? "其他" : rawScope;
+  const only = /^(.+?)\s+only$/i.exec(rawScope.trim());
+  const scope = /^(claude\s*(和|and)\s*gpt(\s*(模型|models))?)$/i.test(rawScope.trim()) ? "其他" : only ? `仅 ${only[1]}` : rawScope;
   return `${base} · ${scope}`;
 }
 
@@ -51,6 +52,7 @@ export function peakWindow(usage: Usage | null): UsageWindow | null {
 
 export function useUsage() {
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const inflight = useRef(false);
 
@@ -60,8 +62,9 @@ export function useUsage() {
     setLoading(true);
     try {
       setUsage(await api<Usage>("usage", { query: refresh ? { refresh: 1 } : {} }));
+      setFailed(false);
     } catch {
-      /* keep the last value; the doll simply shows nothing new */
+      setFailed(true);    // the last value, if any, stays shown
     } finally {
       inflight.current = false;
       setLoading(false);
@@ -89,5 +92,5 @@ export function useUsage() {
     };
   }, [load]);
 
-  return { usage, loading, reload: load };
+  return { usage, failed, loading, reload: load };
 }

@@ -11,10 +11,12 @@
  * has to be pressed twice.
  *
  * Overlays are found in the DOM, so this covers every dialog and menu without
- * each one opting in. Navigating while an overlay is open turns its entry
+ * each one opting in. Two more count as overlays: the floating notes window
+ * and a subagent's conversation opened over a page (Back returns to the page). Navigating while an overlay is open turns its entry
  * into the new page's entry (see takeOverlayEntry), so Back then returns to
  * the page the overlay was opened on.
  */
+import { useNotes } from "@/features/notes/store";
 import { useUi } from "@/store/ui";
 
 const OVERLAYS = "body > .MuiModal-root:not(.MuiModal-hidden), .rz-mdrawer.open";
@@ -27,8 +29,13 @@ let ignorePops = 0;
 let suspended = false;
 let scheduled = false;
 
+function notesOpen(): boolean {
+  const n = useNotes.getState();
+  return n.open && !n.minimized && Boolean(document.querySelector(".rz-notes-win"));
+}
+
 function countOverlays(): number {
-  return document.querySelectorAll(OVERLAYS).length;
+  return document.querySelectorAll(OVERLAYS).length + (notesOpen() ? 1 : 0) + (useUi.getState().subagent ? 1 : 0);
 }
 
 function sync(): void {
@@ -66,6 +73,8 @@ function closeTopmost(): void {
   const ui = useUi.getState();
   if (ui.leftOpen) ui.setLeftOpen(false);
   else if (ui.rightOverlay) ui.setRightOverlay(false);
+  else if (notesOpen()) useNotes.getState().setOpen(false);
+  else if (ui.subagent) ui.openSubagent(null);
 }
 
 function onPopState(): void {
@@ -99,6 +108,9 @@ export function setupBackStack(): void {
   window.addEventListener("popstate", onPopState);
   new MutationObserver(() => scheduleSync()).observe(document.body, { childList: true });
   useUi.subscribe((s, prev) => {
-    if (s.leftOpen !== prev.leftOpen || s.rightOverlay !== prev.rightOverlay) scheduleSync();
+    if (s.leftOpen !== prev.leftOpen || s.rightOverlay !== prev.rightOverlay || Boolean(s.subagent) !== Boolean(prev.subagent)) scheduleSync();
+  });
+  useNotes.subscribe((s, prev) => {
+    if (s.open !== prev.open || s.minimized !== prev.minimized) scheduleSync();
   });
 }

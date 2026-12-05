@@ -1,6 +1,6 @@
 /** Settings: two-factor authentication, signed-in devices, login history, notifications. */
 import { Button, Dialog, DialogContent, IconButton, MenuItem, Switch, Tab, Tabs, TextField } from "@mui/material";
-import { Archive, Download, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { Archive, Download, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
@@ -44,6 +44,9 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
   );
 }
 
+/** Anything other than a 6-digit code is taken for a recovery code (with or without its dash). */
+const isRecoveryCode = (code: string) => !/^\d{6}$/.test(code.trim());
+
 function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
   const [setup, setSetup] = useState<{ secret: string; uri: string; qr: string } | null>(null);
   const [code, setCode] = useState("");
@@ -69,11 +72,12 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
     setBusy(true);
     try {
       const res = await api<{ recoveryCodes: string[] }>("account/totp/confirm", { body: { code } });
+      // The sign-in state is refreshed once the codes have been saved: when two-factor setup is required,
+      // refreshing it now would close this dialog and take the codes with it.
       setCodes(res.recoveryCodes);
       setSetup(null);
       setCode("");
       reload();
-      void refreshAuth();
     } catch (err) {
       toast((err as Error).message, "error");
     } finally {
@@ -84,7 +88,7 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
   const disable = async () => {
     setBusy(true);
     try {
-      await api("account/totp/disable", { body: { code: disableCode, recovery: disableCode.includes("-") } });
+      await api("account/totp/disable", { body: { code: disableCode, recovery: isRecoveryCode(disableCode) } });
       setDisableCode("");
       toast("已关闭两步验证", "success");
       reload();
@@ -99,7 +103,7 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
   const regenerate = async () => {
     setBusy(true);
     try {
-      const res = await api<{ recoveryCodes: string[] }>("account/recovery/regenerate", { body: { code: disableCode } });
+      const res = await api<{ recoveryCodes: string[] }>("account/recovery/regenerate", { body: { code: disableCode, recovery: isRecoveryCode(disableCode) } });
       setCodes(res.recoveryCodes);
       setDisableCode("");
       reload();
@@ -110,7 +114,7 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
     }
   };
 
-  if (codes) return <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />;
+  if (codes) return <RecoveryCodes codes={codes} onDone={() => { setCodes(null); void refreshAuth(); }} />;
 
   if (setup) {
     return (
@@ -145,7 +149,7 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
       </div>
       {data.totpEnabled ? (
         <>
-          <p className="dim">剩余恢复码 {data.recoveryCodesLeft} 个。关闭两步验证或重新生成恢复码需要输入当前验证码（或一个恢复码）。</p>
+          <p className="dim">剩余恢复码 {data.recoveryCodesLeft} 个</p>
           <TextField fullWidth placeholder="验证码或恢复码" value={disableCode} onChange={(e) => setDisableCode(e.target.value.slice(0, 16))} />
           <div className="rz-row-gap">
             <Button variant="outlined" disabled={!disableCode || busy} onClick={regenerate}>重新生成恢复码</Button>
@@ -154,7 +158,7 @@ function TotpSection({ data, reload }: { data: Security; reload: () => void }) {
         </>
       ) : (
         <>
-          <p className="dim">登录时除密码外还需要验证器中的动态验证码。强烈建议启用。</p>
+          <p className="dim">登录时除密码外还需要验证器中的动态验证码。</p>
           <Button variant="contained" disabled={busy} onClick={begin}>开始设置</Button>
         </>
       )}
@@ -263,11 +267,13 @@ function GeneralSection() {
       <DollSettings />
       {installEvent && (
         <div className="rz-settings-row">
-          <div>
-            <div className="rz-settings-title"><Download size={17} /> 安装应用</div>
-            <div className="dim">安装到桌面或主屏幕，像原生应用一样使用</div>
-          </div>
-          <Button variant="outlined" onClick={() => void installEvent.prompt().then(() => setInstallEvent(null))}>安装</Button>
+          <div className="rz-settings-title"><Download size={17} /> 安装应用</div>
+          <Button variant="outlined" onClick={() => {
+            // The browser's install prompt can be shown once: forget it whatever the answer.
+            delete (window as unknown as { __rzInstall?: unknown }).__rzInstall;
+            setInstallEvent(null);
+            void installEvent.prompt().catch(() => undefined);
+          }}>安装</Button>
         </div>
       )}
       <div className="rz-settings-row">
@@ -291,12 +297,18 @@ export function SettingsDialog() {
   const open = useUi((s) => s.settingsOpen);
   const setOpen = useUi((s) => s.setSettingsOpen);
   const forced = useAuth((s) => s.totpSetupRequired);
+  const logout = useAuth((s) => s.logout);
   const isMobile = useIsMobile();
   const [tab, setTab] = useState(0);
   const [data, setData] = useState<Security | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const reload = useCallback(() => {
-    api<Security>("account/security").then(setData).catch((err) => toast((err as Error).message, "error"));
+    setLoadFailed(false);
+    api<Security>("account/security").then(setData).catch((err) => {
+      setLoadFailed(true);
+      toast((err as Error).message, "error");
+    });
   }, []);
 
   useEffect(() => {
@@ -309,7 +321,9 @@ export function SettingsDialog() {
     <Dialog open={visible} onClose={() => !forced && setOpen(false)} fullScreen={isMobile} fullWidth maxWidth="sm">
       <div className="rz-settings-head">
         <span className="display">{forced ? "请先启用两步验证" : "设置"}</span>
-        {!forced && <IconButton size="small" onClick={() => setOpen(false)} aria-label="关闭"><X size={18} /></IconButton>}
+        {forced
+          ? <IconButton size="small" onClick={() => void logout()} aria-label="退出登录"><LogOut size={17} /></IconButton>
+          : <IconButton size="small" onClick={() => setOpen(false)} aria-label="关闭"><X size={18} /></IconButton>}
       </div>
       {!forced && (
         <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: "1px solid var(--line)" }}>
@@ -324,6 +338,11 @@ export function SettingsDialog() {
         {activeTab === 1 && <ApiKeysSection />}
         {activeTab === 2 && data && <TotpSection data={data} reload={reload} />}
         {activeTab === 3 && data && <DevicesSection data={data} reload={reload} />}
+        {(activeTab === 2 || activeTab === 3) && !data && (
+          <div className="rz-center">
+            {loadFailed ? <Button variant="outlined" size="small" onClick={reload}>重试</Button> : <LoaderCircle size={20} className="spin" />}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

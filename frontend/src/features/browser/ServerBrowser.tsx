@@ -84,6 +84,8 @@ export function ServerBrowser() {
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [frameSize, setFrameSize] = useState({ width: 1280, height: 800 });
   const [wsState, setWsState] = useState<"idle" | "connecting" | "open" | "error">("idle");
+  /** Bumped by "retry": connects the screencast again even when nothing else changed. */
+  const [attempt, setAttempt] = useState(0);
   const [wsError, setWsError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -138,6 +140,8 @@ export function ServerBrowser() {
     }
     setWsState("connecting");
     setWsError(null);
+    // A frame of the previous tab must not stay up: clicks on it would land on this tab at the old spots.
+    setFrameSrc(null);
     const ws = new WebSocket(wsUrl(activeTab));
     wsRef.current = ws;
 
@@ -164,13 +168,16 @@ export function ServerBrowser() {
     };
     ws.onerror = () => setWsState("error");
     ws.onclose = () => {
-      if (wsRef.current === ws) wsRef.current = null;
+      if (wsRef.current !== ws) return;     // closed by this effect's cleanup: a new connection takes over
+      wsRef.current = null;
+      setFrameSrc(null);
+      setWsState("error");
     };
     return () => {
-      ws.close();
       if (wsRef.current === ws) wsRef.current = null;
+      ws.close();
     };
-  }, [open, status?.running, activeTab]);
+  }, [open, status?.running, activeTab, attempt]);
 
   const coords = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const img = imgRef.current;
@@ -218,6 +225,7 @@ export function ServerBrowser() {
     const mods = modifiersFrom(e);
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return; // let onPaste handle clipboard text
     e.preventDefault();
+    e.stopPropagation();     // keys typed into the page are the page's: Esc must not also close this dialog
     const vk = SPECIAL_KEYS[e.key];
     if (vk !== undefined) {
       send({ op: "key", type: "rawKeyDown", key: e.key, code: e.code, windowsVirtualKeyCode: vk, modifiers: mods });
@@ -404,7 +412,7 @@ export function ServerBrowser() {
             {wsState === "error" ? (
               <>
                 <div>{wsError || "连接画面失败"}</div>
-                <Button variant="outlined" size="small" onClick={() => void refresh(true)}>重试</Button>
+                <Button variant="outlined" size="small" onClick={() => { setAttempt((n) => n + 1); void refresh(true); }}>重试</Button>
               </>
             ) : (
               <LoaderCircle size={22} className="spin" />

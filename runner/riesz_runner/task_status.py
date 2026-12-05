@@ -346,12 +346,13 @@ class TaskStatusManager:
         os.replace(tmp, self.path)
 
     async def _announce(self, session_id: str) -> None:
+        """Push the session's state (which carries the task status) to its open views.
+
+        Only the session's own state: the session list does not show task status."""
         try:
-            summary = self.hub.session_summary(session_id)
             state = self.hub.session_state(session_id)
         except Exception:  # noqa: BLE001 - session record may not be indexed yet
             return
-        await self.hub.broadcast_global({"ev": "sessions", "sessions": [summary], "removed": []})
         await self.hub.broadcast_session(session_id, {"ev": "state", "state": state})
 
     # ---- checklist CRUD -------------------------------------------------------
