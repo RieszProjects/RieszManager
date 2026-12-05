@@ -64,7 +64,7 @@
 <tr><td>终端会话互通</td><td>支持实时旁观与一键接管宿主机终端里的 Claude Code 会话</td><td>仅管理容器内启动的会话；如需操作宿主机软件可配合 <code>riesz-node</code></td></tr>
 <tr><td>平滑重载与登录</td><td><code>./rieszctl runner reload</code></td><td><code>./rieszctl runner reload</code>（发 <code>SIGHUP</code> 原地重载）；<code>./rieszctl runner shell</code> 进入容器完成订阅登录</td></tr>
 </table></div>
-<p>Docker 隔离模式下，<code>runner</code> 与 <code>backend</code> 通过 Docker 命名卷 <code>runner_run</code> 共享 Unix socket，无需宿主机 socket 挂载；容器内的会话记录、定时唤醒、自动续跑状态与 CLI 凭据均持久化在仓库下的 <code>data/runner/</code> 目录中。构建时可通过 <code>RIESZ_DOCKER_CLAUDE</code>、<code>RIESZ_DOCKER_CODEX</code>、<code>RIESZ_DOCKER_DSH</code>、<code>RIESZ_DOCKER_GEMINI</code>、<code>RIESZ_DOCKER_AGY</code> 与 <code>RIESZ_DOCKER_BROWSER</code> 控制容器内预装的工具。</p>
+<p>Docker 隔离模式下，<code>runner</code> 与 <code>backend</code> 通过 Docker 命名卷 <code>runner_run</code> 共享 Unix socket，无需宿主机 socket 挂载；容器内的会话记录、定时唤醒、自动继续状态与 CLI 凭据均持久化在仓库下的 <code>data/runner/</code> 目录中。构建时可通过 <code>RIESZ_DOCKER_CLAUDE</code>、<code>RIESZ_DOCKER_CODEX</code>、<code>RIESZ_DOCKER_DSH</code>、<code>RIESZ_DOCKER_GEMINI</code>、<code>RIESZ_DOCKER_AGY</code> 与 <code>RIESZ_DOCKER_BROWSER</code> 控制容器内预装的工具。</p>
 
 <h2 id="get-code">获取代码</h2>
 <p>克隆仓库并执行<code>init</code>生成初始配置文件：</p>

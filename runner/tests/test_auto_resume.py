@@ -117,7 +117,7 @@ class AutoResumeLifecycleTest(unittest.IsolatedAsyncioTestCase):
             hub.delivery.send.assert_awaited_once()
             args = hub.delivery.send.await_args.args
             self.assertEqual(args[0], "s1")
-            self.assertIn("自动续跑", args[1])
+            self.assertIn("自动继续", args[1])
 
             # Turn succeeds -> cleared
             await ar2.on_result("s1", {"subtype": "success", "isError": False})

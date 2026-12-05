@@ -182,7 +182,7 @@ function HomeAutoResume() {
   const [cancelling, setCancelling] = useState<Set<string>>(new Set());
   const list = useMemo(
     () => Object.values(sessions)
-      .filter((s) => s.autoResume && !s.handedOffTo)
+      .filter((s) => s.autoResume && !s.autoResume.sentAt && !s.handedOffTo)
       .sort((a, b) => (a.autoResume?.nextAt ?? Infinity) - (b.autoResume?.nextAt ?? Infinity)),
     [sessions],
   );
@@ -205,11 +205,11 @@ function HomeAutoResume() {
 
   return (
     <section className="rz-home-recent rz-home-interrupted">
-      <div className="rz-home-recent-head"><span className="rz-side-label">等待自动续跑</span></div>
+      <div className="rz-home-recent-head"><span className="rz-side-label">等待自动继续</span></div>
       {list.map((s) => {
         const ar = s.autoResume!;
         const proj = projects.find((p) => p.id === s.project)?.name ?? "";
-        const when = ar.sentAt ? "正在尝试继续" : ar.nextAt ? `预计 ${clockTime(ar.nextAt)} 继续` : "等待继续";
+        const when = ar.nextAt ? `预计 ${clockTime(ar.nextAt)} 继续` : "等待继续";
         return (
           <div key={s.sessionId} className="rz-interrupted-row">
             <button type="button" className="rz-interrupted-main" onClick={() => navigate({ view: "session", sessionId: s.sessionId })}>

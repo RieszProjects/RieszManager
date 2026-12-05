@@ -180,15 +180,14 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           </button>
         </div>
       )}
-      {state?.autoResume && (
+      {/* Only while it waits to be sent: once the "carry on" message is in, the activity line shows the work. */}
+      {state?.autoResume && !state.autoResume.sentAt && (
         <div className="rz-auto-resume">
           <RotateCcw size={13} />
           <span className="rz-auto-resume-text">
-            {state.autoResume.sentAt
-              ? "正在尝试自动继续…"
-              : state.autoResume.nextAt
-                ? `${state.autoResume.label}，预计 ${clockTime(state.autoResume.nextAt)} 自动继续`
-                : `${state.autoResume.label}，等待自动继续`}
+            {state.autoResume.nextAt
+              ? `${state.autoResume.label}，预计 ${clockTime(state.autoResume.nextAt)} 自动继续`
+              : `${state.autoResume.label}，等待自动继续`}
           </span>
           <button
             type="button"

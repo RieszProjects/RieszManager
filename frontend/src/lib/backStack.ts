@@ -11,15 +11,19 @@
  * has to be pressed twice.
  *
  * Overlays are found in the DOM, so this covers every dialog and menu without
- * each one opting in. Two more count as overlays: the floating notes window
- * and a subagent's conversation opened over a page (Back returns to the page). Navigating while an overlay is open turns its entry
+ * each one opting in. More count as overlays: the task panel (a non-modal
+ * floating card), the floating notes window and a subagent's conversation
+ * opened over a page (Back returns to the page). Navigating while an overlay is open turns its entry
  * into the new page's entry (see takeOverlayEntry), so Back then returns to
  * the page the overlay was opened on.
  */
 import { useNotes } from "@/features/notes/store";
 import { useUi } from "@/store/ui";
 
-const OVERLAYS = "body > .MuiModal-root:not(.MuiModal-hidden), .rz-mdrawer.open";
+const OVERLAYS = "body > .MuiModal-root:not(.MuiModal-hidden), .rz-mdrawer.open, body > .rz-task-popper";
+
+/** Window event the task panel (features/tasks/TaskButton.tsx) closes on. */
+export const CLOSE_TASK_PANEL = "rz-close-task-panel";
 
 /** History entries we pushed for overlays that are still open (ours, on top of the stack). */
 let depth = 0;
@@ -73,6 +77,7 @@ function closeTopmost(): void {
   const ui = useUi.getState();
   if (ui.leftOpen) ui.setLeftOpen(false);
   else if (ui.rightOverlay) ui.setRightOverlay(false);
+  else if (document.querySelector("body > .rz-task-popper")) window.dispatchEvent(new Event(CLOSE_TASK_PANEL));
   else if (notesOpen()) useNotes.getState().setOpen(false);
   else if (ui.subagent) ui.openSubagent(null);
 }

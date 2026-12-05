@@ -458,17 +458,17 @@ class AutoResume:
 
 def resume_text(entry: dict[str, Any]) -> str:
     if entry.get("cause") == "interrupted":
-        return ("[Riesz Manager 自动续跑] 刚才服务器重启（或运行环境意外停止），你上一轮的工作被打断了，"
+        return ("[Riesz Manager 自动继续] 刚才服务器重启（或运行环境意外停止），你上一轮的工作被打断了，"
                 "当时在跑的命令和后台任务也都停了。请先确认中断前做到了哪一步，然后接着完成。")
     if entry.get("cause") == "exit":
         if "OOM" in (entry.get("message") or ""):
-            return ("[Riesz Manager 自动续跑] 上一轮运行你的进程被系统强制终止（疑似内存不足 OOM），"
+            return ("[Riesz Manager 自动继续] 上一轮运行你的进程被系统强制终止（疑似内存不足 OOM），"
                     "当时在跑的命令、内置子代理和后台任务也都停了。请先检查已完成的部分，注意控制内存占用与并发，然后接着做完。")
         if any(k in (entry.get("message") or "") for k in ("无响应", "无输出", "卡死", "僵尸")):
-            return ("[Riesz Manager 自动续跑] 上一轮进程长时间无任何响应（疑似连接或模型请求卡死），已被看门狗自动重启。"
+            return ("[Riesz Manager 自动继续] 上一轮进程长时间无任何响应（疑似连接或模型请求卡死），已被看门狗自动重启。"
                     "请先检查已完成的部分，确认当前状态后继续完成任务。")
-        return ("[Riesz Manager 自动续跑] 上一轮做到一半，运行你的进程意外退出了，当时在跑的命令和后台任务也都停了。"
+        return ("[Riesz Manager 自动继续] 上一轮做到一半，运行你的进程意外退出了，当时在跑的命令和后台任务也都停了。"
                 "请先确认做到了哪一步，然后接着做完。")
     detail = f"（{entry['message']}）" if entry.get("message") else ""
-    return (f"[Riesz Manager 自动续跑] 上一轮因为{describe(entry)}没做完{detail}，现在可以继续了。"
+    return (f"[Riesz Manager 自动继续] 上一轮因为{describe(entry)}没做完{detail}，现在可以继续了。"
             "请从中断的地方接着做；如果其实已经做完了，简短说一下结果就行。")
