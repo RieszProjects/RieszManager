@@ -2,9 +2,9 @@
  * A session's task status and its acceptance standards, kept by the agent with the riesz task tools
  * (runner/riesz_runner/task_status.py). Read-only here.
  *
- * The standards are general: the agent answers every one of them each time it marks a task done. Each standard
- * always shows what it requires; once the task is done, the agent's answer for this time follows in its own block,
- * so the two are never shown in the same place.
+ * The standards are general: the agent answers every one of them each time it marks a task done. The panel always
+ * lists the current standards (they may change after a task is done), each with what it requires; when the task is
+ * done, a standard answered at that time also shows the answer in its own block. One added since has none yet.
  */
 import { Circle, CircleCheck, ListChecks } from "lucide-react";
 import type { TaskStatusInfo } from "@/api/types";
@@ -16,16 +16,15 @@ interface Row {
   title: string;
   /** What the standard requires (its own description). */
   requirement: string;
-  /** How the agent says this piece of work met it (only once marked done). */
+  /** How the agent said the work met it when it last marked the task done; null: not answered then. */
   answer: string | null;
 }
 
 export function TaskPanel({ task }: { task: TaskStatusInfo }) {
-  // Done: the standards as they were when it was marked done, with the answers given then.
-  const rows: Row[] =
-    task.status === "completed"
-      ? (task.checklistCompletions ?? []).map((c) => ({ id: c.id, title: c.title, requirement: c.description ?? "", answer: c.how }))
-      : (task.checklist ?? []).map((it) => ({ id: it.id, title: it.title, requirement: it.description, answer: null }));
+  const answers = new Map(task.status === "completed" ? (task.checklistCompletions ?? []).map((c) => [c.id, c.how]) : []);
+  const rows: Row[] = (task.checklist ?? []).map((it) => ({
+    id: it.id, title: it.title, requirement: it.description, answer: answers.get(it.id) ?? null,
+  }));
   return (
     <section className={`rz-task-panel status-${task.status}`} aria-label="任务">
       <div className="rz-task-head">
