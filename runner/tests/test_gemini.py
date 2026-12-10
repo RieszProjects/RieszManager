@@ -26,6 +26,17 @@ class ToolInputTest(unittest.TestCase):
         self.assertEqual(tool_input({"kind": "edit", "content": [{"type": "diff", "path": "/b", "oldText": None, "newText": "new"}]}),
                          ("Write", {"file_path": "/b", "content": "new"}))
         self.assertEqual(tool_input({"kind": "read", "title": "ReadFile", "locations": [{"path": "/c"}]})[0], "Read")
+
+    def test_mcp_call_through_a_generic_tool(self):
+        # Antigravity 1.5.27: an MCP call is its own call_mcp_tool, marked "execute"; it must not become a shell command.
+        call = {"kind": "execute", "title": "MCP Tool send_file", "name": "call_mcp_tool",
+                "rawInput": {"ServerName": "riesz", "ToolName": "send_file", "Arguments": {"path": "/tmp/a.png", "caption": "c"}}}
+        self.assertEqual(tool_input(call), ("mcp__riesz__send_file", {"path": "/tmp/a.png", "caption": "c"}))
+        # Its own transcript keeps the arguments as a JSON string.
+        call["rawInput"] = {**call["rawInput"], "Arguments": '{"path": "/tmp/b.png"}'}
+        self.assertEqual(tool_input(call), ("mcp__riesz__send_file", {"path": "/tmp/b.png"}))
+        # Without both names it is not taken for an MCP call.
+        self.assertEqual(tool_input({"kind": "execute", "title": "ls", "rawInput": {"ToolName": "x"}})[0], "Bash")
         self.assertEqual(tool_input({"kind": "other", "title": "GoogleSearch"}), ("GoogleSearch", {"title": "GoogleSearch"}))
 
 

@@ -192,6 +192,24 @@ def _elicitation_content(fields: list[dict[str, Any]], answers: dict[str, Any]) 
     return content
 
 
+def _mcp_call(call_name: str, raw: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """An MCP tool call an agent reports through a generic tool of its own, as `mcp__<server>__<tool>` with the
+    tool's own arguments. Antigravity (1.5.27) does this with `call_mcp_tool` {ServerName, ToolName, Arguments}
+    and marks it `execute`, which would otherwise make it a shell command without its arguments."""
+    server, tool = raw.get("ServerName"), raw.get("ToolName")
+    if not (isinstance(server, str) and server and isinstance(tool, str) and tool):
+        return None
+    if call_name and call_name != "call_mcp_tool":
+        return None
+    args = raw.get("Arguments")
+    if isinstance(args, str):           # its own transcript keeps them as a JSON string
+        try:
+            args = json.loads(args)
+        except ValueError:
+            args = {"Arguments": args}
+    return f"mcp__{server}__{tool}", args if isinstance(args, dict) else {}
+
+
 def tool_input(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """(tool name, input) for an ACP tool call, shaped like the web app's tool cards."""
     kind = call.get("kind") or "other"
@@ -203,6 +221,9 @@ def tool_input(call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         if isinstance(raw.get("questions"), list):
             return "AskUserQuestion", {"questions": _normalize_questions(raw["questions"])}
         return "AskUserQuestion", {"questions": []}
+    mcp = _mcp_call(call_name, raw)
+    if mcp is not None:
+        return mcp
     locations = [loc.get("path") for loc in call.get("locations") or () if isinstance(loc, dict) and loc.get("path")]
     diffs = [c for c in call.get("content") or () if isinstance(c, dict) and c.get("type") == "diff"]
     if kind == "execute":
