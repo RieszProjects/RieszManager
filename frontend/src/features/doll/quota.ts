@@ -7,6 +7,7 @@ import { api } from "@/api/client";
 import { harnessMeta } from "@/lib/harnesses";
 import type { Balance, Balances } from "./balances";
 import type { Usage, UsageWindow } from "./usage";
+import { orderWindows } from "./windowOrder";
 
 export const CLAUDE_ROUTE = "anthropic:subscription";
 
@@ -64,9 +65,9 @@ export function quotas(usage: Usage | null, limits: SubscriptionLimits[] | null,
                ...(usageFailed ? { error: "查询失败" } : {}) });
   }
   else if (usage.plan !== "api")
-    out.push({ id: CLAUDE_ROUTE, route: CLAUDE_ROUTE, label: "Claude 订阅", windows: usage.windows, limited: Boolean(usage.limited),
+    out.push({ id: CLAUDE_ROUTE, route: CLAUDE_ROUTE, label: "Claude 订阅", windows: orderWindows(usage.windows), limited: Boolean(usage.limited),
                error: usage.windows.length ? null : usage.error ?? "没有拿到用量数据" });
-  for (const l of limits ?? []) out.push({ id: l.id, route: l.id, label: l.label, windows: l.windows, limited: l.limited, error: l.error });
+  for (const l of limits ?? []) out.push({ id: l.id, route: l.id, label: l.label, windows: l.windows && orderWindows(l.windows), limited: l.limited, error: l.error });
   for (const p of balances?.providers ?? [])
     out.push({ id: `balance:${p.id}`, route: BALANCE_ROUTES[p.id] ?? null, label: p.label, balances: p.balances, error: p.error });
   return out;
