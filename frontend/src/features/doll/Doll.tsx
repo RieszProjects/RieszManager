@@ -116,11 +116,9 @@ function WindowRows({ windows, compact }: { windows: UsageWindow[]; compact: boo
           );
         return (
           <div key={w.label} className={`rz-doll-window ${level}`}>
-            <div className="rz-doll-window-head">
-              <span>{windowName(w)}</span>
-              <span className="mono">{Math.round(w.percent)}%</span>
-            </div>
+            <span className="rz-doll-window-name">{windowName(w)}</span>
             <div className="rz-doll-meter"><span style={{ width: `${Math.min(100, w.percent)}%` }} /></div>
+            <span className="mono">{Math.round(w.percent)}%</span>
             {reset && <div className="rz-doll-reset dim">{reset} 重置</div>}
           </div>
         );
