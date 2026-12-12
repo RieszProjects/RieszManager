@@ -459,7 +459,12 @@ class Harnesses:
                 login = await self.hub.credentials.subscription(provider, self.hub.bins())
                 return list((login or {}).get("models") or [])
             if harness == "codex" and provider == "openai":
-                cached = self._models.get(f"codex:{route}")
+                # The list is Codex's own: an updated codex (another binary) may list new models at once.
+                codex_bin = self.bin("codex") or "codex"
+                with contextlib.suppress(OSError):
+                    codex_bin = f"{codex_bin}@{os.stat(os.path.realpath(shutil.which(codex_bin) or codex_bin)).st_mtime}"
+                key = f"codex:{route}:{codex_bin}"
+                cached = self._models.get(key)
                 if cached and time.time() - cached[0] < MODELS_TTL:
                     return cached[1]
                 driver = self.drivers.get(session_id or "")
@@ -469,7 +474,7 @@ class Harnesses:
                     models = await probe_models(self.bin("codex") or "codex", str(self.cfg.workspace_root),
                                                 await self._env("codex", route))
                 if models:
-                    self._models[f"codex:{route}"] = (time.time(), models)
+                    self._models[key] = (time.time(), models)
                 return models
             models = await self.hub.credentials.models(provider)
         except CredentialError as exc:
