@@ -39,10 +39,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   const toggleLeft = useUi((s) => s.toggleDesktopLeft);
   const contextProject = useUi((s) => s.contextProject);
 
-  if (isMobile) {
-    return (
-      <div className="rz-shell mobile">
-        <main className="rz-main">{children}</main>
+  // One tree for every width: <main> keeps its place, so crossing the phone breakpoint (resizing, rotating) does not
+  // remount the open view and lose what it holds (attachments, the draft's model, the scroll position).
+  return (
+    <div
+      className={`rz-shell${isMobile ? " mobile" : ""}`}
+      style={isMobile ? undefined : { gridTemplateColumns: `${collapsed ? "56px" : `${layout.sidebarWidth}px`} minmax(0, 1fr)` }}
+    >
+      {!isMobile && (collapsed ? <Rail /> : <Sidebar onCollapse={toggleLeft} />)}
+      <main className="rz-main">{children}</main>
+      {isMobile ? (
         <MobileDrawers
           left={<Sidebar />}
           right={<RightPanel onClose={() => setRightOverlay(false)} />}
@@ -52,27 +58,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           onLeft={setLeftOpen}
           onRight={setRightOverlay}
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="rz-shell" style={{ gridTemplateColumns: `${collapsed ? "56px" : `${layout.sidebarWidth}px`} minmax(0, 1fr)` }}>
-      {collapsed ? <Rail /> : <Sidebar onCollapse={toggleLeft} />}
-      <main className="rz-main">{children}</main>
-      {!isWide && (
-        // Medium widths: the same floating card, opened over the content below the header.
-        <Drawer
-          anchor="right"
-          open={rightOverlay && Boolean(contextProject)}
-          onClose={() => setRightOverlay(false)}
-          slotProps={{
-            paper: { className: "rz-right-overlay-paper", sx: { width: layout.rightPanelWidth } },
-            backdrop: { sx: { background: "rgba(0, 0, 0, 0.18)" } },
-          }}
-        >
-          <RightPanel variant="floating" onClose={() => setRightOverlay(false)} />
-        </Drawer>
+      ) : (
+        !isWide && (
+          // Medium widths: the same floating card, opened over the content below the header.
+          <Drawer
+            anchor="right"
+            open={rightOverlay && Boolean(contextProject)}
+            onClose={() => setRightOverlay(false)}
+            slotProps={{
+              paper: { className: "rz-right-overlay-paper", sx: { width: layout.rightPanelWidth } },
+              backdrop: { sx: { background: "rgba(0, 0, 0, 0.18)" } },
+            }}
+          >
+            <RightPanel variant="floating" onClose={() => setRightOverlay(false)} />
+          </Drawer>
+        )
       )}
     </div>
   );
