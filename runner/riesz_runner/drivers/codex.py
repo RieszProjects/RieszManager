@@ -47,6 +47,17 @@ log = logging.getLogger(__name__)
 
 CLIENT_INFO = {"name": "riesz-manager", "title": "Riesz Manager", "version": "1"}
 
+# Codex's catalog lists GPT-6.3 Astra's window as 272,000 (the pricing tier); the API takes 1.05M. 400k is the
+# practical setting: past the 272k tier where rates double, short of where long-context recall falls off.
+# app-server takes no per-turn window, so it is passed as a `-c` override when the process starts.
+CONTEXT_WINDOWS = {"gpt-6.3-astra": 400000}
+
+
+def context_window_args(model: str | None) -> list[str]:
+    """`-c model_context_window=...` for a model whose window we raise (None: Codex's default, GPT-6.3 Astra)."""
+    window = CONTEXT_WINDOWS.get(model or "gpt-6.3-astra")
+    return ["-c", f"model_context_window={window}"] if window else []
+
 MODES = [
     Mode("read-only", "只读", "readonly", "只能读文件；改文件或联网要先问你"),
     Mode("auto", "自动", "auto", "可以改工作区里的文件、运行命令；越出工作区或要联网时先问你"),
@@ -221,6 +232,7 @@ class CodexDriver(Driver):
         env = dict(self.env if self.env is not None else os.environ)
         env.pop("RUNNER_TOKEN", None)
         provider, extra = codex_provider(self.api)
+        extra = [*extra, *context_window_args(self.model)]
         for server in self.all_tools:
             extra = [*extra, *self.mount_tools(server)]
         self.peer = JsonRpcPeer([self.codex, "app-server", *extra], cwd=self.cwd, env=env, version=False,

@@ -403,7 +403,8 @@ async def _check_model(call: Call, harness: str, wanted: Any) -> str | None:
         if key in (str(m.get("value") or "").lower(), str(m.get("displayName") or "").strip().lower()):
             return str(m.get("value"))
     # Claude Code also takes any full model id and an alias with a variant ("opus[1m]").
-    if harness == "claude" and (key.startswith("claude-") or key.split("[")[0] in {str(m.get("value")).lower() for m in models}):
+    aliases = {str(m.get("value") or "").lower().split("[")[0] for m in models}
+    if harness == "claude" and (key.startswith("claude-") or key.split("[")[0] in aliases):
         return name
     listing = "\n".join(f"- {_model_line(m)}" for m in models)
     raise ToolError(f"{_harness_label(harness)} 没有模型「{name}」。可用的模型 ID：\n{listing}\n不写 model 就用默认模型。")

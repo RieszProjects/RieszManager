@@ -266,10 +266,6 @@ class SendTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(m["supportedEffortLevels"] for m in models))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CompactPointTest(unittest.TestCase):
     def test_compact_point_from_the_reported_window(self):
         from riesz_runner.drivers.codex import codex_compact_at
@@ -277,4 +273,16 @@ class CompactPointTest(unittest.TestCase):
         self.assertEqual(codex_compact_at(258400), 244800)
         self.assertIsNone(codex_compact_at(None))
         self.assertIsNone(codex_compact_at(0))
+
+
+class ContextWindowTest(unittest.TestCase):
+    def test_astra_is_raised_to_400k_other_models_keep_their_own(self):
+        from riesz_runner.drivers.codex import context_window_args
+        self.assertEqual(context_window_args(None), ["-c", "model_context_window=400000"])
+        self.assertEqual(context_window_args("gpt-6.3-astra"), ["-c", "model_context_window=400000"])
+        self.assertEqual(context_window_args("gpt-6.2-sol"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
 
