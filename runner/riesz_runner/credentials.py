@@ -289,8 +289,15 @@ def agy_models(out: str) -> list[dict[str, Any]]:
             continue
         model_id = line.split()[0]
         if re.fullmatch(r"[A-Za-z0-9._:/-]{2,100}", model_id):
-            rest = line[len(model_id):].strip(" -–—()")
-            models.append({"value": model_id, "displayName": rest or model_id})
+            # "id<TAB>Gemini 4 Neon (High)" (agy 1.5.x) or "id  Name (default)" or "id - Name": the parentheses of
+            # a name are part of it; only a trailing "(default)" marks the default model.
+            rest = re.sub(r"^[\s\-–—]+", "", line[len(model_id):]).strip()
+            default = bool(re.search(r"\(default\)\s*$", rest, re.I))
+            rest = re.sub(r"\s*\(default\)\s*$", "", rest, flags=re.I).strip()
+            entry: dict[str, Any] = {"value": model_id, "displayName": rest or model_id}
+            if default:
+                entry["isDefault"] = True
+            models.append(entry)
     return models
 
 

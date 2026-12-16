@@ -50,7 +50,7 @@ interface Props {
   model?: string | null;
   hosted: boolean;
   /** Other harnesses report the size and window themselves (undefined: a Claude Code session). */
-  live?: { used: number; window: number | null } | null;
+  live?: { used: number; window: number | null; compactAt?: number | null } | null;
 }
 
 export function ContextMeter({ sessionId, model, hosted, live }: Props) {
@@ -84,7 +84,11 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
     // size.model only matters for the first fetch of a key, so it is not a dependency.
   }, [key, sessionId, reported]);
 
-  const shown = live !== undefined ? (live?.window ? { maxTokens: live.window, autocompactBuffer: 0 } : null) : limits;
+  const shown = live !== undefined
+    ? (live?.window
+      ? { maxTokens: live.window, autocompactBuffer: live.compactAt && live.compactAt < live.window ? live.window - live.compactAt : 0 }
+      : null)
+    : limits;
   if (!shown) return null;
   const threshold = Math.max(1, shown.maxTokens - shown.autocompactBuffer);
   const justCompacted = live === undefined && size.tokens === null && size.compactions > 0; // compacted, size not recorded
@@ -102,7 +106,10 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
         <>
           <div><b>上下文已用 {pct}%</b></div>
           <div className="dim">{fmt(used)} / {fmt(threshold)} tokens</div>
-          <div className="dim">{ratio >= 1 ? "即将自动压缩" : `距离自动压缩还有 ${fmt(threshold - used)}`}</div>
+          {/* Harnesses that report only their window: where they compact is not known, only where the window ends. */}
+          {live !== undefined && !live?.compactAt
+            ? <div className="dim">{ratio >= 1 ? "即将达到上下文上限" : `距离上下文上限还有 ${fmt(threshold - used)}`}</div>
+            : <div className="dim">{ratio >= 1 ? "即将自动压缩" : `距离自动压缩还有 ${fmt(threshold - used)}`}</div>}
         </>
       )}
     </div>

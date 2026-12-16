@@ -372,7 +372,8 @@ export interface SessionState {
   modes?: HarnessMode[];
   capabilities?: HarnessCapabilities;
   api?: string | null;
-  context?: { used: number; window: number | null } | null;
+  /** Other harnesses' own report; `compactAt`: where it compacts by itself, when known (else at the window). */
+  context?: { used: number; window: number | null; compactAt?: number | null } | null;
   keepAlive?: boolean;
   /** Scheduled auto-resume after a recoverable turn failure. */
   autoResume?: AutoResumeInfo | null;

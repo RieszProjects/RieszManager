@@ -373,6 +373,55 @@ def _parse_effort(harness: str, value: Any) -> str | None:
     return effort
 
 
+async def _models_of(call: Call, harness: str) -> list[dict[str, Any]]:
+    """The models a new session of `harness` can use on its own login, as the web app lists them (empty: unknown)."""
+    try:
+        if harness == "claude":
+            return list((await call.api("GET", "/v1/commands")).get("models") or [])
+        return list(await call.hub.harnesses.models(harness=harness))
+    except Exception:  # noqa: BLE001 - an unknown list only means a model name cannot be checked
+        return []
+
+
+def _model_line(m: dict[str, Any]) -> str:
+    name = str(m.get("displayName") or "").strip()
+    value = str(m.get("value") or "")
+    return f"{value}" + (f"（{name}）" if name and name != value else "") + ("，默认" if m.get("isDefault") else "")
+
+
+async def _check_model(call: Call, harness: str, wanted: Any) -> str | None:
+    """The model id to start `harness` with: `wanted` as an id or display name of one it offers.
+    A name it does not offer is refused with the list, rather than failing once the session runs."""
+    name = str(wanted or "").strip()
+    if not name:
+        return None
+    models = await _models_of(call, harness)
+    if not models:
+        return name
+    key = name.lower()
+    for m in models:
+        if key in (str(m.get("value") or "").lower(), str(m.get("displayName") or "").strip().lower()):
+            return str(m.get("value"))
+    # Claude Code also takes any full model id and an alias with a variant ("opus[1m]").
+    if harness == "claude" and (key.startswith("claude-") or key.split("[")[0] in {str(m.get("value")).lower() for m in models}):
+        return name
+    listing = "\n".join(f"- {_model_line(m)}" for m in models)
+    raise ToolError(f"{_harness_label(harness)} 没有模型「{name}」。可用的模型 ID：\n{listing}\n不写 model 就用默认模型。")
+
+
+async def model_list(call: Call, a: dict[str, Any]) -> str:
+    wanted = str(a.get("harness") or "").strip()
+    harnesses = [wanted] if wanted else list(HARNESS_IDS)
+    out = []
+    for h in harnesses:
+        if h != "claude" and h not in HARNESSES:
+            raise ToolError(f"harness 是 {'、'.join(HARNESS_IDS)} 之一")
+        models = await _models_of(call, h)
+        body = "\n".join(f"- {_model_line(m)}" for m in models) if models else "- （拿不到列表：这个工具没登录或没配置密钥）"
+        out.append(f"{_harness_label(h)}（harness={h}）：\n{body}")
+    return "\n\n".join(out) + "\n\n给 subagent_start / session_new 的 model 写上面的 ID；不写就用默认模型。"
+
+
 async def session_new(call: Call, a: dict[str, Any]) -> str:
     text = str(a.get("message") or "").strip()
     if not text:
@@ -383,9 +432,11 @@ async def session_new(call: Call, a: dict[str, Any]) -> str:
     harness = str(a.get("harness") or "claude")
     effort = _parse_effort(harness, a.get("effort"))
     body: dict[str, Any] = {"cwd": cwd, "text": text, "startedBy": call.session_id}
-    for key, field in (("harness", "harness"), ("model", "model")):
-        if a.get(key):
-            body[field] = str(a[key])
+    if a.get("harness"):
+        body["harness"] = str(a["harness"])
+    model = await _check_model(call, harness, a.get("model"))
+    if model:
+        body["model"] = model
     if effort:
         body["effort"] = effort
     if a.get("keep_running"):
@@ -591,9 +642,12 @@ def _announce(hub: Hub, sid: str) -> None:
     _keep(asyncio.get_running_loop().create_task(hub.broadcast_global({"ev": "sessions", "sessions": [summary], "removed": []})))
 
 
-def _harness_name(hub: Hub, sid: str) -> str:
-    harness = hub.harnesses.harness_of(sid) or "claude"
+def _harness_label(harness: str) -> str:
     return "Claude Code" if harness == "claude" else HARNESSES[harness].name
+
+
+def _harness_name(hub: Hub, sid: str) -> str:
+    return _harness_label(hub.harnesses.harness_of(sid) or "claude")
 
 
 async def _last_reply_item(hub: Hub, sid: str, *, include_error: bool = False) -> tuple[str | None, str]:
@@ -1159,7 +1213,8 @@ async def subagent_start(call: Call, a: dict[str, Any]) -> str:
     mode = hub._closest_mode(harness, hub._mode_tier(caller, summary))
     wait = a.get("wait", True) is not False
     text = SUBAGENT_PREFACE.format(name=_harness_name(hub, caller), caller=caller[:8], task=task)
-    child = await _start_child(call, harness, text, task, mode=mode, model=a.get("model") or None,
+    model = await _check_model(call, harness, a.get("model"))
+    child = await _start_child(call, harness, text, task, mode=mode, model=model,
                                effort=effort, directory=a.get("directory"), sync_wait=wait)
     reply = await _reply_when_done(call, child, wait, "子代理")
     return f"子代理 {child[:8]}（{_harness_name(hub, child)}）：\n\n{reply}\n\n（接着跟它说话用 subagent_send，agent_id={child[:8]}）"
@@ -1304,6 +1359,11 @@ _EFFORT = {
 }
 
 TOOLS: list[Tool] = [
+    Tool("model_list",
+         "列出各个工具（harness）当前可用的模型 ID 和默认模型，给 subagent_start / session_new 的 model 参数用。"
+         "不写 harness 就列出全部。",
+         {"harness": {"type": "string", "enum": list(HARNESS_IDS), "description": "只看这个工具的（可选）"}},
+         model_list, read_only=True),
     Tool("subagent_start",
          "开一个子代理：用指定的工具（claude=Claude Code、codex、dsh=DeepSeek Harness、gemini=Gemini CLI、antigravity）"
          "开一个会话替你做一件事，等它这一轮做完把回复交给你。它显示在你的子代理列表里，权限和你一样宽松。"
@@ -1311,7 +1371,7 @@ TOOLS: list[Tool] = [
          "网页操作请直接使用已挂载的 browser 工具，不要用 subagent_start 开浏览器子代理。",
          {"task": {"type": "string", "description": "交给它的事，写清楚背景、要求和要交回什么"},
           "harness": {"type": "string", "enum": list(HARNESS_IDS), "description": "用哪个工具（默认 claude）"},
-          "model": {"type": "string", "description": "模型（不写就用该工具的默认）"},
+          "model": {"type": "string", "description": "模型 ID，用 model_list 查各工具可用的 ID；不确定就不写（用该工具的默认模型），不要猜"},
           "effort": _EFFORT,
           "directory": {"type": "string", "description": "工作目录（默认是你的）"},
           "wait": {"type": "boolean", "description": "是否等它做完（默认 true）"}},
@@ -1448,7 +1508,7 @@ TOOLS: list[Tool] = [
           "directory": {"type": "string", "description": "工作目录（默认是你自己的）"},
           "harness": {"type": "string", "enum": ["claude", "codex", "dsh", "gemini", "antigravity"],
                       "description": "用哪个工具（默认 claude，即 Claude Code）"},
-          "model": {"type": "string"},
+          "model": {"type": "string", "description": "模型 ID，用 model_list 查；不确定就不写（用默认模型），不要猜"},
           "effort": _EFFORT,
           "keep_running": {"type": "boolean", "description": "设为常驻（空闲时不关闭）"}},
          session_new, required=("message",)),

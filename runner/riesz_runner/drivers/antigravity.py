@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .acp import AcpDriver
-from .base import Capabilities, Mode
+from .base import BYPASS, Capabilities, Mode, most_permissive
 from .jsonrpc import JsonRpcError
 
 FILE_TOKEN_PATH = Path("~/.gemini/antigravity-cli/antigravity-oauth-token")
@@ -80,6 +80,21 @@ class AntigravityDriver(AcpDriver):
 
     def _env(self) -> dict[str, str]:
         return agy_env(super()._env())
+
+    # agy modes whose commands run in its terminal sandbox: no network, a read-only home (~/.bashrc unreadable,
+    # so variables a login shell sets are missing), a read-only .git. A session asked to run with full access
+    # must not end up there.
+    SANDBOXED_MODES = frozenset({"auto"})
+
+    def _native(self, mode: str | None) -> str | None:
+        """Full access (BYPASS) on agy's most permissive mode that does not sandbox commands: every request it
+        makes is approved here anyway, so nothing is asked, and commands keep the network and the home folder."""
+        if mode == BYPASS.id:
+            free = [m for m in self._modes if m.id != BYPASS.id and m.id not in self.SANDBOXED_MODES]
+            base = most_permissive(free)
+            if base is not None:
+                return base.id
+        return super()._native(mode)
 
     def wakeup_after(self, name: str, inp: dict[str, Any]) -> float | None:
         """Its schedule tool ("Run schedule", DurationSeconds): it wakes itself up after that long."""

@@ -174,6 +174,18 @@ def plan_item(key: str, plan: list[dict[str, Any]], explanation: str | None) -> 
     return assistant_item(key, [block])
 
 
+def codex_compact_at(window: Any) -> int | None:
+    """Where Codex compacts a thread on its own, from the window it reports.
+
+    It reports the model's context window times its usable share (`effective_context_window_percent`, 95 unless the
+    model says otherwise) and compacts at 90% of the full window when no lower limit is configured
+    (codex-rs/protocol/src/openai_models.rs: usable_context_window, auto_compact_token_limit). So with the default
+    share the point is 90/95 of the reported window: 258.4k reported for a 272k model, compaction at 244.8k."""
+    if not isinstance(window, (int, float)) or window <= 0:
+        return None
+    return int(window * 90 / 95)
+
+
 class CodexDriver(Driver):
     harness = "codex"
     capabilities = Capabilities(steer=True, approve_for_session=True, user_questions=True, rate_limits=True)
@@ -420,8 +432,9 @@ class CodexDriver(Driver):
         elif method == "thread/tokenUsage/updated":
             usage = p.get("tokenUsage") or {}
             last = usage.get("last") or {}
+            window = usage.get("modelContextWindow")
             self.context = {"used": (last.get("inputTokens") or 0) + (last.get("outputTokens") or 0),
-                            "window": usage.get("modelContextWindow")}
+                            "window": window, "compactAt": codex_compact_at(window)}
         elif method == "account/rateLimits/updated":
             self.rate_limits = p.get("rateLimits")
             await self.emit({"ev": "rate_limit", "info": self.rate_limits})

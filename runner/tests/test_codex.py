@@ -268,3 +268,13 @@ class SendTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactPointTest(unittest.TestCase):
+    def test_compact_point_from_the_reported_window(self):
+        from riesz_runner.drivers.codex import codex_compact_at
+        # A 272k model: Codex reports 95% (258,400) and compacts at 90% (244,800).
+        self.assertEqual(codex_compact_at(258400), 244800)
+        self.assertIsNone(codex_compact_at(None))
+        self.assertIsNone(codex_compact_at(0))
+

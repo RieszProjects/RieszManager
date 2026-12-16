@@ -28,7 +28,7 @@ export function mcpParts(name: string): { server: string; tool: string } | null 
 
 /** Riesz Manager's own tools (runner/riesz_runner/tools.py), the same under every harness. */
 const RIESZ_LABELS: Record<string, string> = {
-  subagent_start: "子代理", subagent_send: "发给子代理", browser_task: "浏览器任务", send_file: "发送文件",
+  subagent_start: "子代理", subagent_send: "发给子代理", model_list: "查看模型", browser_task: "浏览器任务", send_file: "发送文件",
   note_write: "写便签", note_list: "查看便签", note_delete: "删除便签",
   task_status_set: "任务状态", task_status_get: "查看任务状态",
   task_checklist_list: "查看验收清单", task_checklist_add: "添加验收项", task_checklist_update: "修改验收项", task_checklist_remove: "删除验收项",

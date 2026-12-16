@@ -208,6 +208,7 @@ rieszctl session schedule pause ID       # 暂停；resume 重新打开，run �
 <div class="wrap"><table style="--first-col: 10em">
 <tr><th>工具</th><th>作用</th></tr>
 <tr><td><code>subagent_start</code>、<code>subagent_send</code></td><td>开一个子代理：用指定的工具（Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity都行）开一个会话替它做事，等这一轮做完把回复交回来；之后可以接着跟它说话。子代理的权限和发起它的会话一样宽松，不单独出现在会话列表里，而是挂在发起会话的子代理列表下（流程图标，带工具名），点开即可查看完整只读过程。最多等8分钟，超过的话做完后回复作为一条消息发回去；若遇瞬时故障会先自动快速重试。子代理不能再开子代理。</td></tr>
+<tr><td><code>model_list</code></td><td>列出各个工具当前可用的模型 ID 和默认模型。<code>subagent_start</code>、<code>session_new</code> 的 <code>model</code> 参数要写这里列出的 ID（或显示名）；写错会被拒绝并附上可用列表，不写就用默认模型。</td></tr>
 <tr><td><code>send_file</code></td><td>把文件发给你：图片直接显示在对话里，其他文件显示成卡片，点开在文件查看器里看，也可以下载。每次发送会保留独立内容快照，原文件后续覆盖修改或同名重发都不会串图或缓存错乱。</td></tr>
 <tr><td><code>note_write</code>、<code>note_list</code>、<code>note_delete</code></td><td>在会话顶栏的<a href="#notes">浮动便签窗</a>里创建、更新、列出或删除精简便签，适合固定展示待办、待审阅报告或关键参数。</td></tr>
 <tr><td><code>task_status_set</code>、<code>task_status_get</code></td><td>设置或查看当前会话的任务状态（<code>working</code> 工作中、<code>completed</code> 已完成、<code>interrupted</code> 未完成而中断，必须附理由）。每次设为 <code>completed</code> 都必须通过 <code>checklist_completions</code> 对验收标准清单的每一条重新说明这一次是怎样满足的，之前答过的不算数，漏答或留空会被拒绝；设为 <code>interrupted</code> 超过设定时长（默认 15 分钟）且用户未发来新消息时，系统会自动发一次复核提醒（不会重复发送），提醒内容与时长均可在配置中自定义。</td></tr>

@@ -54,6 +54,17 @@ class SignInTest(unittest.IsolatedAsyncioTestCase):
 class BypassTest(unittest.IsolatedAsyncioTestCase):
     """Antigravity has no mode that approves everything: Riesz Manager's rz-bypass approves for it."""
 
+    def test_full_access_never_lands_on_the_sandboxed_mode(self):
+        # With the terminal sandbox available agy offers "auto", whose commands have no network and a read-only
+        # home: full access sits on the most permissive mode without it.
+        from riesz_runner.drivers.antigravity import MODES
+        from riesz_runner.drivers.base import BYPASS
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events())
+        driver._modes = list(MODES)
+        self.assertIn("auto", [m.id for m in driver._modes])
+        self.assertEqual(driver._native(BYPASS.id), "accept-edits")
+        self.assertEqual(driver._native("auto"), "auto")          # chosen on purpose: the user gets the sandbox
+
     async def start(self, mode: str | None = None) -> AntigravityDriver:
         env = {**os.environ, "FAKE_ACP_MODES": "agy"}
         driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode=mode)
@@ -428,6 +439,13 @@ class ModelsTest(unittest.TestCase):
     def test_listing(self):
         out = "Fetching available models...\nAvailable models:\n  gemini-4-argon  Gemini 4 Argon (default)\n  - claude-opus-5-5\n"
         self.assertEqual([m["value"] for m in agy_models(out)], ["gemini-4-argon", "claude-opus-5-5"])
+
+    def test_tab_separated_names_keep_their_parentheses(self):
+        out = "gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-carbon-low\tGemini 4 Carbon (Low)\n"
+        self.assertEqual([(m["value"], m["displayName"]) for m in agy_models(out)],
+                         [("gemini-4-neon-high", "Gemini 4 Neon (High)"), ("gemini-4-carbon-low", "Gemini 4 Carbon (Low)")])
+        old = agy_models("  gemini-4-argon  Gemini 4 Argon (default)\n")[0]
+        self.assertEqual((old["displayName"], old.get("isDefault")), ("Gemini 4 Argon", True))
 
     def test_agy_env_prefers_newer_file_token_over_stale_keyring(self):
         from pathlib import Path
