@@ -35,10 +35,10 @@ from .drivers.codex import CodexDriver, fork_thread, probe_models
 from .drivers.dsh import EFFORTS, DshDriver
 from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
-from . import handoff, routes
+from . import handoff, login_env, routes
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
-from .process import ClaudeProcess, ControlError
+from .process import _PARENT_ENV_NAMES, _PARENT_ENV_PREFIXES, ClaudeProcess, ControlError
 from .procs import active_child_commands
 
 if TYPE_CHECKING:
@@ -256,6 +256,10 @@ class Harnesses:
 
     async def _env(self, harness: str, route: str) -> dict[str, str]:
         env = ClaudeProcess._child_env()
+        # What the user's shell startup files export: Antigravity runs commands in a shell that reads none of them.
+        for name, value in (await login_env.additions()).items():
+            if not name.startswith(_PARENT_ENV_PREFIXES) and name not in _PARENT_ENV_NAMES and name != "RUNNER_TOKEN":
+                env.setdefault(name, value)
         path = self.bin(harness)
         if path is None:
             raise ControlError(f"{HARNESSES[harness].bin} is not installed")
