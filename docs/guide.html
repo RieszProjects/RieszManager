@@ -93,8 +93,8 @@
 <tr><td>「跳过权限」</td><td>不再询问任何权限，危险；只有部署者开启后才会出现这一项。</td></tr>
 </table></div>
 <figure><img class="shot medium" src="assets/shots/mode.webp" alt="权限模式选择菜单，列出逐项确认、自动接受编辑、计划模式等选项" loading="lazy"><figcaption>切换权限模式，也可以用快捷键<kbd>Shift</kbd>+<kbd>Tab</kbd>切换。</figcaption></figure>
-<p>点右边的模型按钮，可以选择Claude Code支持的模型，并在下面一排切换推理强度（<code>low</code>、<code>medium</code>、<code>high</code>、<code>xhigh</code>、<code>max</code>，具体可选档位取决于模型）。</p>
-<figure><img class="shot medium" src="assets/shots/model.webp" alt="模型与推理强度选择菜单，上方是模型列表，下方是推理强度档位" loading="lazy"><figcaption>选择模型与推理强度。</figcaption></figure>
+<p>点右边的模型按钮，可以选择Claude Code支持的模型，并在菜单下方调整推理强度（<code>low</code>、<code>medium</code>、<code>high</code>、<code>xhigh</code>、<code>max</code>，具体可选档位取决于模型）。轨道上的每个刻度点对应一个可选档位。拖动滑条时先预览，松手才生效；也可以用方向键换档，<code>Home</code> / <code>End</code> 跳到最低 / 最高档。选完模型或档位后菜单保持打开，按 <code>Esc</code> 或点击别处关闭。</p>
+<figure><img class="shot medium" src="assets/shots/model.webp" alt="模型与推理强度菜单：上方是模型列表，下方是推理强度滑条" loading="lazy"><figcaption>选择模型与推理强度。</figcaption></figure>
 
 <h2 id="harnesses">Codex、DeepSeek Harness、Gemini CLI 与 Antigravity</h2>
 <p>除了Claude Code，会话也可以用<a href="https://github.com/openai/codex">Codex</a>、DeepSeek Harness（<code>dsh</code>）、<a href="https://github.com/google-gemini/gemini-cli">Gemini CLI</a>或<a href="https://antigravity.google/">Antigravity CLI</a>（<code>agy</code>）运行。新会话的输入框下方会多一个按钮，用来选择工具；没有安装或没有可用API的工具是灰色的，鼠标移上去能看到原因（部署方法见<a href="deploy.html#harnesses">部署：其他工具</a>）。这类会话在会话列表和标题下方带有工具名的标签。</p>

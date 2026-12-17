@@ -16,6 +16,7 @@ import { uuid4 } from "@/lib/uuid";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/ui";
 import { handOff } from "@/lib/handoff";
+import { useSessions } from "@/store/sessions";
 import { ContextMeter } from "./ContextMeter";
 import { invalidateCommands, useCommands } from "./useCommands";
 import { cycleMode, HarnessPicker, ModelPicker, ModePicker, modelEffortLevels, resolveModel } from "./SessionControls";
@@ -94,6 +95,7 @@ export function Composer({
   // Empty string is an explicit clear: unlike null, it must not fall back to the session/default effort.
   const [localEffort, setLocalEffort] = useState<string | null>(null);
   const [localRoute, setLocalRoute] = useState<string | null>(null);
+  const [modelPending, setModelPending] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
   const history = usePromptHistory(projectId);
@@ -152,6 +154,7 @@ export function Composer({
     setLocalMode(null);
     setLocalEffort(null);
     setLocalRoute(null);
+    setModelPending(false);
     attachments.clear();
     history.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -331,34 +334,46 @@ export function Composer({
         setLocalEffort(nextLocalEffort);
         return;
       }
+      setModelPending(true);
       try {
         // The session moves to that API; a running process restarts on it and keeps the conversation.
-        await api(`sessions/${sessionId}/api`, { body: { api: nextRoute, model: next } });
+        const res = await api<{ state: SessionState }>(`sessions/${sessionId}/api`, { body: { api: nextRoute, model: next } });
+        useSessions.getState().setState(sessionId, res.state);
         invalidateCommands(sessionId);
         setLocalModel(null);
         setLocalEffort(nextLocalEffort);
       } catch (err) {
         toast((err as Error).message, "error");
+      } finally {
+        setModelPending(false);
       }
       return;
     }
     if (providerConfigIssue && sessionId) {
+      setModelPending(true);
       try {
         // Changing the model is also an explicit choice to use the Provider's current configuration.
-        await api(`sessions/${sessionId}/api`, { body: { api: route, model: next } });
+        const res = await api<{ state: SessionState }>(`sessions/${sessionId}/api`, { body: { api: route, model: next } });
+        useSessions.getState().setState(sessionId, res.state);
         invalidateCommands(sessionId);
         setLocalModel(null);
         setLocalEffort(nextLocalEffort);
       } catch (err) {
         toast((err as Error).message, "error");
+      } finally {
+        setModelPending(false);
       }
       return;
     }
     if (hosted && sessionId) {
+      setModelPending(true);
       try {
-        await api(`sessions/${sessionId}/model`, { body: { model: next } });
+        const res = await api<{ state: SessionState }>(`sessions/${sessionId}/model`, { body: { model: next } });
+        useSessions.getState().setState(sessionId, res.state);
       } catch (err) {
         toast((err as Error).message, "error");
+      } finally {
+        setModelPending(false);
       }
     } else {
       setLocalModel(next);
@@ -366,20 +381,24 @@ export function Composer({
     }
   };
 
-  const changeEffort = async (next: string) => {
+  /** Resolves whether the level was accepted, so the slider can snap back after a failed request. */
+  const changeEffort = async (next: string): Promise<boolean> => {
     if (providerConfigIssue) {
       toast(providerConfigIssue, "error");
-      return;
+      return false;
     }
     if (hosted && sessionId) {
       try {
-        await api(`sessions/${sessionId}/effort`, { body: { effort: next } });
+        const res = await api<{ state: SessionState }>(`sessions/${sessionId}/effort`, { body: { effort: next } });
+        useSessions.getState().setState(sessionId, res.state);
+        return true;
       } catch (err) {
         toast((err as Error).message, "error");
+        return false;
       }
-    } else {
-      setLocalEffort(next);
     }
+    setLocalEffort(next);
+    return true;
   };
 
   const submit = async (override?: string) => {
@@ -570,6 +589,7 @@ export function Composer({
         effort={effort}
         models={models}
         disabled={readOnly}
+        modelPending={modelPending}
         onChange={changeModel}
         onEffort={changeEffort}
         routes={routes}

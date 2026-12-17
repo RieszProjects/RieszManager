@@ -656,6 +656,72 @@
 .rz-effort:hover { border-color: var(--text4); color: var(--text); }
 .rz-effort.on { border-color: var(--amber); color: var(--amber-strong); background: rgba(198, 150, 107, 0.12); }
 
+/* Effort slider: drag to preview, release to commit. The knob centre runs between the
+   12px insets of the rail so its 24px circle stays inside the 28px track; the fill
+   extends one radius past both rail ends to meet the rounded track frame. Position and
+   tone arrive as custom properties. Mixing both ends toward --bg gives the low
+   blue-grey and warm amber a quiet, ink-and-brass register; at 65% the fill and its
+   dark ticks still keep 3:1 contrast against the track. */
+.rz-effort-slider {
+  --rz-effort-knob-size: 24px;
+  --rz-effort-knob-radius: 12px;
+  --rz-effort-track-height: 28px;
+  --rz-effort-low: color-mix(in srgb, var(--info) 65%, var(--bg));
+  --rz-effort-high: color-mix(in srgb, var(--amber-strong) 65%, var(--bg));
+  margin-top: 4px; padding: 9px 10px 9px; border-top: 1px solid var(--line-soft);
+}
+.rz-effort-slider-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 1px; }
+.rz-effort-slider .rz-effort-label { margin-right: 0; }
+.rz-effort-slider-value { font-size: 12px; color: var(--amber-strong); font-variant-numeric: tabular-nums; }
+.rz-effort-slider.unset .rz-effort-knob { visibility: hidden; }
+.rz-effort-slider.unset .rz-effort-fill { width: 0; }
+.rz-effort-slider.unset .rz-effort-slider-value { color: var(--text2); }
+.rz-effort-track {
+  position: relative; height: var(--rz-effort-track-height); margin-top: 9px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--line-soft);
+  cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.rz-effort-track:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.rz-effort-slider.busy .rz-effort-track { cursor: progress; }
+.rz-effort-rail { position: absolute; inset: 0 var(--rz-effort-knob-radius); }
+.rz-effort-fill {
+  position: absolute; inset: 0 auto 0 calc(var(--rz-effort-knob-radius) * -1);
+  width: calc(var(--rz-effort-pct, 0) * 100% + var(--rz-effort-knob-size));
+  background: linear-gradient(90deg, var(--rz-effort-low), var(--rz-effort-tone, var(--rz-effort-low)));
+  border-radius: 999px; transition: width 0.15s ease;
+}
+/* One dot per stop. Unreached dots sit on the dark track; reached dots use its opaque
+   colour so the gap to the next stop stays readable on the muted fill at every level. */
+.rz-effort-tick {
+  position: absolute; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 46%, transparent); pointer-events: none;
+}
+.rz-effort-tick.reached { background: var(--bg); }
+.rz-effort-knob {
+  position: absolute; top: 50%; left: calc(var(--rz-effort-pct, 0) * 100%);
+  width: var(--rz-effort-knob-size); height: var(--rz-effort-knob-size);
+  margin: calc(var(--rz-effort-knob-radius) * -1) 0 0 calc(var(--rz-effort-knob-radius) * -1); border-radius: 50%;
+  background: var(--text); box-shadow: 0 0 0 1px var(--bg), 0 1px 5px rgba(0, 0, 0, 0.4); pointer-events: none;
+  transition: left 0.15s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+.rz-effort-slider.dragging .rz-effort-track {
+  border-color: color-mix(in srgb, var(--amber) 70%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 10%, transparent),
+    0 0 22px color-mix(in srgb, var(--amber) 42%, transparent);
+}
+.rz-effort-slider.dragging .rz-effort-fill { transition: none; }
+.rz-effort-slider.dragging .rz-effort-knob {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 1px var(--bg), 0 0 0 4px color-mix(in srgb, var(--text) 13%, transparent),
+    0 2px 10px rgba(0, 0, 0, 0.5);
+  transition: left 0s, transform 0.14s ease, box-shadow 0.14s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rz-effort-track, .rz-effort-fill, .rz-effort-knob { transition: none; }
+  .rz-effort-slider.dragging .rz-effort-knob { transform: none; }
+}
+
 /* ---- Floating project panel ---- */
 .rz-chat-row { flex: 1; min-height: 0; display: flex; }
 .rz-chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
