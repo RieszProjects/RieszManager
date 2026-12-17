@@ -381,6 +381,8 @@ export interface SessionState {
   quotaFallback?: QuotaFallbackInfo | null;
   /** Agent-declared task status (working / completed / interrupted) with mandatory reason. */
   taskStatus?: TaskStatusInfo | null;
+  /** The session's acceptance standards: always at least the default one, status declared or not. */
+  taskChecklist?: TaskChecklistItem[] | null;
   hosted: boolean;
   alive: boolean;
   ready?: boolean;

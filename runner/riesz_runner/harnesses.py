@@ -424,6 +424,7 @@ class Harnesses:
         state["api"] = rec.get("api")
         state["autoResume"] = self.hub.auto_resume.view(session_id)
         state["taskStatus"] = self.hub.task_status.view(session_id) if hasattr(self.hub, "task_status") else None
+        state["taskChecklist"] = self.hub.task_status.get_checklist(session_id) if hasattr(self.hub, "task_status") else None
         held = self.hub.handoff_queue_entries(session_id)
         if held:
             state["queue"] = [*(state.get("queue") or []), *held]

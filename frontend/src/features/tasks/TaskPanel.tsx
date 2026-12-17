@@ -5,9 +5,10 @@
  * The standards are general: the agent answers every one of them each time it marks a task done. The panel always
  * lists the current standards (they may change after a task is done), each with what it requires; when the task is
  * done, a standard answered at that time also shows the answer in its own block. One added since has none yet.
+ * Before the agent declares a status, the panel holds just the standards.
  */
 import { Circle, CircleCheck, ListChecks } from "lucide-react";
-import type { TaskStatusInfo } from "@/api/types";
+import type { TaskChecklistItem, TaskStatusInfo } from "@/api/types";
 import { Markdown } from "@/components/Markdown";
 import { relativeTime } from "@/lib/format";
 
@@ -20,20 +21,24 @@ interface Row {
   answer: string | null;
 }
 
-export function TaskPanel({ task }: { task: TaskStatusInfo }) {
-  const answers = new Map(task.status === "completed" ? (task.checklistCompletions ?? []).map((c) => [c.id, c.how]) : []);
-  const rows: Row[] = (task.checklist ?? []).map((it) => ({
+export function TaskPanel({ task, checklist }: { task: TaskStatusInfo | null; checklist: TaskChecklistItem[] }) {
+  const answers = new Map(task?.status === "completed" ? (task.checklistCompletions ?? []).map((c) => [c.id, c.how]) : []);
+  const rows: Row[] = checklist.map((it) => ({
     id: it.id, title: it.title, requirement: it.description, answer: answers.get(it.id) ?? null,
   }));
   return (
-    <section className={`rz-task-panel status-${task.status}`} aria-label="任务">
-      <div className="rz-task-head">
-        <ListChecks size={15} className="rz-task-icon" />
-        <span className="rz-task-label">{task.label}</span>
-        <span className="rz-spacer" />
-        <span className="rz-task-time">{relativeTime(task.updatedAt)}</span>
-      </div>
-      <div className="rz-task-reason">{task.reason}</div>
+    <section className={`rz-task-panel${task ? ` status-${task.status}` : ""}`} aria-label="任务">
+      {task && (
+        <>
+          <div className="rz-task-head">
+            <ListChecks size={15} className="rz-task-icon" />
+            <span className="rz-task-label">{task.label}</span>
+            <span className="rz-spacer" />
+            <span className="rz-task-time">{relativeTime(task.updatedAt)}</span>
+          </div>
+          <div className="rz-task-reason">{task.reason}</div>
+        </>
+      )}
       {rows.length > 0 && (
         <>
           <div className="rz-task-section">验收标准</div>

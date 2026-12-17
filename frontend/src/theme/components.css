@@ -1118,6 +1118,7 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-task-time { font-size: 11px; color: var(--text3); }
 .rz-task-reason { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: 1.55; }
 .rz-task-section { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 11.5px; color: var(--text3); }
+.rz-task-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .rz-task-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rz-task-checks li { display: flex; align-items: flex-start; gap: 7px; }
 .rz-task-mark { flex-shrink: 0; margin-top: 3px; color: var(--text4); }

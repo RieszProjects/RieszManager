@@ -592,6 +592,8 @@ class Hub:
         state["autoResume"] = self.auto_resume.view(session_id)
         state["quotaFallback"] = self.quota_fallback.view(session_id)
         state["taskStatus"] = self.task_status.view(session_id) if hasattr(self, "task_status") else None
+        # Every session has its standards (at least the default one), with or without a declared status.
+        state["taskChecklist"] = self.task_status.get_checklist(session_id) if hasattr(self, "task_status") else None
         held = self.handoff_queue_entries(session_id)
         if held:
             state["queue"] = [*(state.get("queue") or []), *held]

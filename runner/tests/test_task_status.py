@@ -478,6 +478,12 @@ class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
             status, cleared = await self.api("POST", f"sessions/{sid}/task-status", {"clear": True})
             self.assertEqual(status, 200)
             self.assertIsNone(cleared["taskStatus"])
+
+            # Without a status the session state still carries the standards (the web app's task button shows them).
+            status, detail = await self.api("GET", f"sessions/{sid}")
+            self.assertEqual(status, 200)
+            self.assertIsNone(detail["state"]["taskStatus"])
+            self.assertEqual([it["id"] for it in detail["state"]["taskChecklist"]], ["fact_check"])
         finally:
             proc.stdin.close()
             await proc.wait()
