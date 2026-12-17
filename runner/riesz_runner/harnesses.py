@@ -32,7 +32,9 @@ from .drivers.antigravity import AntigravityDriver
 from .drivers.base import UNIVERSAL_COMMANDS, Driver, universal_commands
 from .modes import TIERS
 from .drivers.codex import CodexDriver, fork_thread, probe_models
-from .drivers.dsh import EFFORTS, DshDriver
+from .drivers.dsh import DSH_EFFORTS, EFFORTS, PROVIDER as DSH_DEEPSEEK_PROVIDER, DshDriver
+from .dsh_providers import DshProviderError, managed_connection as managed_dsh_route
+from . import dsh_version
 from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
 from . import handoff, routes
@@ -50,6 +52,11 @@ SAVE_DELAY = 2.0
 REAP_INTERVAL = 60.0
 
 MODELS_TTL = 600.0
+
+DSH_PROVIDER_CONFIG_CHANGED = (
+    "此会话使用的 DSH 服务商配置已更改或已被删除，不能继续发送消息。"
+    "历史记录仍然保留；请新建会话，或重新选择模型或线路。"
+)
 
 COMMAND_FORMS = re.compile(r"^(/\S+|offered:/\S+|method:\w+|none:.+)$")
 
@@ -173,6 +180,7 @@ class Harnesses:
         self._models: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._stopping: set[str] = set()
         self._load()
+        self._adopt_dsh_provider_bindings()
 
     # ---- what is available ------------------------------------------------------------
 
@@ -232,6 +240,10 @@ class Harnesses:
                 reason = f"{spec.bin} 没有安装"
             elif hid in routes.ROUTES and not any(r["available"] for r in described):   # (test harnesses have no routes)
                 reason = described[0]["reason"] if len(described) == 1 else "没有可用的订阅或 API key"
+                if hid == "dsh" and any(route.get("dshManaged") for route in described):
+                    # When managed routes exist, the version message is more
+                    # useful than "no keys/logins".
+                    reason = await dsh_version.issue(path) or reason
             out.append({**spec.meta(), "available": reason is None, "reason": reason, "routes": described,
                         "modes": [m.__dict__ for m in sample.modes()], "defaultMode": sample.mode,
                         "defaultModel": sample.model, "capabilities": spec.driver.capabilities.as_dict(),
@@ -248,6 +260,11 @@ class Harnesses:
         if route:
             if not routes.valid(harness, route):
                 raise ControlError(f"{HARNESSES[harness].name} cannot use {route}")
+            if harness == "dsh" and managed_dsh_route(route) is not None:
+                try:
+                    self.hub.credentials.dsh_providers.by_route(route)
+                except DshProviderError as exc:
+                    raise ControlError(str(exc)) from None
             return route
         found = await routes.default(harness, self.hub.credentials, self.hub.bins())
         if found is None:
@@ -262,7 +279,17 @@ class Harnesses:
         env["PATH"] = os.path.dirname(path) + os.pathsep + env.get("PATH", "")   # node lives next to it
         for name in (p.env for p in PROVIDERS.values()):
             env.pop(name, None)                       # only the key the route needs
+        for name in tuple(env):
+            if name.startswith("RIESZ_DSH_") and name.endswith("_API_KEY"):
+                env.pop(name, None)
         if not route:
+            return env
+        if harness == "dsh" and managed_dsh_route(route) is not None:
+            try:
+                name, key = await self.hub.credentials.dsh_providers.credential_for_route(route)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
+            env[name] = key
             return env
         provider, auth = routes.split(route)
         if auth == "key":
@@ -277,6 +304,11 @@ class Harnesses:
 
     async def _default_model(self, harness: str, route: str) -> str | None:
         """A model for a route whose harness would otherwise pick one of another provider's."""
+        if harness == "dsh" and managed_dsh_route(route) is not None:
+            try:
+                return self.hub.credentials.dsh_providers.default_model(route)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
         provider = routes.split(route)[0] if route else None
         if not ((harness == "codex" and provider == "deepseek") or (harness == "dsh" and provider not in (None, "deepseek"))):
             return None
@@ -292,19 +324,30 @@ class Harnesses:
         """dsh: the overlay that mounts the route's provider, written next to the session's cached items."""
         if harness != "dsh" or session_id is None or not route:
             return None
+        managed = managed_dsh_route(route) is not None
         provider = routes.split(route)[0]
-        if provider == "deepseek":
+        if provider == "deepseek" and not managed:
             return None
         try:
-            models = await self.hub.credentials.models(provider)
-        except CredentialError as exc:
+            if managed:
+                version_issue = await dsh_version.issue(self.bin("dsh"))
+                if version_issue:
+                    raise ControlError(version_issue)
+                text = self.hub.credentials.dsh_providers.patch(route)
+            else:
+                models = await self.hub.credentials.models(provider)
+                text = routes.dsh_patch(route, models)
+        except (CredentialError, DshProviderError) as exc:
             raise ControlError(str(exc)) from None
-        text = routes.dsh_patch(route, models)
         if text is None:
             return None
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         path = self.cache_dir / f"{session_id}.dsh-patch.yml"
-        path.write_text(text, encoding="utf-8")
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
         return str(path)
 
     # ---- records -------------------------------------------------------------------------
@@ -321,6 +364,41 @@ class Harnesses:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"sessions": list(self.records.values())}, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
+
+    def _current_dsh_binding(self, route: str, model: str | None = None) -> dict[str, Any] | None:
+        if managed_dsh_route(route) is None:
+            return None
+        return self.hub.credentials.dsh_providers.session_binding(route, model)
+
+    def _adopt_dsh_provider_bindings(self) -> None:
+        """Backfill managed DSH sessions saved before configuration snapshots existed."""
+        changed = False
+        for rec in self.records.values():
+            if rec.get("harness") != "dsh" or managed_dsh_route(rec.get("api") or "") is None:
+                continue
+            if "dshProviderBinding" in rec:
+                continue
+            try:
+                rec["dshProviderBinding"] = self._current_dsh_binding(rec["api"], rec.get("model") or None)
+            except DshProviderError:
+                rec["dshProviderBinding"] = None
+            changed = True
+        if changed:
+            self._save()
+
+    def _provider_config_issue(self, session_id: str) -> str | None:
+        rec = self.records.get(session_id)
+        route = (rec or {}).get("api") or ""
+        if rec is None or rec.get("harness") != "dsh" or managed_dsh_route(route) is None:
+            return None
+        binding = rec.get("dshProviderBinding")
+        if not isinstance(binding, dict):
+            return DSH_PROVIDER_CONFIG_CHANGED
+        try:
+            current = self._current_dsh_binding(route, rec.get("model") or None)
+        except DshProviderError:
+            return DSH_PROVIDER_CONFIG_CHANGED
+        return None if current == binding else DSH_PROVIDER_CONFIG_CHANGED
 
     def has(self, session_id: str | None) -> bool:
         return bool(session_id) and session_id in self.records
@@ -427,6 +505,9 @@ class Harnesses:
         held = self.hub.handoff_queue_entries(session_id)
         if held:
             state["queue"] = [*(state.get("queue") or []), *held]
+        issue = self._provider_config_issue(session_id)
+        if issue:
+            state["providerConfigIssue"] = issue
         return state
 
     def items(self, session_id: str) -> list[dict[str, Any]]:
@@ -450,6 +531,11 @@ class Harnesses:
         route = route or (rec.get("api") if rec else None) or await routes.default(harness, self.hub.credentials, self.hub.bins())
         if route is None or not routes.valid(harness, route):
             return []
+        if harness == "dsh" and managed_dsh_route(route) is not None:
+            try:
+                return self.hub.credentials.dsh_providers.models(route)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
         provider, auth = routes.split(route)
         try:
             if auth == "subscription" and harness == "antigravity":
@@ -494,8 +580,21 @@ class Harnesses:
         if harness in ("codex", "antigravity"):
             extra["api"] = route
         elif harness == "dsh":
+            if managed_dsh_route(route) is not None and not model:
+                raise ControlError("the managed DSH provider has no configured models")
+            if managed_dsh_route(route) is not None:
+                try:
+                    managed_models = self.hub.credentials.dsh_providers.models(route)
+                except DshProviderError as exc:
+                    raise ControlError(str(exc)) from None
+                selected = next((item for item in managed_models if item["value"] == model), None)
+                if selected is None:
+                    raise ControlError("unknown model for the managed DSH provider")
+                if effort not in selected["supportedEffortLevels"]:
+                    effort = None             # a previous route/model may support different efforts
             extra["provider"] = routes.dsh_provider(route)
             extra["patch"] = await self._patch(harness, session_id, route)
+            extra["default_model"] = model
         elif harness == "gemini":
             extra["settings"] = settings_file(self.cfg.state_dir)
         if spec.tools == "mcp":
@@ -517,23 +616,36 @@ class Harnesses:
         if session_id is None and harness not in ("codex", "gemini", "antigravity"):   # those name their sessions
             session_id = str(uuidlib.uuid4())
         driver = await self._make(harness, cwd=cwd, session_id=session_id, route=route, model=model, effort=effort, mode=mode)
+        binding = None
+        if harness == "dsh":
+            try:
+                binding = self._current_dsh_binding(route, driver.model)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
         try:
             await driver.start()
         except JsonRpcError as exc:                 # the harness refused (not signed in, ...): say why
             raise ControlError(f"{HARNESSES[harness].name}: {exc.message}") from None
         sid = str(driver.session_id)
         now = time.time()
-        self.records[sid] = {"id": sid, "harness": harness, "cwd": cwd, "createdAt": now, "updatedAt": now, "promptCount": 0,
-                             "model": driver.model, "effort": driver.effort, "mode": driver.mode, "api": route}
+        rec = {"id": sid, "harness": harness, "cwd": cwd, "createdAt": now, "updatedAt": now, "promptCount": 0,
+               "model": driver.model, "effort": driver.effort, "mode": driver.mode, "api": route}
+        if binding is not None:
+            rec["dshProviderBinding"] = binding
+        self.records[sid] = rec
         self.drivers[sid] = driver
         self._active[sid] = now
         self._save()
         log.info("started %s session %s in %s", harness, sid[:8], cwd)
         return driver
 
-    async def ensure(self, session_id: str) -> Driver:
+    async def ensure(self, session_id: str, *, allow_provider_change: bool = False) -> Driver:
         lock = self._locks.setdefault(session_id, asyncio.Lock())
         async with lock:
+            if not allow_provider_change:
+                issue = self._provider_config_issue(session_id)
+                if issue:
+                    raise ControlError(issue)
             driver = self.drivers.get(session_id)
             if driver is not None and driver.alive:
                 return driver
@@ -587,13 +699,27 @@ class Harnesses:
             if name in UNIVERSAL_COMMANDS:
                 await self.run_universal(session_id, name, args.strip(), message_uuid)
                 return {"uuid": message_uuid, "held": False}
+        rec = self.records[session_id]
         running = self.drivers.get(session_id)
+        explicit_choice = False
         if running is None or not running.alive:
-            rec = self.records[session_id]
             for key, value in (("model", model), ("mode", mode), ("effort", effort)):
                 if value:
+                    if key in ("model", "effort"):
+                        explicit_choice = True
                     rec[key] = value
-        driver = await self.ensure(session_id)
+        accepted_binding = None
+        route = rec.get("api") or ""
+        if explicit_choice and rec.get("harness") == "dsh" and managed_dsh_route(route) is not None:
+            try:
+                accepted_binding = self._current_dsh_binding(route, rec.get("model") or None)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
+        driver = await self.ensure(session_id, allow_provider_change=explicit_choice)
+        if accepted_binding is not None:
+            rec["dshProviderBinding"] = accepted_binding
+            rec["effort"] = driver.effort       # _make has already rejected effort unsupported by the selected model
+            self._save()
         images = [{"path": a["path"], "mime": a.get("mime")} for a in attachments if str(a.get("mime") or "").startswith("image/")]
         files = [a["path"] for a in attachments if not str(a.get("mime") or "").startswith("image/")]
         if files:
@@ -706,11 +832,35 @@ class Harnesses:
         driver = self.drivers.get(session_id)
         if driver is not None and driver.alive and (driver.busy or driver.permissions or driver.tasks):
             raise ControlError("the session is working; switch when this turn is over")
+        binding = None
+        target_efforts = None
+        if rec["harness"] == "dsh":
+            if managed_dsh_route(route) is not None:
+                version_issue = await dsh_version.issue(self.bin("dsh"))
+                if version_issue:
+                    raise ControlError(version_issue)
+                try:
+                    binding = self._current_dsh_binding(route, model)
+                except DshProviderError as exc:
+                    raise ControlError(str(exc)) from None
+                reasoning_efforts = binding["model"].get("reasoningEfforts")
+                target_efforts = list(reasoning_efforts or {}) if reasoning_efforts else []
+            else:
+                target_efforts = EFFORTS if routes.dsh_provider(route) == DSH_DEEPSEEK_PROVIDER else DSH_EFFORTS
         running = driver is not None and driver.alive
         if running:
             await self.stop(session_id)        # first: its last state report would bring the old model back
+        settings_changed = route != rec.get("api") or model != rec.get("model")
         rec["api"] = route
         rec["model"] = model                   # None: the route's default model
+        if (settings_changed and target_efforts is not None and rec.get("effort") is not None
+                and rec["effort"] not in target_efforts):
+            rec["effort"] = None               # preserve effort whenever the selected target can use it
+        if rec["harness"] == "dsh":
+            if binding is not None:              # a route/model selection adopts the provider's current configuration
+                rec["dshProviderBinding"] = binding
+            else:
+                rec.pop("dshProviderBinding", None)
         self._save()
         if running:
             await self.ensure(session_id)
@@ -718,15 +868,43 @@ class Harnesses:
         await self.hub.broadcast_session(session_id, {"ev": "state", "state": self.state(session_id)})
 
     async def set(self, session_id: str, what: str, value: Any) -> Driver:
+        rec = self.records[session_id]
+        managed_model = (what == "model" and rec.get("harness") == "dsh"
+                         and managed_dsh_route(rec.get("api") or "") is not None)
         driver = await self.ensure(session_id)
+        next_binding: dict[str, Any] | None = None
+        target_efforts = None
+        if managed_model:
+            route = rec.get("api") or ""
+            # A managed model may have been added since the driver's patch was
+            # written.  Validate it and rewrite the session's patch before
+            # DshDriver.set_model() restarts (or defers a restart while busy).
+            target = value if value is not None else driver.default_model
+            try:
+                next_binding = self._current_dsh_binding(route, target)
+            except DshProviderError as exc:
+                raise ControlError(str(exc)) from None
+            reasoning_efforts = next_binding["model"].get("reasoningEfforts")
+            target_efforts = list(reasoning_efforts or {}) if reasoning_efforts else []
+            await self._patch("dsh", session_id, route)
+        elif what == "effort" and rec.get("harness") == "dsh" and managed_dsh_route(rec.get("api") or "") is not None:
+            version_issue = await dsh_version.issue(self.bin("dsh"))
+            if version_issue:
+                raise ControlError(version_issue)
         if what == "model":
-            await driver.set_model(value)
+            if managed_model:
+                await driver.set_model(value, supported_efforts=target_efforts)
+            else:
+                await driver.set_model(value)
         elif what == "effort":
             await driver.set_effort(value)
         elif what == "mode":
             await driver.set_mode(value)
-        rec = self.records[session_id]
         rec.update(model=driver.model, effort=driver.effort, mode=driver.mode)
+        if managed_model and next_binding is not None:
+            previous = rec.get("dshProviderBinding")
+            if isinstance(previous, dict) and previous.get("version") == next_binding.get("version"):
+                rec["dshProviderBinding"] = next_binding
         self._save()
         return driver
 

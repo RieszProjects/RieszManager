@@ -65,6 +65,8 @@ export function preloadHarnesses(): void {
 /** Ask again (after API keys changed in the settings). */
 export function refreshHarnesses(): void {
   routeModels.clear();
+  routeModelsGeneration += 1;
+  routeModelListeners.forEach((fn) => fn());
   void fetchHarnesses(true);
 }
 
@@ -84,31 +86,67 @@ export function useHarnesses(): HarnessInfo[] {
   return list;
 }
 
-const routeModels = new Map<string, { at: number; list: ModelInfo[] }>();
+const routeModels = new Map<string, { at: number; list: ModelInfo[]; error?: string }>();
+let routeModelsGeneration = 0;
+const routeModelListeners = new Set<() => void>();
 
 /** Each available route of a harness with its models, before a session of it exists. */
 export function useRouteModels(harness: string | null, routes: ApiRoute[] | undefined): ApiRoute[] {
   const [, setTick] = useState(0);
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
   const key = (routes ?? []).filter((r) => r.available).map((r) => r.id).join(",");
+  useEffect(() => {
+    const update = () => setTick((tick) => tick + 1);
+    routeModelListeners.add(update);
+    return () => {
+      routeModelListeners.delete(update);
+    };
+  }, []);
   useEffect(() => {
     if (!harness || !key) return;
     let cancelled = false;
+    const generation = routeModelsGeneration;
+    const clearError = (key: string) => setLoadErrors((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
     for (const id of key.split(",")) {
       const k = `${harness}|${id}`;
+      clearError(k);
       const hit = routeModels.get(k);
       if (hit && Date.now() - hit.at < TTL) continue;
       api<{ models: ModelInfo[] }>(`harnesses/${harness}/models`, { query: { route: id } })
         .then((r) => {
-          routeModels.set(k, { at: Date.now(), list: r.models ?? [] });
-          if (!cancelled) setTick((t) => t + 1);
+          if (generation !== routeModelsGeneration) return;
+          const list = r.models ?? [];
+          routeModels.set(k, { at: Date.now(), list, error: list.length ? undefined : "尚未配置可用模型" });
+          if (!cancelled) {
+            clearError(k);
+            setTick((t) => t + 1);
+          }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (cancelled || generation !== routeModelsGeneration) return;
+          routeModels.delete(k);
+          setLoadErrors((current) => ({ ...current, [k]: "模型列表加载失败，请稍后重试" }));
+        });
     }
     return () => {
       cancelled = true;
     };
-  }, [harness, key]);
-  return (routes ?? []).map((r) => ({ ...r, models: r.available ? routeModels.get(`${harness}|${r.id}`)?.list ?? [] : [] }));
+  }, [harness, key, routeModelsGeneration]);
+  return (routes ?? []).map((r) => {
+    const key = `${harness}|${r.id}`;
+    const loaded = r.available ? routeModels.get(key) : undefined;
+    const loadError = r.available ? loadErrors[key] : undefined;
+    return {
+      ...r,
+      models: loaded?.list ?? [],
+      error: r.available ? loadError ?? (loaded && loaded.list.length === 0 ? loaded.error ?? "尚未配置可用模型" : r.error) : r.error,
+    };
+  });
 }
 
 /** The route a new session takes: the first available one (a subscription before keys). */

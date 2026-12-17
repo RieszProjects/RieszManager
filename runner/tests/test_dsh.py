@@ -234,13 +234,39 @@ class SendTest(unittest.IsolatedAsyncioTestCase):
             restarts.append(driver.model)
         driver.restart = fake_restart
         driver.busy = True
+        driver.effort = "high"
         await driver.set_model("deepseek-v4-pro")
         self.assertEqual(restarts, [])
+        self.assertEqual(driver.effort, "high")
         self.assertTrue(driver._restart_pending)
         await driver._notification("session.status", {"sessionId": SESSION_ID, "status": "idle"})
         self.assertEqual(restarts, ["deepseek-v4-pro"])
         with self.assertRaises(ValueError):
             await driver.set_effort("xhigh")
+
+    async def test_model_change_only_clears_an_explicitly_unsupported_effort(self):
+        driver = make_driver(Events(), effort="high")
+        driver.peer = None
+
+        await driver.set_model("deepseek-v4-pro")
+        self.assertEqual(driver.effort, "high")       # built-in DeepSeek keeps the main-branch behavior
+
+        driver.effort = "medium"
+        await driver.set_model("deepseek-flash")
+        self.assertIsNone(driver.effort)              # not in the built-in DeepSeek protocol set
+
+        driver.provider = "dsh-custom"
+        driver.effort = "high"
+        await driver.set_model("custom-a", supported_efforts=["low", "high"])
+        self.assertEqual(driver.effort, "high")
+
+        driver.effort = "high"
+        await driver.set_model("custom-b", supported_efforts=[])
+        self.assertIsNone(driver.effort)
+
+        driver.effort = "high"
+        await driver.set_model("custom-b", supported_efforts=[])
+        self.assertEqual(driver.effort, "high")       # selecting the same model is not a model change
 
     async def test_interrupt_restarts_and_rereads(self):
         home = Path(tempfile.mkdtemp())

@@ -26,6 +26,8 @@ from .context_limits import ContextLimits, limits_from_usage
 from .delivery import Delivery
 from . import routes
 from .credentials import PROVIDERS, SUBSCRIPTIONS, CredentialError
+from .dsh_providers import DshProviderError, harness_support, managed_connection as managed_dsh_route
+from . import dsh_version
 from .harnesses import HARNESSES
 from .history import PromptHistory
 from .hub import Hub
@@ -67,6 +69,25 @@ def _json(data: Any, status: int = 200) -> web.Response:
     return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
+def _model_pattern_matches(model: Any, pattern: str) -> bool:
+    return model is None or (isinstance(model, str) and re.fullmatch(pattern, model) is not None)
+
+
+def _model_allowed(hub: Any, harness: str, route: str | None, model: Any, pattern: str) -> bool:
+    """Keep each endpoint's legacy rule, except for an exact model in this managed DSH route."""
+    if _model_pattern_matches(model, pattern):
+        return True
+    if harness != "dsh" or not isinstance(model, str) or not isinstance(route, str):
+        return False
+    if managed_dsh_route(route) is None:
+        return False
+    try:
+        hub.credentials.dsh_providers.session_binding(route, model)
+    except DshProviderError:
+        return False
+    return True
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
     cfg = request.app[CFG]
@@ -99,9 +120,19 @@ def _session_id(request: web.Request) -> str:
     return sid
 
 
-async def _body(request: web.Request) -> dict[str, Any]:
+async def _body(request: web.Request, *, max_bytes: int | None = None) -> dict[str, Any]:
     try:
-        data = await request.json()
+        if max_bytes is None:
+            data = await request.json()
+        else:
+            if request.content_length is not None and request.content_length > max_bytes:
+                raise web.HTTPRequestEntityTooLarge(max_size=max_bytes, actual_size=request.content_length)
+            raw = bytearray()
+            async for chunk in request.content.iter_chunked(16 * 1024):
+                raw.extend(chunk)
+                if len(raw) > max_bytes:
+                    raise web.HTTPRequestEntityTooLarge(max_size=max_bytes, actual_size=len(raw))
+            data = json.loads(raw)
     except ValueError:
         raise web.HTTPBadRequest(text="invalid json")
     if not isinstance(data, dict):
@@ -540,15 +571,19 @@ async def _create_harness_session(request: web.Request, cwd: str, harness: str, 
     if harness not in HARNESSES:
         return _err(400, "unknown harness")
     model = body.get("model") or None
-    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", model)):
-        return _err(400, "invalid model")
     mode = body.get("permissionMode") or None
     if mode is not None and mode not in {m.id for m in HARNESSES[harness].driver(cwd="/", sink=None).modes()}:
         return _err(400, "invalid permission mode")
     api = body.get("api") or None
     if api is not None and not routes.valid(harness, api):
         return _err(400, "invalid api")
-    driver = await hub.harnesses.create(harness, cwd, model=model, effort=_harness_effort(body.get("effort")), mode=mode, api=api)
+    pattern = r"[A-Za-z0-9._:/-]{1,100}"
+    route = api
+    if harness == "dsh" and api is None and not _model_pattern_matches(model, pattern):
+        route = await hub.harnesses._route(harness, None)
+    if not _model_allowed(hub, harness, route, model, pattern):
+        return _err(400, "invalid model")
+    driver = await hub.harnesses.create(harness, cwd, model=model, effort=_harness_effort(body.get("effort")), mode=mode, api=route)
     sid = str(driver.session_id)
     if body.get("startedBy"):
         hub.prefs.remember(sid, startedBy=body["startedBy"])
@@ -992,10 +1027,11 @@ async def set_api(request: web.Request) -> web.Response:
     sid = _session_id(request)
     body = await _body(request)
     model = body.get("model") or None
-    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/\[\]-]{1,100}", model)):
-        return _err(400, "invalid model")
     if not isinstance(body.get("api"), str):
         return _err(400, "api is required")
+    harness = hub.harnesses.harness_of(sid) or "claude"
+    if not _model_allowed(hub, harness, body["api"], model, r"[A-Za-z0-9._:/\[\]-]{1,100}"):
+        return _err(400, "invalid model")
     if hub.harnesses.has(sid):
         await hub.harnesses.set_api(sid, body["api"], model)
     else:
@@ -1015,14 +1051,18 @@ async def handoff_session(request: web.Request) -> web.Response:
     if api is not None and not routes.valid(target, api):
         return _err(400, "invalid api")
     model = body.get("model") or None
-    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/\[\]-]{1,100}", model)):
+    pattern = r"[A-Za-z0-9._:/\[\]-]{1,100}"
+    route = api
+    if target == "dsh" and api is None and not _model_pattern_matches(model, pattern):
+        route = await hub.harnesses._route(target, None)
+    if not _model_allowed(hub, target, route, model, pattern):
         return _err(400, "invalid model")
     mode = body.get("permissionMode") or None
     if target == "claude":
         mode = _validate_mode(hub.cfg, mode)
     elif mode is not None and mode not in {m.id for m in HARNESSES[target].driver(cwd="/", sink=None).modes()}:
         return _err(400, "invalid permission mode")
-    new_id = await hub.handoff(sid, target, api=api, model=model, mode=mode)
+    new_id = await hub.handoff(sid, target, api=route, model=model, mode=mode)
     return _json({"sessionId": new_id})
 
 
@@ -1409,7 +1449,8 @@ async def h_send(request: web.Request, hub: Hub, sid: str) -> web.Response:
     body = await _body(request)
     text, attachments, message_uuid = _prompt(request, body)
     model = body.get("model") or None
-    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", model)):
+    rec = hub.harnesses.records[sid]
+    if not _model_allowed(hub, rec["harness"], rec.get("api"), model, r"[A-Za-z0-9._:/-]{1,100}"):
         return _err(400, "invalid model")
     if request.headers.get("X-Riesz-From") == "web":
         await hub.auto_resume.taken_over(sid)
@@ -1461,7 +1502,8 @@ async def h_permission(request: web.Request, hub: Hub, sid: str) -> web.Response
 async def h_model(request: web.Request, hub: Hub, sid: str) -> web.Response:
     body = await _body(request)
     model = body.get("model") or None
-    if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,100}", model)):
+    rec = hub.harnesses.records[sid]
+    if not _model_allowed(hub, rec["harness"], rec.get("api"), model, r"[A-Za-z0-9._:/-]{1,100}"):
         return _err(400, "invalid model")
     await hub.harnesses.set(sid, "model", model)
     return _json({"state": hub.harnesses.state(sid)})
@@ -1587,6 +1629,93 @@ async def harness_models(request: web.Request) -> web.Response:
         return _err(404, "unknown harness")
     route = request.query.get("route") or None
     return _json({"models": await request.app[HUB].harnesses.models(harness=harness, route=route)})
+
+
+async def dsh_provider_list(request: web.Request) -> web.Response:
+    """Riesz-owned DSH provider rows and model metadata; credentials are write-only."""
+    hub = request.app[HUB]
+    version = await dsh_version.status(hub.harnesses.bin("dsh"))
+    issue = None if version is None else version.issue
+    try:
+        providers = hub.credentials.dsh_providers.list(version_issue=issue)
+    except DshProviderError as exc:
+        return _err(503, str(exc))
+    body: dict[str, Any] = {"providers": providers, "harnessSupport": harness_support()}
+    if version is not None:
+        body["dshVersion"] = version.public()
+    return _json(body)
+
+
+async def _broadcast_dsh_provider_state(hub: Any, routes: set[str]) -> None:
+    for sid, rec in list(hub.harnesses.records.items()):
+        if rec.get("harness") == "dsh" and rec.get("api") in routes:
+            await hub.broadcast_session(sid, {"ev": "state", "state": hub.harnesses.state(sid)})
+
+
+async def dsh_provider_save(request: web.Request) -> web.Response:
+    body = await _body(request, max_bytes=1_000_000)
+    provider = body.get("provider")
+    if not isinstance(provider, dict):
+        return _err(400, "provider must be an object")
+    store = request.app[HUB].credentials.dsh_providers
+    old_routes: set[str] = set()
+    try:
+        old = store.public(provider["id"]) if isinstance(provider.get("id"), str) else None
+        old_routes = {item["route"] for item in (old or {}).get("connections", [])}
+    except DshProviderError:
+        pass
+    try:
+        saved = store.save(provider)
+    except DshProviderError as exc:
+        return _err(400, str(exc))
+    version = await dsh_version.status(request.app[HUB].harnesses.bin("dsh"))
+    issue = None if version is None else version.issue
+    saved = store.public(saved["id"], version_issue=issue)
+    routes = old_routes | {item["route"] for item in saved["connections"]}
+    await _broadcast_dsh_provider_state(request.app[HUB], routes)
+    body: dict[str, Any] = {"provider": saved, "providers": store.list(version_issue=issue)}
+    if version is not None:
+        body["dshVersion"] = version.public()
+    return _json(body)
+
+
+async def dsh_provider_action(request: web.Request) -> web.Response:
+    store = request.app[HUB].credentials.dsh_providers
+    provider_id = request.match_info["provider"]
+    action = request.match_info["action"]
+    try:
+        body = await _body(request, max_bytes=16 * 1024) if request.can_read_body else {}
+        if action == "delete":
+            routes = {item["route"] for item in store.public(provider_id)["connections"]}
+            store.delete(provider_id)
+            result: dict[str, Any] = {"ok": True}
+            await _broadcast_dsh_provider_state(request.app[HUB], routes)
+        elif action == "key":
+            if body.get("clear") is True:
+                store.clear_key(provider_id)
+            elif isinstance(body.get("key"), str) and body["key"].strip():
+                store.set_key(provider_id, body["key"])
+            else:
+                return _err(400, "key or clear is required")
+            result = {"ok": True}
+        elif action == "discover":
+            connection_id = body.get("connectionId")
+            if not isinstance(connection_id, str) or not connection_id:
+                return _err(400, "connectionId is required")
+            result = {"ok": True, "models": await store.discover(provider_id, connection_id)}
+        else:
+            connection_id = body.get("connectionId")
+            if not isinstance(connection_id, str) or not connection_id:
+                return _err(400, "connectionId is required")
+            result = await store.test(provider_id, connection_id)
+    except DshProviderError as exc:
+        return _err(400, str(exc))
+    version = await dsh_version.status(request.app[HUB].harnesses.bin("dsh"))
+    issue = None if version is None else version.issue
+    body = {**result, "providers": store.list(version_issue=issue)}
+    if version is not None:
+        body["dshVersion"] = version.public()
+    return _json(body)
 
 
 # ---- server browser (browser.py) ----------------------------------------------
@@ -1922,6 +2051,9 @@ def build_app(cfg: Config) -> web.Application:
     r.add_get("/v1/harnesses", harnesses)
     r.add_get("/v1/credentials", credentials)
     r.add_post(r"/v1/credentials/{provider:[a-z]{1,16}}/{action:set|test|clear}", credential_action)
+    r.add_get("/v1/dsh/providers", dsh_provider_list)
+    r.add_post("/v1/dsh/providers/save", dsh_provider_save)
+    r.add_post(r"/v1/dsh/providers/{provider:[a-z0-9-]{1,50}}/{action:delete|key|discover|test}", dsh_provider_action)
     r.add_post("/v1/sessions/{sid}/api", set_api)
     r.add_post("/v1/sessions/{sid}/handoff", handoff_session)
     r.add_get(r"/v1/harnesses/{harness:[a-z]{1,16}}/models", harness_models)

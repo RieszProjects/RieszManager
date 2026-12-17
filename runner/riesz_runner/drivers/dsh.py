@@ -56,6 +56,7 @@ log = logging.getLogger(__name__)
 PROVIDER = "deepseek-official"
 DEFAULT_MODEL = "deepseek-flash"
 EFFORTS = ["off", "low", "high", "max"]
+DSH_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 FALLBACK_MODELS = [
     {"value": "deepseek-flash", "displayName": "DeepSeek V4.1 Flash", "supportedEffortLevels": EFFORTS},
     {"value": "deepseek-v4-pro", "displayName": "DeepSeek V4 Pro", "supportedEffortLevels": EFFORTS},
@@ -227,13 +228,15 @@ class DshDriver(Driver):
                                 effort_switch="restart", streaming_text=False, background_tasks=True,
                                 api_switch=True)
 
-    def __init__(self, *, dsh: str = "dsh", provider: str = PROVIDER, patch: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *, dsh: str = "dsh", provider: str = PROVIDER, patch: str | None = None,
+                 default_model: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.dsh = dsh
         self.provider = provider
         # An overlay (`--patch`) for providers dsh does not mount by default (routes.dsh_patch).
         self.patch = patch
-        self.model = self.model or DEFAULT_MODEL
+        self.default_model = default_model or DEFAULT_MODEL
+        self.model = self.model or self.default_model
         self.mode = self.mode or DEFAULT_MODE
         self.peer: JsonRpcPeer | None = None
         self.events = DshEvents(self)
@@ -446,12 +449,18 @@ class DshDriver(Driver):
             self._mode_sent = True
         await self.emit_state()
 
-    async def set_model(self, model: str | None) -> None:
-        self.model = model or DEFAULT_MODEL
+    async def set_model(self, model: str | None, *, supported_efforts: list[str] | None = None) -> None:
+        next_model = model or self.default_model
+        if next_model != self.model and self.effort is not None:
+            allowed = supported_efforts if supported_efforts is not None else (EFFORTS if self.provider == PROVIDER else DSH_EFFORTS)
+            if self.effort not in allowed:
+                self.effort = None             # only a target that explicitly cannot use it clears the selection
+        self.model = next_model
         await self._apply_restart()
 
     async def set_effort(self, effort: str | None) -> None:
-        if effort is not None and effort not in EFFORTS:
+        allowed = EFFORTS if self.provider == PROVIDER else DSH_EFFORTS
+        if effort is not None and effort not in allowed:
             raise ValueError(f"unknown effort {effort}")
         self.effort = effort
         await self._apply_restart()
