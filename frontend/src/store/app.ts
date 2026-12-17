@@ -68,7 +68,8 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   loadSessions: async () => {
-    const res = await api<{ sessions: SessionSummary[] }>("sessions", { query: { limit: 1000 } });
+    // All of them: the oldest must not drop off the list as sessions accumulate.
+    const res = await api<{ sessions: SessionSummary[] }>("sessions");
     const sessions: Record<string, SessionSummary> = {};
     const live: Record<string, LiveInfo> = { ...get().live };
     for (const s of res.sessions) {

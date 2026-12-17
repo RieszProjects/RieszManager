@@ -252,7 +252,8 @@ async def list_sessions(request: web.Request) -> web.Response:
     hub = request.app[HUB]
     hub.store.refresh()
     project = request.query.get("project")
-    limit = min(int(request.query.get("limit", "500")), 2000)
+    # Every session by default: a cap would silently drop the oldest from the web page as sessions accumulate.
+    limit = int(request.query["limit"]) if request.query.get("limit") else None
     sessions = []
     for sid, entry in hub.store.entries.items():
         if entry.scanner.meta.prompt_count == 0 and not hub._live_info(sid):

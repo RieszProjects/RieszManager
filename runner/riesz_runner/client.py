@@ -122,7 +122,7 @@ def read_message(words: list[str], required: bool = True) -> str:
 
 
 def all_sessions(runner: Runner) -> list[dict[str, Any]]:
-    return runner.call("GET", "/v1/sessions?limit=2000").get("sessions", [])
+    return runner.call("GET", "/v1/sessions").get("sessions", [])
 
 
 def resolve(runner: Runner, ident: str) -> str:
