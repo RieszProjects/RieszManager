@@ -1,6 +1,6 @@
 /** Settings: two-factor authentication, signed-in devices, login history, notifications. */
 import { Button, Dialog, DialogContent, IconButton, MenuItem, Switch, Tab, Tabs, TextField } from "@mui/material";
-import { Archive, Download, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { Archive, ArrowLeft, Download, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
@@ -9,6 +9,8 @@ import { clockTime } from "@/lib/format";
 import { getMicChoice, listMicrophones, setMicChoice } from "@/lib/microphone";
 import { DollSettings } from "@/features/doll/DollSettings";
 import { ApiKeysSection } from "./ApiKeys";
+import { DshProvidersPage } from "./DshProviders";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { PushSetting } from "./PushSetting";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useApp } from "@/store/app";
@@ -300,6 +302,10 @@ export function SettingsDialog() {
   const logout = useAuth((s) => s.logout);
   const isMobile = useIsMobile();
   const [tab, setTab] = useState(0);
+  const [showDshProviders, setShowDshProviders] = useState(false);
+  const [apiBackBlocked, setApiBackBlocked] = useState(false);
+  const [apiDirty, setApiDirty] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState<"close" | "back" | null>(null);
   const [data, setData] = useState<Security | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -317,15 +323,64 @@ export function SettingsDialog() {
 
   const visible = open || forced;
   const activeTab = forced ? 2 : tab;
+  const dshOpen = showDshProviders && activeTab === 1 && !forced;
+  const dshBusy = dshOpen && apiBackBlocked;
+  useEffect(() => {
+    if (!visible || forced) {
+      setShowDshProviders(false);
+      setApiBackBlocked(false);
+      setApiDirty(false);
+      setConfirmLeave(null);
+    }
+  }, [visible, forced]);
+  useEffect(() => {
+    if (!apiDirty) setConfirmLeave(null);
+  }, [apiDirty]);
+
+  const requestCloseSettings = () => {
+    if (forced || dshBusy) return;
+    if (dshOpen && apiDirty) setConfirmLeave("close");
+    else setOpen(false);
+  };
+
+  const requestBackToApi = () => {
+    if (apiBackBlocked) return;
+    if (apiDirty) {
+      setConfirmLeave("back");
+      return;
+    }
+    setShowDshProviders(false);
+    setApiBackBlocked(false);
+  };
+
+  const discardAndLeave = () => {
+    if (apiBackBlocked) return;
+    const action = confirmLeave;
+    setConfirmLeave(null);
+    if (action === "close") setOpen(false);
+    else if (action === "back") {
+      setShowDshProviders(false);
+      setApiBackBlocked(false);
+    }
+  };
+
   return (
-    <Dialog open={visible} onClose={() => !forced && setOpen(false)} fullScreen={isMobile} fullWidth maxWidth="sm">
+    <>
+    <Dialog open={visible} onClose={requestCloseSettings} fullScreen={isMobile} fullWidth maxWidth={dshOpen ? "md" : "sm"}>
       <div className="rz-settings-head">
-        <span className="display">{forced ? "请先启用两步验证" : "设置"}</span>
+        {dshOpen ? (
+          <span className="display rz-settings-head-title">
+            <IconButton size="small" aria-label="返回模型 API" onClick={requestBackToApi} disabled={apiBackBlocked}><ArrowLeft size={19} /></IconButton>
+            DSH 专属服务商
+          </span>
+        ) : (
+          <span className="display">{forced ? "请先启用两步验证" : "设置"}</span>
+        )}
         {forced
           ? <IconButton size="small" onClick={() => void logout()} aria-label="退出登录"><LogOut size={17} /></IconButton>
-          : <IconButton size="small" onClick={() => setOpen(false)} aria-label="关闭"><X size={18} /></IconButton>}
+          : <IconButton size="small" onClick={requestCloseSettings} aria-label="关闭" disabled={dshBusy}><X size={18} /></IconButton>}
       </div>
-      {!forced && (
+      {!forced && !dshOpen && (
         <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: "1px solid var(--line)" }}>
           <Tab label="通用" />
           <Tab label="模型 API" />
@@ -335,7 +390,9 @@ export function SettingsDialog() {
       )}
       <DialogContent sx={{ pt: 2.5 }}>
         {activeTab === 0 && <GeneralSection />}
-        {activeTab === 1 && <ApiKeysSection />}
+        {activeTab === 1 && (dshOpen
+          ? <DshProvidersPage onBackBlockedChange={setApiBackBlocked} onDirtyChange={setApiDirty} />
+          : <ApiKeysSection onOpenDshProviders={() => setShowDshProviders(true)} />)}
         {activeTab === 2 && data && <TotpSection data={data} reload={reload} />}
         {activeTab === 3 && data && <DevicesSection data={data} reload={reload} />}
         {(activeTab === 2 || activeTab === 3) && !data && (
@@ -345,5 +402,19 @@ export function SettingsDialog() {
         )}
       </DialogContent>
     </Dialog>
+    <ConfirmDialog
+      open={confirmLeave !== null}
+      title="放弃未保存的修改？"
+      confirmLabel="放弃修改"
+      cancelLabel="继续编辑"
+      destructive
+      confirmDisabled={dshBusy}
+      onCancel={() => setConfirmLeave(null)}
+      onConfirm={discardAndLeave}
+    >
+      <p className="dim" style={{ margin: 0 }}>离开后，本次修改将丢失。</p>
+      {dshBusy && <p className="dim" role="status" style={{ margin: "8px 0 0" }}>正在处理请求，请等待完成。</p>}
+    </ConfirmDialog>
+    </>
   );
 }

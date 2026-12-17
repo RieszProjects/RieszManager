@@ -18,7 +18,7 @@ import { toast } from "@/store/ui";
 import { handOff } from "@/lib/handoff";
 import { ContextMeter } from "./ContextMeter";
 import { invalidateCommands, useCommands } from "./useCommands";
-import { cycleMode, HarnessPicker, ModelPicker, ModePicker } from "./SessionControls";
+import { cycleMode, HarnessPicker, ModelPicker, ModePicker, modelEffortLevels, resolveModel } from "./SessionControls";
 import { NodeBindChip } from "../nodes/NodeBindChip";
 import { SuggestMenu, type Suggestion } from "./SuggestMenu";
 import { useAttachments } from "./useAttachments";
@@ -91,6 +91,7 @@ export function Composer({
   const [mentionResults, setMentionResults] = useState<{ query: string; items: Suggestion[] }>({ query: "", items: [] });
   const [localModel, setLocalModel] = useState<string | null>(null);
   const [localMode, setLocalMode] = useState<string | null>(null);
+  // Empty string is an explicit clear: unlike null, it must not fall back to the session/default effort.
   const [localEffort, setLocalEffort] = useState<string | null>(null);
   const [localRoute, setLocalRoute] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -107,6 +108,7 @@ export function Composer({
   const other = harness !== "claude";
   const info = harnesses.find((h) => h.id === harness);
   const harnessModes = other ? state?.modes ?? info?.modes ?? [] : null;
+  const providerConfigIssue = sessionId ? state?.providerConfigIssue ?? null : null;
   // The model API (route) it runs on, and the models of each: a subscription first, then API keys.
   const newSessionRoutes = useRouteModels(!sessionId && other ? harness : null, info?.routes);
   const routes = !sessionId && other ? newSessionRoutes : sessionRoutes;
@@ -318,10 +320,15 @@ export function Composer({
   };
 
   const changeModel = async (next: string, nextRoute?: string) => {
+    const targetModels = nextRoute ? routes.find((item) => item.id === nextRoute)?.models ?? [] : models;
+    const targetModel = resolveModel(targetModels, next);
+    const nextLocalEffort = localEffort === "" ? ""
+      : effort && !modelEffortLevels(targetModel).includes(effort) ? "" : localEffort;
     if (nextRoute && nextRoute !== route) {
       if (!sessionId) {
         setLocalRoute(nextRoute);
         setLocalModel(next);
+        setLocalEffort(nextLocalEffort);
         return;
       }
       try {
@@ -329,6 +336,19 @@ export function Composer({
         await api(`sessions/${sessionId}/api`, { body: { api: nextRoute, model: next } });
         invalidateCommands(sessionId);
         setLocalModel(null);
+        setLocalEffort(nextLocalEffort);
+      } catch (err) {
+        toast((err as Error).message, "error");
+      }
+      return;
+    }
+    if (providerConfigIssue && sessionId) {
+      try {
+        // Changing the model is also an explicit choice to use the Provider's current configuration.
+        await api(`sessions/${sessionId}/api`, { body: { api: route, model: next } });
+        invalidateCommands(sessionId);
+        setLocalModel(null);
+        setLocalEffort(nextLocalEffort);
       } catch (err) {
         toast((err as Error).message, "error");
       }
@@ -342,10 +362,15 @@ export function Composer({
       }
     } else {
       setLocalModel(next);
+      setLocalEffort(nextLocalEffort);
     }
   };
 
   const changeEffort = async (next: string) => {
+    if (providerConfigIssue) {
+      toast(providerConfigIssue, "error");
+      return;
+    }
     if (hosted && sessionId) {
       try {
         await api(`sessions/${sessionId}/effort`, { body: { effort: next } });
@@ -366,6 +391,10 @@ export function Composer({
     }
     if (!value.trim() && attachments.ids.length === 0) return;
     if (sending) return;
+    if (providerConfigIssue) {
+      toast(providerConfigIssue, "error");
+      return;
+    }
     setSending(true);
     const sentIds = attachments.ids;
     const body: Record<string, unknown> = { text: value, attachments: sentIds, uuid: uuid4() };
@@ -383,7 +412,7 @@ export function Composer({
         const res = await api<{ sessionId: string }>("sessions", {
           body: {
             ...body, project: projectId, model: localModel ?? defaultModel ?? undefined,
-            permissionMode: localMode ?? defaultMode ?? undefined, effort: localEffort ?? undefined,
+            permissionMode: localMode ?? defaultMode ?? undefined, effort: localEffort || undefined,
             ...(other ? { harness } : {}),
             ...(localRoute ? { api: localRoute } : {}),
           },
@@ -512,7 +541,7 @@ export function Composer({
   const photoInput = useRef<HTMLInputElement>(null);
   /** Phones and tablets: the plain file input opens the camera / file browser, so offer the photo library directly. */
   const photoButton = isMobile || isCoarse();
-  const canSend = (text.trim().length > 0 || attachments.ids.length > 0) && !sending;
+  const canSend = (text.trim().length > 0 || attachments.ids.length > 0) && !sending && !providerConfigIssue;
   const showStop = busy && hosted && !canSend;
   // Sending to an idle terminal session ends that process and carries the session on here: the one case worth a word.
   const defaultPlaceholder = external && !busy
@@ -557,6 +586,7 @@ export function Composer({
     <div className="rz-composer-wrap">
       {/* Phones: session controls sit above the box so the input row never wraps. */}
       {isMobile && <div className={`rz-composer-chips${readOnly ? " rz-composer-readonly-chips" : ""}`}>{chips}</div>}
+      {providerConfigIssue && <div className="rz-composer-provider-issue" role="alert">{providerConfigIssue}</div>}
       {menuVisible && (
         <SuggestMenu
           items={menuItems}
@@ -655,7 +685,7 @@ export function Composer({
               <IconButton className="rz-send stop" onClick={() => void interrupt()}><Square size={14} fill="currentColor" /></IconButton>
             </Tooltip>
           ) : (
-            <Tooltip title={readOnly ? "只读模式，无法发送消息" : busy ? "加入队列" : "发送"}>
+            <Tooltip title={readOnly ? "只读模式，无法发送消息" : providerConfigIssue ? "当前会话不能继续发送" : busy ? "加入队列" : "发送"}>
               <span>
                 <IconButton className="rz-send" disabled={readOnly || !canSend} onClick={() => void submit()}>
                   {sending ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={18} />}

@@ -81,7 +81,7 @@
 </ul>
 
 <h2 id="apis">模型API与订阅</h2>
-<p>每个会话运行在一条「线路」上：某个工具自己登录的订阅，或者某家服务商的API key。在「设置 → 模型 API」里可以看到Claude、ChatGPT和Google AI订阅是否已登录，并为Anthropic、OpenAI、Google Gemini和DeepSeek各设一个API key（直接粘贴，或者填一条输出key的命令）；所有工具共用这些key，key只保存在运行runner的机器上，不会再传回浏览器。</p>
+<p>每个会话运行在一条「线路」上：某个工具自己登录的订阅，或者某家服务商的 API key。在「设置 → 模型 API」里可以看到 Claude、ChatGPT 和 Google AI 订阅是否已登录，并为 Anthropic、OpenAI、Google Gemini 和 DeepSeek 各设一个共享 API key；同页也可以进入 DSH 专属服务商管理。API key 支持直接粘贴，或者填一条输出 key 的命令。这些 key 只保存在运行 runner 的机器上，不会再传回浏览器。</p>
 <div class="wrap"><table style="--first-col: 9em">
 <tr><th>工具</th><th>能用的线路（靠前的优先）</th></tr>
 <tr><td>Claude Code</td><td>Claude订阅、Anthropic API、DeepSeek API</td></tr>
@@ -92,7 +92,13 @@
 </table></div>
 <p>新会话默认用第一条可用的线路，也就是有订阅就用订阅。模型菜单按线路分组列出模型，选另一组里的模型就换到那条线路；不是默认线路的会话，标题下方会有「DeepSeek API」这样的标签。已有会话也可以换：Claude Code和DeepSeek Harness的会话会在空闲时重启到新线路，对话接着进行；Codex的会话固定在创建时的线路上（Codex不允许把已有对话换到别的服务商），要换就新开一个会话。</p>
 <p>订阅只在各工具自己的程序里使用：Claude订阅给Claude Code，ChatGPT订阅给Codex，Google AI订阅给Antigravity。DeepSeek Harness虽然也能登录别家的订阅，但在别的软件里用这些订阅违反服务商的条款，所以它只走API key。Gemini CLI的Google账号登录也不用（个人账号已于2026年6月转到Antigravity CLI）。</p>
-<p><b>Claude 订阅额度自动切 DeepSeek 兜底</b>：如果你同时在「设置 → 模型 API」里配置了 DeepSeek API key，当使用 Claude 订阅的 Claude Code 会话触及额度上限时，Riesz Manager 会自动原地把它切到 DeepSeek API（默认使用 <code>deepseek-flash</code>）继续执行，不中断任务；之后后台定期探测订阅恢复情况，一旦额度恢复就在该会话空闲时自动切回 Claude 订阅和原来的模型。如果 <code>/usage</code> 探测持续不可用且没有重置时间，满 5.5 小时也会盲试切回一次，避免长期停留在付费 API 上。期间如果你手动切换了线路，自动切回会自动取消。</p>
+<h3 id="dsh-providers">DSH 专属服务商、共享模型与协议接入点</h3>
+<p>在「设置 → 模型 API」页面下方的「DSH 专属服务商」区，管理只供 DeepSeek Harness 使用的服务商。DSH 默认的 DeepSeek 官方线路使用上面的共享 DeepSeek API key，不是 DSH 专属服务商，也无需添加。OpenAI、Anthropic 和 Google Gemini 的内置线路同样使用页面上对应的共享 key。添加 DSH 专属服务商时从空白配置开始，手工填写模型，或保存接入后使用「发现模型」。</p>
+<p>每个服务商只需配置一次共享 API key、模型列表和默认模型，可以添加多条接入点；每条选择协议并填写 Base URL，相同协议和地址不能重复。模型可以手动填写，也可以在已保存接入点旁点「发现模型」：已有模型保持原样，只把新 ID 追加到编辑器，不会自动保存。模型可设置显示名称、上下文窗口、最大输出、输入类型和推理强度；无效条目会标红并阻止保存，空模型列表可先保存为草稿。</p>
+<p>API key 只写不回显，保存在 runner 的私密状态目录。新增接入点，或修改已有接入点的协议或 Base URL 后，需要重新保存共享 API key 才能使用；重新保存会确认当前所有接入点。测试和发现默认拒绝本地、私网和云元数据地址，只在明确信任网关时打开该接入点的「发现模型时允许连接本地或私网地址」。</p>
+<p>托管线路需要 DeepSeek Harness 0.3.0-rc.2 或更高版本。版本不足或无法确认时，菜单会显示原因，并阻止新建会话、切换到这些线路以及启动已停止的进程，运行中的会话不会中断。Riesz Manager 不代升级：宿主机直启模式请运行 <code>npm install -g @deepseek-ai/dsh@latest</code>；Docker 隔离模式先运行 <code>docker compose -f docker-compose.docker.yml build --no-cache runner</code>，再运行 <code>docker compose -f docker-compose.docker.yml up -d --no-deps runner</code>。升级后刷新页面即可重新检测，DeepSeek 官方等内置线路不受此限制。</p>
+<p>服务商可以编辑或删除，新会话使用当前配置。每个 DSH 会话会记住所用接入的配置版本和所选模型定义。修改某条接入的协议或 Base URL 只影响这条接入上的旧会话；修改共享模型定义或服务商级请求参数会影响所有使用它的旧会话。若不再匹配（或接入被移除、服务商被删除），旧会话保留历史但不能继续发送，输入区会说明原因；重新选择模型或线路后可按当前配置继续，也可以新建会话。仅修改显示名称、添加模型或重命名其他模型，不会影响连接和所用模型都没有变化的会话。已经开始的回复不会被中断，限制从下一次发送开始；配置或 key 的变化在下一次启动 DSH 进程时生效。</p>
+<p><b>Claude 订阅额度自动切 DeepSeek 兜底</b>：如果你在「设置 → 模型 API」中配置了 DeepSeek API key（同一份 key 也用于 DSH 默认线路以及 Claude Code、Codex 的 DeepSeek 线路），当使用 Claude 订阅的 Claude Code 会话触及额度上限时，Riesz Manager 会自动原地把它切到 DeepSeek API（默认使用 <code>deepseek-flash</code>）继续执行，不中断任务；之后后台定期探测订阅恢复情况，一旦额度恢复就在该会话空闲时自动切回 Claude 订阅和原来的模型。如果 <code>/usage</code> 探测持续不可用且没有重置时间，满 5.5 小时也会盲试切回一次，避免长期停留在付费 API 上。期间如果你手动切换了线路，自动切回会自动取消。</p>
 
 <h3 id="handoff">转到其他工具继续</h3>
 <p>点输入框下方显示工具名的标签（如「Claude Code」），选「转到 …… 继续」；或者用会话菜单里的「转到其他工具继续」。这会把这段对话交给另一个工具接着做，界面上还是同一个会话：原来的对话照常显示，中间一条「从这里起改用 …… 继续」，后面接着新工具的回复；会话列表里只留一个，打开旧链接也会跳到这里。交给新工具的是改写过的历史：思考过程不转，工具调用和结果只保留文字摘录，需要细节时新工具会重新查看文件或运行命令。</p>
@@ -308,7 +314,7 @@ rieszctl session schedule pause ID       # 暂停；resume 重新打开，run �
 <p>点左边栏左下角的齿轮按钮打开设置，里面有四个标签：</p>
 <ul>
   <li><b>「通用」</b>：管理「推送通知」、「显示已归档的会话和项目」、「语音输入的麦克风」、「莉思玩偶」、（浏览器支持安装时）「安装应用」，底部显示当前工作区路径和登录账号，以及「退出登录」按钮。</li>
-  <li><b>「模型 API」</b>：查看 Claude、ChatGPT 与 Google AI 订阅的本机登录状态，并为 Anthropic、OpenAI、Google Gemini 和 DeepSeek 配置共享 API key（支持直接粘贴或填写读取命令）；配置 DeepSeek key 后还可自动作为 Claude 订阅额度耗尽时的兜底线路。</li>
+  <li><b>「模型 API」</b>：查看 Claude、ChatGPT 与 Google AI 订阅的本机登录状态，为 Anthropic、OpenAI、Google Gemini 和 DeepSeek 配置共享 API key（直接粘贴或填写读取命令），并进入 DSH 专属服务商管理：每个服务商共享 API key 与模型目录，可添加多条协议接入点。配置 DeepSeek key 后，还可自动作为 Claude 订阅额度耗尽时的兜底线路。</li>
   <li><b>「安全」</b>：管理两步验证。点「开始设置」，用验证器应用（Google Authenticator、1Password、Aegis等）扫描二维码或手动输入密钥，再输入6位验证码点「启用」；随后会显示8个恢复码，请务必保存好。已启用两步验证时，可以在这里「重新生成恢复码」或「关闭两步验证」（需要输入当前验证码或一个恢复码；如果部署者在服务器配置中要求必须启用两步验证，则不能关闭）。</li>
   <li><b>「设备」</b>：「已登录的设备」列出所有登录中的会话（含浏览器、系统、IP、最近活动时间），你可以让某台设备退出，或点「退出其他所有设备」；下方还会列出「最近的登录尝试」。</li>
 </ul>

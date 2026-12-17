@@ -78,3 +78,50 @@ class RunnerConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(limit.total)
         self.assertEqual(limit.sock_read, 600)
 
+
+class DshProviderProxyRouteTests(unittest.TestCase):
+    def test_provider_management_routes_are_forwarded(self) -> None:
+        self.assertEqual(views._match("GET", "dsh/providers"), "/v1/dsh/providers")
+        self.assertEqual(views._match("POST", "dsh/providers/save"), "/v1/dsh/providers/save")
+        self.assertEqual(views._match("POST", "dsh/providers/my-provider/key"), "/v1/dsh/providers/my-provider/key")
+        self.assertIsNone(views._match("POST", "dsh/providers/my-provider/unknown"))
+
+
+class _ProviderPayloadResponse:
+    status = 200
+
+    def __init__(self, payload: dict[str, object]) -> None:
+        self.payload = payload
+
+    async def read(self) -> bytes:
+        return json.dumps(self.payload).encode("utf-8")
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class DshProviderProxyApiTests(unittest.IsolatedAsyncioTestCase):
+    """Django proxy contract for Riesz-owned DSH provider management."""
+
+    @staticmethod
+    def _request(query: dict[str, str] | None = None):
+        req = AsyncRequestFactory().get("/api/dsh/providers", data=query or {})
+        req.user = SimpleNamespace(is_authenticated=True, username="dev")
+        req.auser = AsyncMock(return_value=req.user)
+        req.session = {"_seen": time.time()}
+        return req
+
+    async def test_provider_list_is_forwarded(self) -> None:
+        payload = {"providers": [{"id": "managed", "key": {"configured": False}}]}
+        request = AsyncMock(return_value=_ProviderPayloadResponse(payload))
+        with patch.object(runner, "request", new=request):
+            resp = await views.proxy(self._request(), "dsh/providers")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(json.loads(resp.content), payload)
+        request.assert_awaited_once_with(
+            "GET", "/v1/dsh/providers", params=[], json=None, headers={"X-Riesz-From": "web"},
+        )

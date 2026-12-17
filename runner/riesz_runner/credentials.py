@@ -28,6 +28,7 @@ from typing import Any
 import aiohttp
 
 from .config import Config
+from .dsh_providers import DshProviders
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ def _child_env() -> dict[str, str]:
 class Credentials:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
+        self.dsh_providers = DshProviders(cfg)
         self.path = cfg.state_dir / "credentials.json"
         self.keys_dir = cfg.state_dir / "keys"
         self._cache: dict[str, tuple[float, str]] = {}

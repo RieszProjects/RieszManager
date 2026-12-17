@@ -19,16 +19,30 @@ interface Result {
 
 const cache = new Map<string, { at: number; data: Result }>();
 const TTL = 5 * 60 * 1000;
+const listeners = new Set<() => void>();
+const empty: Result = { commands: [], models: [], defaults: null, routes: [] };
+
+function notifyInvalidated(): void {
+  for (const listener of [...listeners]) listener();
+}
 
 export function useCommands(sessionId: string | null, projectId: string | null): Result {
   const key = sessionId ? `s:${sessionId}` : `p:${projectId ?? ""}`;
-  const [data, setData] = useState<Result>(() => cache.get(key)?.data ?? { commands: [], models: [], defaults: null, routes: [] });
+  const [data, setData] = useState<Result>(() => cache.get(key)?.data ?? empty);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const update = () => setVersion((value) => value + 1);
+    listeners.add(update);
+    return () => { listeners.delete(update); };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     const cached = cache.get(key);
     if (cached) setData(cached.data);
     if (cached && Date.now() - cached.at < TTL) return;
+    if (!cached) setData(empty);
     const path = sessionId ? `sessions/${sessionId}/commands` : "commands";
     api<Result>(path, { query: sessionId ? {} : { project: projectId ?? undefined } })
       .then((res) => {
@@ -40,16 +54,18 @@ export function useCommands(sessionId: string | null, projectId: string | null):
     return () => {
       cancelled = true;
     };
-  }, [key, sessionId, projectId]);
+  }, [key, sessionId, projectId, version]);
 
   return data;
 }
 
 export function invalidateCommands(sessionId: string): void {
   cache.delete(`s:${sessionId}`);
+  notifyInvalidated();
 }
 
 /** Forget every cached listing (the API keys or logins changed). */
 export function invalidateAllCommands(): void {
   cache.clear();
+  notifyInvalidated();
 }

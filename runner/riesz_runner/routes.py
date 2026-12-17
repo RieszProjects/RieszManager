@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import PROVIDERS, SUBSCRIPTIONS, CredentialError, Credentials
+from .dsh_providers import DshProviderError, managed_connection as managed_dsh_route
+from . import dsh_version
 
 ROUTES: dict[str, list[str]] = {
     "claude": ["anthropic:subscription", "anthropic:key", "deepseek:key"],
@@ -56,7 +58,8 @@ def label(route: str) -> str:
 
 
 def valid(harness: str, route: str | None) -> bool:
-    return bool(route) and route in ROUTES.get(harness, ())
+    return bool(route) and (route in ROUTES.get(harness, ())
+                            or (harness == "dsh" and managed_dsh_route(route) is not None))
 
 
 async def describe(harness: str, credentials: Credentials, bins: dict[str, str | None]) -> list[dict[str, Any]]:
@@ -77,6 +80,16 @@ async def describe(harness: str, credentials: Credentials, bins: dict[str, str |
             reason = f"没有设置 {PROVIDERS[provider].name} 的 API key"
         out.append({"id": route, "provider": provider, "auth": auth, "label": label(route), "available": reason is None,
                     "reason": reason, "plan": plan})
+    if harness == "dsh":
+        # Managed rows need a recent DeepSeek Harness.  Built-in DSH routes do
+        # not use the added provider export, so they are deliberately unaffected.
+        version_issue = await dsh_version.issue((bins or {}).get("dsh"))
+        try:
+            out.extend(credentials.dsh_providers.routes(version_issue=version_issue))
+        except DshProviderError:
+            # Built-in routes and other harnesses remain usable. Existing managed
+            # sessions still fail closed in Harnesses._provider_config_issue().
+            pass
     return out
 
 
@@ -164,6 +177,9 @@ DSH_PROVIDERS = {"deepseek": "deepseek-official", "openai": "openai", "anthropic
 
 
 def dsh_provider(route: str | None) -> str:
+    managed = managed_dsh_route(route or "")
+    if managed is not None:
+        return managed
     return DSH_PROVIDERS[split(route or "deepseek:key")[0]]
 
 

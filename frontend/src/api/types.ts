@@ -359,6 +359,92 @@ export interface ProviderKey {
   updatedAt?: number | null;
 }
 
+export type DshProviderApi = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
+
+export type DshReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+/** DSH's native model entry (llm-pi-ai), rather than Riesz's display-oriented ModelInfo. */
+export interface DshProviderModel {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  input?: ("text" | "image")[];
+  reasoningEfforts?: null | false | Partial<Record<DshReasoningEffort, string | null>>;
+  compat?: Record<string, unknown>;
+}
+
+/** Shared advanced DSH fields not shown in the form; preserved when saving. */
+export interface DshProviderConfig {
+  [field: string]: unknown;
+}
+
+export interface DshProviderHarness {
+  id: string;
+  name: string;
+}
+
+/** Protocol capabilities returned by the runner; the single source for unsaved connection cards. */
+export interface DshProviderHarnessSupport extends DshProviderHarness {
+  apis: DshProviderApi[];
+}
+
+/** One protocol endpoint under a Provider; the Base URL is shared by every listed harness. */
+export interface DshProviderConnection {
+  id: string;
+  route: string;
+  provider: string;
+  api: DshProviderApi;
+  baseURL: string;
+  label: string;
+  harnesses: DshProviderHarness[];
+  allowPrivateNetwork: boolean;
+  keyAuthorized: boolean;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface DshProvider {
+  id: string;
+  displayName: string;
+  defaultModel: string | null;
+  models: DshProviderModel[];
+  config: DshProviderConfig;
+  connections: DshProviderConnection[];
+  key: { configured: boolean; updatedAt?: number | null };
+  managed: boolean;
+  available: boolean;
+  reason: string | null;
+  updatedAt?: number | null;
+}
+
+export interface DshProviderListing {
+  providers: DshProvider[];
+  harnessSupport?: DshProviderHarnessSupport[];
+  /** The runner's DeepSeek Harness version gate for managed DSH provider routes. */
+  dshVersion?: DshVersionInfo;
+}
+
+export interface DshVersionInfo {
+  current: string | null;
+  minimum: string;
+  supported: boolean;
+  issue: string | null;
+}
+
+export interface DshProviderSaveResult extends DshProviderListing {
+  provider: DshProvider;
+}
+
+export interface DshProviderDiscoverResult extends DshProviderListing {
+  models: DshProviderModel[];
+}
+
+export interface DshProviderTestResult extends DshProviderListing {
+  ok: boolean;
+  detail?: string;
+}
+
 export interface SubscriptionLogin {
   provider: string;
   label: string;
@@ -379,6 +465,8 @@ export interface SessionState {
   autoResume?: AutoResumeInfo | null;
   /** Temporary fallback to DeepSeek API while Claude subscription quota is exhausted. */
   quotaFallback?: QuotaFallbackInfo | null;
+  /** A DSH session whose saved Provider configuration no longer matches; it cannot send until reconfigured. */
+  providerConfigIssue?: string | null;
   /** Agent-declared task status (working / completed / interrupted) with mandatory reason. */
   taskStatus?: TaskStatusInfo | null;
   /** The session's acceptance standards: always at least the default one, status declared or not. */
@@ -420,6 +508,11 @@ export interface ModelInfo {
   /** Other harnesses: the model they use when none is chosen, and its usual effort. */
   isDefault?: boolean;
   defaultEffort?: string | null;
+  contextWindow?: number | null;
+  maxTokens?: number | null;
+  input?: ("text" | "image")[] | null;
+  /** A Riesz-managed DSH model: an empty effort list means reasoning is not configurable. */
+  managed?: boolean;
 }
 
 export interface FileEntry {

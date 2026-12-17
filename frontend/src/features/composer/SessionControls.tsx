@@ -111,6 +111,12 @@ export function HarnessPicker({ value, harnesses, onChange, moving, disabled }: 
 
 const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 
+export function modelEffortLevels(model: ModelInfo | undefined): string[] {
+  return model?.supportedEffortLevels?.length
+    ? model.supportedEffortLevels
+    : model?.managed ? [] : EFFORT_LEVELS;
+}
+
 /** Find the catalog entry for a model alias or full model id (aliases win over "default"). */
 export function resolveModel(models: ModelInfo[], value: string | null | undefined): ModelInfo | undefined {
   if (!value) return undefined;
@@ -150,17 +156,20 @@ interface ModelProps {
 export function ModelPicker({ value, effort, models, onChange, onEffort, disabled, routes, route, routeLocked, titleOverride }: ModelProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const grouped = Boolean(routes && routes.length > 1);
-  const currentRoute = routes?.find((r) => r.id === route) ?? routes?.find((r) => r.available);
-  const shown = currentRoute?.models?.length ? currentRoute.models : models;
+  const exactRoute = routes?.find((r) => r.id === route);
+  const shownRoute = exactRoute ?? routes?.find((r) => r.available);
+  const missingRoute = route != null && routes != null && !exactRoute;
+  const shown = shownRoute?.models?.length ? shownRoute.models : models;
   const current = resolveModel(shown, value);
-  const levels = current?.supportedEffortLevels?.length ? current.supportedEffortLevels : EFFORT_LEVELS;
+  const levels = modelEffortLevels(current);
   const name = modelName(shown, value);
   const item = (m: ModelInfo, r?: ApiRoute) => {
-    const here = !r || r.id === currentRoute?.id;
+    const targetRoute = r ?? shownRoute;
+    const here = !missingRoute && (!r || r.id === shownRoute?.id);
     const on = here && m.value === current?.value;
     return (
       <MenuItem key={`${r?.id ?? ""}|${m.value}`} selected={on} disabled={!here && routeLocked}
-        onClick={() => { setAnchor(null); onChange(m.value, here ? undefined : r?.id); }}>
+        onClick={() => { setAnchor(null); onChange(m.value, here ? undefined : targetRoute?.id); }}>
         <ListItemText primary={m.displayName} secondary={m.description} slotProps={{ secondary: { sx: { fontSize: 12 } } }} />
         {on && <Check size={15} />}
       </MenuItem>
@@ -191,7 +200,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
             {routes!.filter((r) => !r.available).map((r) => <div key={r.id}>{r.label}：{r.reason}</div>)}
           </div>
         )}
-        <div className="rz-effort-row" onClick={(e) => e.stopPropagation()}>
+        {levels.length > 0 && <div className="rz-effort-row" onClick={(e) => e.stopPropagation()}>
           <span className="rz-effort-label">推理强度</span>
           {levels.map((level) => (
             <button key={level} type="button" className={`rz-effort${level === effort ? " on" : ""}`}
@@ -199,7 +208,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
               {effortLabel(level)}
             </button>
           ))}
-        </div>
+        </div>}
       </Menu>
     </>
   );
