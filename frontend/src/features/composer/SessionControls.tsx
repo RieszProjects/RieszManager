@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ApiRoute, HarnessInfo, HarnessMode, ModelInfo } from "@/api/types";
 import { effortLabel, modelLabel, modeTier, PERMISSION_MODES, permissionLabel } from "@/lib/format";
 import { harnessLabel } from "@/lib/harnesses";
+import { EffortSlider } from "./EffortSlider";
 
 interface ModeProps {
   value: string | null | undefined;
@@ -110,6 +111,15 @@ export function HarnessPicker({ value, harnesses, onChange, moving, disabled }: 
 }
 
 const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const EFFORT_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** Provider metadata is keyed by effort id, so object order is not a guaranteed slider direction. */
+function orderEfforts(levels: string[]): string[] {
+  const rank = (level: string) => {
+    const index = EFFORT_ORDER.indexOf(level);
+    return index < 0 ? EFFORT_ORDER.length : index;
+  };
+  return [...levels].sort((a, b) => rank(a) - rank(b));
+}
 
 export function modelEffortLevels(model: ModelInfo | undefined): string[] {
   return model?.supportedEffortLevels?.length
@@ -143,8 +153,10 @@ interface ModelProps {
   models: ModelInfo[];
   /** `route`: set when the model belongs to another model API than the current one. */
   onChange: (model: string, route?: string) => void;
-  onEffort: (effort: string) => void;
+  onEffort: (effort: string) => boolean | void | Promise<boolean | void>;
   disabled?: boolean;
+  /** A model/route request is still running; do not change either setting again. */
+  modelPending?: boolean;
   /** The model APIs the harness can run on, each with its models; the menu then lists them by API. */
   routes?: ApiRoute[] | null;
   route?: string | null;
@@ -153,7 +165,7 @@ interface ModelProps {
   titleOverride?: string;
 }
 
-export function ModelPicker({ value, effort, models, onChange, onEffort, disabled, routes, route, routeLocked, titleOverride }: ModelProps) {
+export function ModelPicker({ value, effort, models, onChange, onEffort, disabled, modelPending = false, routes, route, routeLocked, titleOverride }: ModelProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const grouped = Boolean(routes && routes.length > 1);
   const exactRoute = routes?.find((r) => r.id === route);
@@ -161,15 +173,20 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
   const missingRoute = route != null && routes != null && !exactRoute;
   const shown = shownRoute?.models?.length ? shownRoute.models : models;
   const current = resolveModel(shown, value);
-  const levels = modelEffortLevels(current);
+  const levels = orderEfforts(modelEffortLevels(current));
+  // Only levels this model actually offers are displayed. Without a valid session choice the
+  // model's default is the effective effort; when neither is known the chip stays silent.
+  const sessionEffort = effort && levels.includes(effort) ? effort : null;
+  const modelDefault = current?.defaultEffort;
+  const effectiveEffort = sessionEffort ?? (modelDefault && levels.includes(modelDefault) ? modelDefault : null);
   const name = modelName(shown, value);
   const item = (m: ModelInfo, r?: ApiRoute) => {
     const targetRoute = r ?? shownRoute;
     const here = !missingRoute && (!r || r.id === shownRoute?.id);
     const on = here && m.value === current?.value;
     return (
-      <MenuItem key={`${r?.id ?? ""}|${m.value}`} selected={on} disabled={!here && routeLocked}
-        onClick={() => { setAnchor(null); onChange(m.value, here ? undefined : targetRoute?.id); }}>
+      <MenuItem key={`${r?.id ?? ""}|${m.value}`} selected={on} disabled={modelPending || (!here && routeLocked)}
+        onClick={() => onChange(m.value, here ? undefined : targetRoute?.id)}>
         <ListItemText primary={m.displayName} secondary={m.description} slotProps={{ secondary: { sx: { fontSize: 12 } } }} />
         {on && <Check size={15} />}
       </MenuItem>
@@ -179,7 +196,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
     <>
       <button type="button" className="rz-chip" disabled={disabled || (!shown.length && !grouped)} onClick={(e) => setAnchor(e.currentTarget)} title={titleOverride ?? "模型与推理强度"}>
         <Cpu size={13} />
-        <span>{effort ? `${name} · ${effortLabel(effort)}` : name}</span>
+        <span>{effectiveEffort ? `${name} · ${effortLabel(effectiveEffort)}` : name}</span>
         {!disabled && <ChevronDown size={12} />}
       </button>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}
@@ -200,15 +217,26 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
             {routes!.filter((r) => !r.available).map((r) => <div key={r.id}>{r.label}：{r.reason}</div>)}
           </div>
         )}
-        {levels.length > 0 && <div className="rz-effort-row" onClick={(e) => e.stopPropagation()}>
-          <span className="rz-effort-label">推理强度</span>
-          {levels.map((level) => (
-            <button key={level} type="button" className={`rz-effort${level === effort ? " on" : ""}`}
-              onClick={() => { setAnchor(null); onEffort(level); }}>
-              {effortLabel(level)}
+        {levels.length > 1 ? (
+          <EffortSlider
+            // Route, model or catalog changes discard any preview/optimistic value.
+            key={`${route ?? shownRoute?.id ?? ""}|${current?.value ?? ""}|${levels.join("\u0000")}`}
+            levels={levels}
+            value={sessionEffort}
+            fallback={current?.defaultEffort}
+            disabled={disabled || modelPending}
+            onCommit={onEffort}
+          />
+        ) : levels.length === 1 && (
+          <div className="rz-effort-row" onClick={(e) => e.stopPropagation()}>
+            <span className="rz-effort-label">推理强度</span>
+            <button type="button" className={`rz-effort${levels[0] === effectiveEffort ? " on" : ""}`}
+              disabled={disabled || modelPending}
+              onClick={() => onEffort(levels[0])}>
+              {effortLabel(levels[0])}
             </button>
-          ))}
-        </div>}
+          </div>
+        )}
       </Menu>
     </>
   );
