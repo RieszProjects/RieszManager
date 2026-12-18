@@ -79,6 +79,7 @@ class HarnessSpec:
     commands: dict[str, str]  # each of drivers.base.UNIVERSAL_COMMANDS -> how this harness does it (forms listed there)
     modes: dict[str, str]     # each of modes.TIERS -> the mode of this harness to use for it
     tools: str                # Riesz Manager's own tools (tools.py): "mcp" (Driver.mount_tools) or "none:<reason>"
+    mcp_tool_timeout: int = 600  # seconds this harness waits for an MCP tools/call before timing it out
 
     def __post_init__(self) -> None:
         if set(self.commands) != set(UNIVERSAL_COMMANDS):
@@ -103,6 +104,8 @@ class HarnessSpec:
                 raise TypeError(f"{self.id}: tools='mcp' but {self.driver.__name__} does not implement mount_tools")
         elif not self.tools.startswith("none:") or len(self.tools) <= 5:
             raise TypeError(f"{self.id}: tools must be 'mcp' or 'none:<reason>'")
+        if self.mcp_tool_timeout <= 0:
+            raise TypeError(f"{self.id}: mcp_tool_timeout must be positive")
 
     def meta(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name, "label": self.label, "nativeProvider": self.native_provider,
@@ -116,7 +119,7 @@ HARNESSES: dict[str, HarnessSpec] = {s.id: s for s in (
         commands={"compact": "method:compact_thread"},                     # thread/compact/start (checked 11-20)
         # No mode asks before every edit: read-only (asks before writing) is the nearest careful one.
         modes={"readonly": "read-only", "ask": "read-only", "edits": "auto", "auto": "auto", "full": "full-access"},
-        tools="mcp",
+        tools="mcp", mcp_tool_timeout=900,
     ),
     HarnessSpec(
         id="dsh", name="DeepSeek Harness", label="DeepSeek", bin="dsh", driver=DshDriver, arg="dsh", native_provider="deepseek",
@@ -124,7 +127,7 @@ HARNESSES: dict[str, HarnessSpec] = {s.id: s for s in (
         commands={"compact": "/compact"},                                   # its SDK runs bare /compact natively
         modes={"readonly": "read-only", "ask": "read-only", "edits": "workspace-write", "auto": "workspace-write",
                "full": "danger-full-access"},
-        tools="mcp",
+        tools="mcp", mcp_tool_timeout=900,
     ),
     HarnessSpec(
         id="gemini", name="Gemini CLI", label="Gemini", bin="gemini", driver=GeminiDriver, arg="gemini", native_provider="gemini",
@@ -141,7 +144,7 @@ HARNESSES: dict[str, HarnessSpec] = {s.id: s for s in (
         # No read-only mode: plan (plans first, then asks like default) is the most careful. Nothing
         # approves everything: Riesz Manager's rz-bypass.
         modes={"readonly": "plan", "ask": "default", "edits": "accept-edits", "auto": "auto", "full": "rz-bypass"},
-        tools="mcp",
+        tools="mcp", mcp_tool_timeout=180,            # agy acp enforces a 3m0s MCP tool-call timeout
     ),
 )}
 

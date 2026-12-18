@@ -128,6 +128,7 @@ class Call:
     hub: Hub
     session_id: str           # the calling session
     api: Api
+    is_disconnected: Callable[[], bool] | None = None
 
     def cwd(self) -> str | None:
         proc = self.hub.hosted.get(self.session_id)
@@ -624,7 +625,8 @@ async def task_checklist_remove(call: Call, a: dict[str, Any]) -> str:
 
 # ---- subagents: sessions of any harness started for this one -------------------------------------------
 
-WAIT = 8 * 60                  # answered within the call up to this long (the harnesses' MCP timeouts allow ~10 min)
+WAIT = 8 * 60                  # default sync wait cap (for harnesses whose MCP timeout allows >= 10 min)
+MCP_TIMEOUT_MARGIN = 30        # hand off to async callbacks this many seconds before the caller's MCP timeout fires
 HARNESS_IDS = ("claude", "codex", "dsh", "gemini", "antigravity")
 SUBAGENT_PREFACE = ("[子任务，来自 {name} 会话 {caller}；这条消息是另一个 agent 发的，不是用户本人。"
                     "做完后在最后一条回复里写清结果]\n\n{task}")
@@ -802,16 +804,19 @@ class SubagentWatcher:
             self._sync[child] = asyncio.Event()
             self._sync_saw_result.discard(child)
 
-    async def wait_sync(self, child: str, seconds: float) -> bool:
+    async def wait_sync(self, child: str, seconds: float, *,
+                        is_disconnected: Callable[[], bool] | None = None) -> bool:
         """Wait up to `seconds` for `child` to finish its turn and any open background tasks."""
         ev = self._sync.get(child)
         start = time.time()
         seen_work = False
         while time.time() - start < seconds:
+            if is_disconnected is not None and is_disconnected():
+                return False
             if self.hub.quota_fallback.resuming(child) or self.hub.auto_resume.is_recovering(child):
                 # Its turn hit quota or a transient crash and is being carried on automatically: keep waiting.
                 seen_work = True
-                await asyncio.sleep(1.5)
+                await asyncio.sleep(0.5)
                 continue
             working = self.hub.session_working(child)
             if working is None:                      # not running (any more)
@@ -823,11 +828,11 @@ class SubagentWatcher:
             if ev is not None:
                 ev.clear()
                 try:
-                    await asyncio.wait_for(ev.wait(), timeout=1.5)
+                    await asyncio.wait_for(ev.wait(), timeout=0.5)
                 except asyncio.TimeoutError:
                     pass
             else:
-                await asyncio.sleep(1.5)
+                await asyncio.sleep(0.5)
         return False
 
     async def _stop_child(self, child: str) -> None:
@@ -836,6 +841,14 @@ class SubagentWatcher:
                 await self.hub.harnesses.stop(child)
             else:
                 await self.hub.stop_process(child)
+
+    def abort_sync(self, child: str) -> None:
+        """Synchronously release a sync waiter on call cancellation, handing off to async callbacks."""
+        self._sync.pop(child, None)
+        self._sync_saw_result.discard(child)
+        self._deferred.pop(child, None)
+        if not self.hub.session_working(child):
+            _keep(asyncio.get_running_loop().create_task(self._deliver(child, {})))
 
     async def finish_sync(self, child: str, finished: bool) -> str | None:
         """End a synchronous wait. Returns the reply text if finished, or None to hand off to async callbacks."""
@@ -1150,11 +1163,29 @@ class SubagentWatcher:
                 await asyncio.wait_for(self._wakeup.wait(), timeout=2.0)
 
 
+def _sync_wait_seconds(hub: Hub, session_id: str) -> float:
+    """How long subagent_start / subagent_send may wait synchronously before handing off to async callbacks.
+
+    Stays below the caller harness's own MCP tool-call timeout so the caller gets a clean async handoff
+    instead of an MCP timeout that would discard a late synchronous reply.
+    """
+    harness = hub.harnesses.harness_of(session_id)
+    spec = HARNESSES.get(harness) if harness else None
+    if spec is not None:
+        return max(10.0, min(float(WAIT), float(spec.mcp_tool_timeout - MCP_TIMEOUT_MARGIN)))
+    return float(WAIT)
+
+
 async def _reply_when_done(call: Call, child: str, wait: bool, label: str) -> str:
-    """The child's reply once its turn ends: within the call (up to WAIT), or later via SubagentWatcher."""
+    """The child's reply once its turn ends: within the call, or later via SubagentWatcher."""
     watcher = call.hub.subagent_watcher
     if wait:
-        finished = await watcher.wait_sync(child, WAIT)
+        budget = _sync_wait_seconds(call.hub, call.session_id)
+        try:
+            finished = await watcher.wait_sync(child, budget, is_disconnected=call.is_disconnected)
+        except BaseException:
+            watcher.abort_sync(child)
+            raise
         text = await watcher.finish_sync(child, finished)
         if text is not None:
             return text
@@ -1368,7 +1399,7 @@ TOOLS: list[Tool] = [
     Tool("subagent_start",
          "开一个子代理：用指定的工具（claude=Claude Code、codex、dsh=DeepSeek Harness、gemini=Gemini CLI、antigravity）"
          "开一个会话替你做一件事，等它这一轮做完把回复交给你。它显示在你的子代理列表里，权限和你一样宽松。"
-         "之后用 subagent_send 接着跟它说话。最多等 8 分钟；超过或 wait=false 时先返回，做完后它的回复作为一条消息发给你。"
+         "之后用 subagent_send 接着跟它说话。最多同步等待数分钟；超过或 wait=false 时先返回，做完后它的回复作为一条消息发给你。"
          "网页操作请直接使用已挂载的 browser 工具，不要用 subagent_start 开浏览器子代理。",
          {"task": {"type": "string", "description": "交给它的事，写清楚背景、要求和要交回什么"},
           "harness": {"type": "string", "enum": list(HARNESS_IDS), "description": "用哪个工具（默认 claude）"},
@@ -1521,7 +1552,8 @@ def listing() -> dict[str, Any]:
     return {"name": SERVER_NAME, "instructions": INSTRUCTIONS, "tools": [t.spec() for t in TOOLS]}
 
 
-async def run(hub: Hub, session_id: str, name: str, args: Any) -> dict[str, Any]:
+async def run(hub: Hub, session_id: str, name: str, args: Any, *,
+              is_disconnected: Callable[[], bool] | None = None) -> dict[str, Any]:
     """An MCP tools/call result: {"content": [{"type": "text", "text"}], "isError"}."""
     tool = BY_NAME.get(name)
     try:
@@ -1532,7 +1564,7 @@ async def run(hub: Hub, session_id: str, name: str, args: Any) -> dict[str, Any]
         missing = [k for k in tool.required if args.get(k) in (None, "")]
         if missing:
             raise ToolError("缺少参数：" + "、".join(missing))
-        text = await tool.run(Call(hub, session_id, Api(hub)), args)
+        text = await tool.run(Call(hub, session_id, Api(hub), is_disconnected=is_disconnected), args)
         error = False
     except ToolError as exc:
         text, error = str(exc), True

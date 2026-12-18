@@ -743,6 +743,152 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(queued), 1)
         self.assertIn("第二条最新回调", queued[0][1])
 
+    async def test_sync_wait_budget_respects_caller_mcp_timeout(self):
+        hub = self.app[HUB]
+        # Claude Code (not in harnesses.records): full WAIT (8 min).
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, "00000000-0000-4000-8000-000000000099"), float(tools_mod.WAIT))
+        # Antigravity has a 180s MCP tool timeout -> 150s sync wait budget.
+        agy_id = "00000000-0000-4000-8000-0000000000a1"
+        codex_id = "00000000-0000-4000-8000-0000000000c1"
+        dsh_id = "00000000-0000-4000-8000-0000000000d1"
+        gemini_id = "00000000-0000-4000-8000-0000000000e1"
+        hub.harnesses.records[agy_id] = {"id": agy_id, "harness": "antigravity", "cwd": str(self.tmp)}
+        hub.harnesses.records[codex_id] = {"id": codex_id, "harness": "codex", "cwd": str(self.tmp)}
+        hub.harnesses.records[dsh_id] = {"id": dsh_id, "harness": "dsh", "cwd": str(self.tmp)}
+        hub.harnesses.records[gemini_id] = {"id": gemini_id, "harness": "gemini", "cwd": str(self.tmp)}
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, agy_id), 150.0)
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, codex_id), float(tools_mod.WAIT))
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, dsh_id), float(tools_mod.WAIT))
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, gemini_id), float(tools_mod.WAIT))
+
+    async def test_subagent_sync_timeout_hands_off_to_async_callback(self):
+        from riesz_runner.drivers.base import assistant_item
+
+        hub = self.app[HUB]
+        me = await self.session("parent")
+        hub.harnesses.drivers[me].fake_pid = os.getpid()
+        parent_driver = hub.harnesses.drivers[me]
+        parent_msgs = lambda: [it["text"] for it in parent_driver.items.items if it.get("kind") == "user"]
+        relay = await self.relay()
+
+        # Make the fake child stay busy until we release it, and shorten the sync budget so wait_sync times out cleanly.
+        orig_budget = tools_mod._sync_wait_seconds
+        tools_mod._sync_wait_seconds = lambda _hub, _sid: 0.2  # type: ignore[assignment]
+        self.addCleanup(setattr, tools_mod, "_sync_wait_seconds", orig_budget)
+
+        release_child = asyncio.Event()
+        self.addCleanup(release_child.set)
+        orig_send = hub.delivery.send
+
+        async def slow_child_send(sid: str, text: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            if sid != me:
+                drv = hub.harnesses.drivers[sid]
+                drv.busy = True
+                async def finish_later() -> None:
+                    await release_child.wait()
+                    drv.busy = False
+                    drv.items.put(assistant_item("slow:1", [{"type": "text", "text": "慢任务终于完成了"}]))
+                    await drv.emit({"ev": "result", "result": {"subtype": "success", "isError": False}, "text": "慢任务终于完成了"})
+                asyncio.get_running_loop().create_task(finish_later())
+                return {"ok": True}
+            return await orig_send(sid, text, *args, **kwargs)
+
+        hub.delivery.send = slow_child_send  # type: ignore[assignment]
+        self.addCleanup(setattr, hub.delivery, "send", orig_send)
+
+        before = len(parent_msgs())
+        text, error = await relay.call("subagent_start", task="超过同步等待时限的任务", harness="fake")
+        self.assertFalse(error, text)
+        self.assertIn("还在做", text)
+        child_prefix = text.split("子代理 ")[1][:8]
+        child = next(s for s in hub.harnesses.drivers if s.startswith(child_prefix))
+        self.assertNotIn(child, hub.subagent_watcher._sync)
+
+        # Now the child completes -> SubagentWatcher delivers the reply asynchronously to parent.
+        release_child.set()
+        for _ in range(40):
+            if len(parent_msgs()) > before:
+                break
+            await asyncio.sleep(0.05)
+        self.assertEqual(len(parent_msgs()), before + 1)
+        self.assertIn("慢任务终于完成了", parent_msgs()[-1])
+
+    async def test_mcp_cancelled_notification_aborts_sync_wait_and_delivers_async(self):
+        from riesz_runner.drivers.base import assistant_item
+
+        hub = self.app[HUB]
+        me = await self.session("parent")
+        hub.harnesses.drivers[me].fake_pid = os.getpid()
+        parent_driver = hub.harnesses.drivers[me]
+        parent_msgs = lambda: [it["text"] for it in parent_driver.items.items if it.get("kind") == "user"]
+        relay = await self.relay()
+
+        release_child = asyncio.Event()
+        self.addCleanup(release_child.set)
+        child_started = asyncio.Event()
+        started_children: list[str] = []
+        orig_send = hub.delivery.send
+
+        async def slow_child_send(sid: str, text: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            if sid != me:
+                drv = hub.harnesses.drivers[sid]
+                drv.busy = True
+                started_children.append(sid)
+                child_started.set()
+                async def finish_later() -> None:
+                    await release_child.wait()
+                    drv.busy = False
+                    drv.items.put(assistant_item("cancel:1", [{"type": "text", "text": "取消后的异步补发结果"}]))
+                    await drv.emit({"ev": "result", "result": {"subtype": "success", "isError": False}, "text": "取消后的异步补发结果"})
+                asyncio.get_running_loop().create_task(finish_later())
+                return {"ok": True}
+            return await orig_send(sid, text, *args, **kwargs)
+
+        hub.delivery.send = slow_child_send  # type: ignore[assignment]
+        self.addCleanup(setattr, hub.delivery, "send", orig_send)
+
+        before = len(parent_msgs())
+        # Send tools/call directly over MCP stdio without waiting for it to finish.
+        call_id = 777
+        assert relay.proc.stdin is not None and relay.proc.stdout is not None
+        relay.proc.stdin.write((json.dumps({
+            "jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+            "params": {"name": "subagent_start", "arguments": {"task": "中途取消测试", "harness": "fake"}},
+        }) + "\n").encode())
+        await relay.proc.stdin.drain()
+        await asyncio.wait_for(child_started.wait(), timeout=5.0)
+        child = started_children[0]
+        # Give wait_sync a brief moment to enter.
+        await asyncio.sleep(0.1)
+        self.assertIn(child, hub.subagent_watcher._sync)
+
+        # Client cancels the MCP call (like Antigravity timing out at 3m0s).
+        relay.proc.stdin.write((json.dumps({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": call_id, "reason": "timeout"},
+        }) + "\n").encode())
+        await relay.proc.stdin.drain()
+
+        # Runner cancels the HTTP handler and releases _sync[child]; tool_server sends no response for call_id.
+        for _ in range(40):
+            if child not in hub.subagent_watcher._sync:
+                break
+            await asyncio.sleep(0.05)
+        self.assertNotIn(child, hub.subagent_watcher._sync)
+
+        # Subsequent ping still receives its own response (proving call_id emitted no stale response).
+        ping_res = await relay.request("ping")
+        self.assertNotEqual(ping_res.get("id"), call_id)
+        self.assertEqual(ping_res.get("result"), {})
+
+        # Child finishes later -> reply MUST still be delivered asynchronously to parent!
+        release_child.set()
+        for _ in range(40):
+            if len(parent_msgs()) > before:
+                break
+            await asyncio.sleep(0.05)
+        self.assertEqual(len(parent_msgs()), before + 1)
+        self.assertIn("取消后的异步补发结果", parent_msgs()[-1])
+
     async def test_a_process_outside_hosted_sessions_is_refused(self):
         await self.session("one")                                      # claims no process
         relay = await self.relay()                                     # the list is for anyone (a harness asks while it starts)

@@ -636,7 +636,10 @@ async def call_tool(request: web.Request) -> web.Response:
     sid = request.get(TOOL_SESSION) or body.get("sessionId")       # a token-holder (tests, rieszctl) names the session
     if not isinstance(sid, str) or not _UUID_RE.match(sid):
         return _err(400, "which session is calling is unknown")
-    return _json(await tools_mod.run(request.app[HUB], sid, str(body.get("name") or ""), body.get("arguments") or {}))
+    return _json(await tools_mod.run(
+        request.app[HUB], sid, str(body.get("name") or ""), body.get("arguments") or {},
+        is_disconnected=lambda: request.transport is None or request.transport.is_closing(),
+    ))
 
 
 async def list_schedules(request: web.Request) -> web.Response:
