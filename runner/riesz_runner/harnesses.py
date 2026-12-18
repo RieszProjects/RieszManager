@@ -499,6 +499,14 @@ class Harnesses:
         cls = HARNESSES[rec["harness"]].driver
         if driver is not None and driver.alive:
             state = driver.snapshot()
+            if driver.harness == "antigravity":
+                bg_tasks = self.hub.agy_subagents.active_tasks(
+                    session_id, parent_alive=True, started_at=driver.started_at
+                )
+                if bg_tasks:
+                    existing = list(state.get("tasks") or [])
+                    seen_ids = {t.get("id") for t in existing}
+                    state["tasks"] = existing + [t for t in bg_tasks if t["id"] not in seen_ids]
         else:
             state = {"harness": rec["harness"], "hosted": False, "alive": False, "busy": False, "queue": [], "permissions": [],
                      "partial": None, "model": rec.get("model"), "effort": rec.get("effort"), "permissionMode": rec.get("mode"),
@@ -986,12 +994,13 @@ class Harnesses:
         failures: dict[str, tuple[float, int]] = {}
         agy_seen: dict[str, tuple[int, tuple[str, ...]]] = {}
         agy_sched_seen: dict[str, tuple[str, ...]] = {}
+        agy_tasks_seen: dict[str, tuple[str, ...]] = {}
         ticks = 0
         while True:
             await asyncio.sleep(3.0)
             ticks += 1
             try:
-                await self._tick(ticks, failures, agy_seen, agy_sched_seen)
+                await self._tick(ticks, failures, agy_seen, agy_sched_seen, agy_tasks_seen)
             except Exception:  # noqa: BLE001 - one bad session must not end idle reaping and keep-alive for good
                 log.exception("harness loop tick failed")
 
@@ -1031,13 +1040,16 @@ class Harnesses:
         return True
 
     async def _tick(self, ticks: int, failures: dict[str, tuple[float, int]],
-                    agy_seen: dict[str, tuple[int, tuple[str, ...]]], agy_sched_seen: dict[str, tuple[str, ...]]) -> None:
+                    agy_seen: dict[str, tuple[int, tuple[str, ...]]], agy_sched_seen: dict[str, tuple[str, ...]],
+                    agy_tasks_seen: dict[str, tuple[str, ...]] | None = None) -> None:
         # Watch alive Antigravity sessions for built-in invoke_subagent starts/completions so the sidebar updates live.
         for sid, driver in list(self.drivers.items()):
             if not driver.alive or driver.harness != "antigravity":
                 agy_seen.pop(sid, None)
                 if agy_sched_seen.pop(sid, None):
                     await self.hub.broadcast_global({"ev": "schedules"})
+                if agy_tasks_seen is not None:
+                    agy_tasks_seen.pop(sid, None)
                 continue
             entries = await asyncio.to_thread(self.hub.agy_subagents.list, sid, parent_alive=True)
             sig = (len(entries), tuple(a["agentId"] for a in entries if a["running"]))
@@ -1050,6 +1062,14 @@ class Harnesses:
             if agy_sched_seen.get(sid, ()) != sched_sig:
                 agy_sched_seen[sid] = sched_sig
                 await self.hub.broadcast_global({"ev": "schedules"})
+            if agy_tasks_seen is not None:
+                bg_tasks = await asyncio.to_thread(
+                    self.hub.agy_subagents.active_tasks, sid, parent_alive=True, started_at=driver.started_at
+                )
+                task_sig = tuple(t["id"] for t in bg_tasks)
+                if agy_tasks_seen.get(sid, ()) != task_sig:
+                    agy_tasks_seen[sid] = task_sig
+                    await self.hub.broadcast_session(sid, {"ev": "state", "state": self.state(sid)})
         if ticks % max(1, int(REAP_INTERVAL // 3)) != 0:
             return
         now = time.time()

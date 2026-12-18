@@ -295,7 +295,8 @@ class AgySubagentStoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(store.has_active_work(parent, parent_alive=True, started_at=new_start))
             self.assertEqual(len(store.active_schedules(parent, parent_alive=True, started_at=new_start)), 1)
 
-            # Firing delivers a SYSTEM_MESSAGE with sender=<tid> (no "Task id ... finished" line)
+            # Firing delivers a SYSTEM_MESSAGE with sender=<tid> (no "Task id ... finished" line):
+            # the timer itself clears immediately, while has_active_work holds briefly until the wake-up turn starts.
             _write_jsonl(p_log, [{
                 "step_index": 11,
                 "type": "SYSTEM_MESSAGE",
@@ -307,8 +308,62 @@ class AgySubagentStoreTest(unittest.IsolatedAsyncioTestCase):
                     "</SYSTEM_MESSAGE>"
                 ),
             }])
-            self.assertFalse(store.has_active_work(parent, parent_alive=True, started_at=new_start))
             self.assertEqual(store.active_schedules(parent, parent_alive=True, started_at=new_start), [])
+            self.assertEqual(store.active_tasks(parent, parent_alive=True, started_at=new_start), [])
+            self.assertTrue(store.has_active_work(parent, parent_alive=True, started_at=new_start))
+            _write_jsonl(p_log, [{
+                "step_index": 12,
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": now_iso,
+            }])
+            self.assertFalse(store.has_active_work(parent, parent_alive=True, started_at=new_start))
+
+    def test_active_tasks_exposes_background_commands_and_wakeup_grace(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            brain = Path(td)
+            parent = "55555555-5555-4555-8555-555555555555"
+            p_log = brain / parent / ".system_generated" / "logs" / "transcript.jsonl"
+            now = time.time()
+            now_iso = _iso(now)
+            _write_jsonl(p_log, [{
+                "step_index": 1,
+                "type": "GENERIC",
+                "status": "RUNNING",
+                "created_at": now_iso,
+                "content": (
+                    f"Created At: {now_iso}\n"
+                    f"Tool is running as a background task with task id: {parent}/task-343\n"
+                    "Task Description: python -m unittest discover -s tests\n"
+                ),
+            }])
+            store = AgySubagentStore(brain)
+            tasks = store.active_tasks(parent, parent_alive=True, started_at=now - 10)
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["id"], f"{parent}/task-343")
+            self.assertEqual(tasks[0]["description"], "python -m unittest discover -s tests")
+            self.assertEqual(tasks[0]["type"], "shell")
+            self.assertTrue(tasks[0]["background"])
+
+            # Background task finishes via SYSTEM_MESSAGE -> removed from active_tasks,
+            # but has_active_work stays True during wakeup grace until PLANNER_RESPONSE arrives.
+            _write_jsonl(p_log, [{
+                "step_index": 2,
+                "type": "SYSTEM_MESSAGE",
+                "status": "DONE",
+                "created_at": now_iso,
+                "content": f'Task id "{parent}/task-343" finished with result:\nOK\n',
+            }])
+            self.assertEqual(store.active_tasks(parent, parent_alive=True, started_at=now - 10), [])
+            self.assertTrue(store.has_active_work(parent, parent_alive=True, started_at=now - 10, include_crons=False))
+
+            _write_jsonl(p_log, [{
+                "step_index": 3,
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": now_iso,
+            }])
+            self.assertFalse(store.has_active_work(parent, parent_alive=True, started_at=now - 10, include_crons=False))
 
 
 def _iso(t: float) -> str:

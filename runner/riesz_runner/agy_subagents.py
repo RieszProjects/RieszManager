@@ -38,8 +38,10 @@ TIMESTAMPS_RE = re.compile(r"^(?:(?:Created|Completed) At:[^\n]*\n)+")
 BG_TASK_START_RE = re.compile(
     r"^Tool is running as a background task with task id:\s*([A-Za-z0-9_-]+/task-[A-Za-z0-9_-]+)(?:\s|$)"
 )
+BG_TASK_DESC_RE = re.compile(r"^Task Description:\s*(.+)$", re.M)
 BG_TASK_DONE_RE = re.compile(r'Task id "([^"]+)" (?:finished|was canceled|stopped)')
 BG_TASK_RESET_MARKER = "All your subagents and background tasks have been stopped"
+WAKEUP_GRACE_SECONDS = 30.0
 BG_SCHEDULE_DESC_RE = re.compile(r"Task Description:\s*(Timer|Cron):\s*([^\n]+)")
 # The description's own words: "Timer: 3m 35s, Prompt: ..." / "Cron: */5 * * * *, Prompt: ...".
 SCHEDULE_DESC_PARTS_RE = re.compile(r"^(?P<when>.*?)(?:,\s*Prompt:\s*(?P<prompt>[\s\S]*))?$")
@@ -160,7 +162,9 @@ class _ParentIndex:
     pending_schedules: list[dict[str, Any]] = field(default_factory=list)
     children: dict[str, _SubagentMeta] = field(default_factory=dict)
     open_bg_tasks: dict[str, float] = field(default_factory=dict)
+    open_bg_descs: dict[str, str] = field(default_factory=dict)
     open_schedules: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pending_wakeup_at: float = 0.0
     user_inputs: list[tuple[str, list[dict[str, str]]]] = field(default_factory=list)
 
 
@@ -287,6 +291,7 @@ class AgySubagentStore:
             # (e.g. a `schedule` turned down), and pairing later results with them would shift every match.
             idx.pending_invokes.clear()
             idx.pending_schedules.clear()
+            idx.pending_wakeup_at = 0.0
             for tc in step.get("tool_calls") or ():
                 if not isinstance(tc, dict):
                     continue
@@ -316,6 +321,7 @@ class AgySubagentStore:
                     tid = str(args.get("TaskId") or "").strip()
                     if action == "kill" and tid:
                         idx.open_bg_tasks.pop(tid, None)
+                        idx.open_bg_descs.pop(tid, None)
                         idx.open_schedules.pop(tid, None)
                 elif name == "manage_subagents":
                     action = str(args.get("Action") or "").strip()
@@ -338,6 +344,9 @@ class AgySubagentStore:
             if m_bg:
                 tid = m_bg.group(1)
                 idx.open_bg_tasks[tid] = ts
+                m_desc = BG_TASK_DESC_RE.search(clean)
+                if m_desc:
+                    idx.open_bg_descs[tid] = m_desc.group(1).strip()[:160]
                 sched_desc = BG_SCHEDULE_DESC_RE.search(clean)
                 if sched_desc:
                     meta_s = idx.pending_schedules.pop(0) if idx.pending_schedules else {}
@@ -402,22 +411,34 @@ class AgySubagentStore:
                             meta.transcript_path = _file_uri_to_path(str(row["transcript"])) or meta.transcript_path
         elif stype == "SYSTEM_MESSAGE":
             content = str(step.get("content") or "")
+            ts = _step_ts(step)
+            woke = False
             for m in BG_TASK_DONE_RE.finditer(content):
-                idx.open_bg_tasks.pop(m.group(1), None)
-                idx.open_schedules.pop(m.group(1), None)
+                tid = m.group(1)
+                if idx.open_bg_tasks.pop(tid, None) is not None:
+                    woke = True
+                idx.open_bg_descs.pop(tid, None)
+                idx.open_schedules.pop(tid, None)
             # One-shot `schedule(DurationSeconds=...)` timers fire by sending a SYSTEM_MESSAGE
             # whose `sender` is the task id, without a separate `Task id "..." finished` line.
             for m in SYS_MSG_RE.finditer(content):
                 sender = m.group(1)
                 sched = idx.open_schedules.get(sender)
                 if sched is not None and not sched.get("cron"):
-                    idx.open_bg_tasks.pop(sender, None)
+                    if idx.open_bg_tasks.pop(sender, None) is not None:
+                        woke = True
+                    idx.open_bg_descs.pop(sender, None)
                     idx.open_schedules.pop(sender, None)
             if BG_TASK_RESET_MARKER in content:
                 idx.open_bg_tasks.clear()
+                idx.open_bg_descs.clear()
                 idx.open_schedules.clear()
                 idx.pending_invokes.clear()
                 idx.pending_schedules.clear()
+                idx.pending_wakeup_at = 0.0
+            elif woke:
+                # Hold idle/reload checks briefly while Antigravity starts its reactive wake-up turn.
+                idx.pending_wakeup_at = max(idx.pending_wakeup_at, ts or time.time())
 
     def _sync_status(self, meta: _SubagentMeta) -> _SubagentStatus:
         path = self._safe_transcript(meta)
@@ -560,6 +581,77 @@ class AgySubagentStore:
                 out.append(it)
         return out
 
+    def _live_bg_entries(
+        self,
+        parent_sid: str,
+        *,
+        parent_alive: bool,
+        started_at: float | None = None,
+        include_crons: bool = True,
+    ) -> tuple[_ParentIndex | None, list[tuple[str, float, dict[str, Any] | None]]]:
+        if not parent_alive:
+            return None, []
+        idx = self._sync_parent(parent_sid)
+        if idx is None or not idx.open_bg_tasks:
+            return idx, []
+        now = time.time()
+        cutoff = (started_at - 5.0) if started_at is not None else None
+        out: list[tuple[str, float, dict[str, Any] | None]] = []
+        for tid, ts in list(idx.open_bg_tasks.items()):
+            # Entries without a parsed timestamp (0.0) are treated as current; older ones belong to a prior process.
+            if cutoff is not None and ts > 0.0 and ts < cutoff:
+                continue
+            sched = idx.open_schedules.get(tid)
+            if sched is not None:
+                if sched.get("cron"):
+                    if not include_crons:
+                        continue
+                elif sched.get("duration") is not None:
+                    created = float(sched.get("createdAt") or ts or 0.0)
+                    if created > 0.0 and created + float(sched["duration"]) < now - 120.0:
+                        continue
+            out.append((tid, ts, sched))
+        return idx, out
+
+    def active_tasks(
+        self,
+        parent_sid: str,
+        *,
+        parent_alive: bool,
+        started_at: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Live Antigravity background tasks (commands and timers), shaped like `Driver.tasks` for the web UI."""
+        idx, live = self._live_bg_entries(parent_sid, parent_alive=parent_alive, started_at=started_at, include_crons=True)
+        if idx is None or not live:
+            return []
+        tasks: list[dict[str, Any]] = []
+        for tid, ts, sched in live:
+            if sched is not None:
+                is_cron = bool(sched.get("cron"))
+                desc = (
+                    f"Cron {sched['cron']}"
+                    if is_cron
+                    else (f"{sched['duration']:.0f} 秒后自动唤醒" if sched.get("duration") else sched.get("desc") or "定时任务")
+                )
+                tasks.append({
+                    "id": tid,
+                    "description": desc[:120],
+                    "type": "cron" if is_cron else "timer",
+                    "background": True,
+                    "startedAt": float(sched.get("createdAt") or ts or 0.0),
+                    **({"cron": True} if is_cron else {}),
+                })
+            else:
+                desc = idx.open_bg_descs.get(tid) or "后台命令"
+                tasks.append({
+                    "id": tid,
+                    "description": desc[:120],
+                    "type": "shell",
+                    "background": True,
+                    "startedAt": float(ts or 0.0),
+                })
+        return tasks
+
     def has_active_work(
         self,
         parent_sid: str,
@@ -577,25 +669,15 @@ class AgySubagentStore:
             return False
         if self.has_running(parent_sid, parent_alive=True):
             return True
-        idx = self._sync_parent(parent_sid)
-        if idx is None or not idx.open_bg_tasks:
-            return False
-        now = time.time()
-        cutoff = (started_at - 5.0) if started_at is not None else None
-        for tid, ts in list(idx.open_bg_tasks.items()):
-            # Entries without a parsed timestamp (0.0) are treated as current; older ones belong to a prior process.
-            if cutoff is not None and ts > 0.0 and ts < cutoff:
-                continue
-            sched = idx.open_schedules.get(tid)
-            if sched is not None:
-                if sched.get("cron"):
-                    if not include_crons:
-                        continue
-                elif sched.get("duration") is not None:
-                    created = float(sched.get("createdAt") or ts or 0.0)
-                    if created > 0.0 and created + float(sched["duration"]) < now - 120.0:
-                        continue
+        idx, live = self._live_bg_entries(
+            parent_sid, parent_alive=True, started_at=started_at, include_crons=include_crons
+        )
+        if live:
             return True
+        if idx is not None and idx.pending_wakeup_at > 0.0:
+            cutoff = (started_at - 5.0) if started_at is not None else None
+            if (cutoff is None or idx.pending_wakeup_at >= cutoff) and time.time() - idx.pending_wakeup_at < WAKEUP_GRACE_SECONDS:
+                return True
         return False
 
     def active_schedules(self, parent_sid: str, *, parent_alive: bool, started_at: float | None = None) -> list[dict[str, Any]]:
