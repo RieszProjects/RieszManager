@@ -85,7 +85,9 @@
 .rz-session-row.active, .rz-project-row.active { background: var(--bg3); color: var(--text); box-shadow: inset 2px 0 0 var(--amber); }
 .rz-session-row-main { display: flex; align-items: center; gap: 8px; }
 .rz-session-title { flex: 1; font-size: 13.5px; }
-.rz-session-row-sub { display: flex; gap: 8px; font-size: 11.5px; color: var(--text3); }
+.rz-session-row-sub { display: flex; gap: 8px; min-width: 0; font-size: 11.5px; color: var(--text3); }
+.rz-session-row-sub > .rz-session-api { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+.rz-session-row-sub > .dim { flex-shrink: 0; }
 .rz-session-project { color: var(--sage); max-width: 60%; }
 .rz-project-row { flex-direction: row; align-items: center; gap: 9px; font-size: 13.5px; }
 .rz-project-row svg { color: var(--sage); flex-shrink: 0; }

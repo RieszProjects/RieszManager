@@ -316,6 +316,8 @@ export interface ApiRoute {
   available: boolean;
   reason: string | null;
   plan?: string | null;
+  /** A Riesz-managed DSH Provider connection; its label already includes the Provider display name. */
+  dshManaged?: boolean;
   /** The models it offers (in session and command listings). */
   models?: ModelInfo[];
   error?: string;

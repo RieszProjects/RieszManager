@@ -242,7 +242,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
         <>
           <StatusDot live={liveDot} size={7} />
           <span className={`rz-tag harness harness-${harness}`}>{harnessName}</span>
-          {apiTag && <span className="rz-tag harness">{apiTag}</span>}
+          {apiTag && <span className="rz-tag harness" title={apiTag}>{apiTag}</span>}
           {project && <span className="clamp-1">{project.name}</span>}
           {parentSummary?.gitBranch && <span className="dim mono clamp-1">⎇ {parentSummary.gitBranch}</span>}
           {agent?.agentType && <span className="rz-tag">{agent.agentType}</span>}

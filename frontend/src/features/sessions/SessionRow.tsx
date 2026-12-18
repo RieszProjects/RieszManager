@@ -64,7 +64,7 @@ function SessionRowImpl({ session, showProject, active, allSubagents }: Props) {
         </div>
         <div className="rz-session-row-sub">
           {session.harness && <span className={`rz-tag harness harness-${session.harness}`}>{harnessName}</span>}
-          {apiTag && <span className="rz-tag harness">{apiTag}</span>}
+          {apiTag && <span className="rz-tag harness rz-session-api" title={apiTag}>{apiTag}</span>}
           {archived && <span className="rz-tag muted">已归档</span>}
           {showProject && projectName && <span className="rz-session-project clamp-1">{projectName}</span>}
           <span className="dim">{relativeTime(session.mtime)}</span>

@@ -224,7 +224,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         <>
           <StatusDot live={live} size={7} />
           {harness && <span className={`rz-tag harness harness-${harness}`}>{harnessName}</span>}
-          {apiTag && <span className="rz-tag harness">{apiTag}</span>}
+          {apiTag && <span className="rz-tag harness" title={apiTag}>{apiTag}</span>}
           {project && <span className="clamp-1">{project.name}</span>}
           {summary?.gitBranch && <span className="dim mono clamp-1">⎇ {summary.gitBranch}</span>}
           {keepAlive && <span className="rz-tag keep" title="保持运行：空闲时不会被关闭"><Pin size={10} />常驻</span>}
