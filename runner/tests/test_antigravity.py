@@ -164,6 +164,7 @@ class AutonomousTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_message_while_it_works_on_its_own_waits_for_it(self):
         driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
+        driver.supports_steer = False
         driver.autonomous_quiet = 0.5
         self.addAsyncCleanup(driver.stop)
         await driver.start()
@@ -172,6 +173,19 @@ class AutonomousTest(unittest.IsolatedAsyncioTestCase):
         await driver.send("hello")
         self.assertEqual([q["preview"] for q in driver.snapshot()["queue"]], ["hello"])      # shown as queued
         await self.until(lambda: len(driver.sink.of("result")) == 3, "then answered")
+        self.assertIn("echo: hello", driver.last_assistant_text())
+
+    async def test_message_while_it_works_on_its_own_steers_immediately(self):
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=dict(os.environ))
+        driver.autonomous_quiet = 0.5
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+        await driver.send("timer")
+        await self.until(lambda: driver.busy and len(driver.sink.of("result")) == 1 and driver._autonomous, "working on its own")
+        await driver.send("hello")
+        self.assertEqual(driver.snapshot()["queue"], [])
+        self.assertFalse(driver._autonomous)
+        await self.until(lambda: len(driver.sink.of("result")) == 2 and not driver.busy, "steered turn finishes cleanly")
         self.assertIn("echo: hello", driver.last_assistant_text())
 
     async def test_autonomous_permission_prompt_does_not_timeout(self):
@@ -406,6 +420,7 @@ class QueueAndInterruptTest(unittest.IsolatedAsyncioTestCase):
     async def test_interrupt_does_not_drain_queued_messages(self):
         env = {**os.environ, "FAKE_ACP_MODES": "agy"}
         driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        driver.supports_steer = False
         self.addAsyncCleanup(driver.stop)
         await driver.start()
 
@@ -430,6 +445,65 @@ class QueueAndInterruptTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(user_msgs, ["wait"])
         notices = [it["text"] for it in driver.items.items if it.get("kind") == "notice"]
         self.assertTrue(any("取消了 2 条" in n for n in notices), notices)
+
+
+class SteerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_mid_turn_steer_and_double_steer_do_not_finish_early(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+        self.assertTrue(driver.supports_steer)
+
+        await driver.send("steer_work", uuid="u-1")
+        deadline = time.time() + 10
+        while not driver._open:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+
+        # Send two steers while tool st1 is still running: must NOT queue locally or emit premature results.
+        await driver.send("插话1", uuid="u-2")
+        await driver.send("插话2", uuid="u-3")
+        await asyncio.sleep(0.08)
+        self.assertTrue(driver.busy)
+        self.assertEqual(driver.snapshot()["queue"], [])
+        self.assertEqual(len(driver.sink.of("result")), 0)
+
+        while not driver.sink.of("result"):
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.05)
+        self.assertFalse(driver.busy)
+        self.assertEqual(len(driver.sink.of("result")), 1)
+        self.assertEqual(driver.last_assistant_text(), "steered: 插话1 | 插话2")
+        user_msgs = [it["text"] for it in driver.items.items if it.get("kind") == "user"]
+        self.assertEqual(user_msgs, ["steer_work", "插话1", "插话2"])
+
+    async def test_steer_permission_race_falls_back_to_queue_without_breaking_active_turn(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("steer_work", uuid="u-1")
+        deadline = time.time() + 10
+        while not driver._open:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+
+        # Agent rejects steer with "waiting for a permission or question answer" -> queued and run after turn 1.
+        await driver.send("steer_perm_race", uuid="u-race")
+        await asyncio.sleep(0.08)
+        self.assertTrue(driver.busy)
+        self.assertEqual([q["uuid"] for q in driver.snapshot()["queue"]], ["u-race"])
+
+        while len(driver.sink.of("result")) < 2:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.05)
+        self.assertFalse(driver.busy)
+        self.assertEqual(driver.snapshot()["queue"], [])
+        self.assertIn("steer_perm_race", driver.last_assistant_text())
 
 
 class ModelsTest(unittest.TestCase):

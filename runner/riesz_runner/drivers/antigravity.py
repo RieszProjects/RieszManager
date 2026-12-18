@@ -72,6 +72,9 @@ class AntigravityDriver(AcpDriver):
     # `agy acp` keeps `session/prompt` open while background commands, subagents or built-in timers run,
     # even after the reply has ended and the session accepts new prompts immediately.
     background_prompt_settle = 1.5
+    # `agy acp` accepts a concurrent `session/prompt` mid-turn: it yields the earlier prompt RPC and injects
+    # the new message right after the active tool call completes.
+    supports_steer = True
 
     def __init__(self, *, agy: str = "agy", api: str | None = None, **kwargs: Any) -> None:
         super().__init__(argv=[agy, "acp", "--disable-telemetry"], **kwargs)

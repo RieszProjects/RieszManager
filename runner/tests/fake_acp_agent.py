@@ -22,6 +22,7 @@ pending = {}
 next_id = [5000]
 cancelled = threading.Event()
 mode = ["default"]
+active_steer = [None]
 
 
 def send(msg):
@@ -47,6 +48,42 @@ def prompt(rid, p):
     sid = p["sessionId"]
     text = "".join(b.get("text", "") for b in p["prompt"] if b.get("type") == "text")
     images = sum(1 for b in p["prompt"] if b.get("type") == "image")
+    steer_reply = None
+    with lock:
+        cur = active_steer[0]
+        if cur is not None:
+            if text == "steer_perm_race":
+                # Simulate agy rejecting a steer that raced with a permission/question prompt.
+                steer_reply = {"id": rid, "error": {"code": -32603, "message": "Can't add this prompt to session: the running prompt is waiting for a permission or question answer"}}
+            else:
+                prev_rid = cur["rid"]
+                cur["rid"] = rid
+                cur["steers"].append(text)
+                steer_reply = {"id": prev_rid, "result": {"stopReason": "end_turn"}}
+    if steer_reply is not None:
+        send(steer_reply)
+        return
+    if text == "steer_work":
+        state = {"rid": rid, "steers": []}
+        with lock:
+            active_steer[0] = state
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "st1", "title": "sleep 1", "kind": "execute", "status": "in_progress"})
+        cancelled.wait(0.5)
+        with lock:
+            active_steer[0] = None
+            final_rid = state["rid"]
+            steers = list(state["steers"])
+        if cancelled.is_set():
+            cancelled.clear()
+            send({"id": final_rid, "result": {"stopReason": "cancelled"}})
+            return
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "st1", "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "step1 ok"}}]})
+        reply = "steered: " + " | ".join(steers) if steers else "unsteered done"
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1300, "size": 1000000})
+        send({"id": final_rid, "result": {"stopReason": "end_turn"}})
+        return
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "thinking…"}})
     if text == "edit":
         call = {"toolCallId": "t1", "title": "WriteFile notes.txt", "kind": "edit", "status": "pending",

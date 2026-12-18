@@ -152,6 +152,16 @@ class ItemLog:
         if key in self._index:
             self._changed[key] = None
 
+    def remove(self, key: str) -> bool:
+        i = self._index.pop(key, None)
+        if i is None:
+            return False
+        self.items.pop(i)
+        self._changed.pop(key, None)
+        for j in range(i, len(self.items)):
+            self._index[self.items[j]["key"]] = j
+        return True
+
     def take_changed(self) -> list[dict[str, Any]]:
         out = [self.items[self._index[k]] for k in self._changed if k in self._index]
         self._changed.clear()

@@ -267,6 +267,10 @@ class AcpDriver(Driver):
     # are still running, even after the foreground reply has finished and the agent is ready for new prompts.
     # When set, a quiet `usage_update` with open background tasks settles the foreground turn after this delay.
     background_prompt_settle: float | None = None
+    # Whether sending a new `session/prompt` while a turn is running steers that turn mid-flight (the agent
+    # yields the previous prompt RPC and injects the new message after the current tool call) rather than
+    # aborting it. True for Antigravity (`agy acp`); False for Gemini CLI (which aborts the active prompt).
+    supports_steer: bool = False
 
     def __init__(self, *, argv: list[str] | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -280,6 +284,8 @@ class AcpDriver(Driver):
         self._current: str | None = None        # key of the assistant item being written
         self._loading = False                    # history is being replayed by session/load
         self._prompt_task: asyncio.Task[Any] | None = None
+        self._prompt_tasks: set[asyncio.Task[Any]] = set()
+        self._active_turn_token: object | None = None
         self._fg_settle_event: asyncio.Event | None = None
         self._settle_handle: asyncio.TimerHandle | None = None
         self._bg_prompts: set[asyncio.Task[Any]] = set()
@@ -441,6 +447,10 @@ class AcpDriver(Driver):
     async def _exited(self, code: int | None) -> None:
         self._cancel_settle()
         self._fg_settle_event = None
+        self._active_turn_token = None
+        for task in list(self._prompt_tasks):
+            task.cancel()
+        self._prompt_tasks.clear()
         for task in list(self._bg_prompts):
             task.cancel()
         self._bg_prompts.clear()
@@ -483,6 +493,9 @@ class AcpDriver(Driver):
         assert self.peer is not None
         uuid = uuid or str(uuidlib.uuid4())
         if self.busy:
+            if self.supports_steer and not self.permissions:
+                self._start_turn(text, images or [], uuid, steer=True)
+                return
             self._queue.append((text, images or [], uuid))
             await self.emit_state()
             return
@@ -530,7 +543,16 @@ class AcpDriver(Driver):
 
         rpc_task.add_done_callback(_done)
 
-    def _start_turn(self, text: str, images: list[dict[str, Any]], uuid: str) -> None:
+    def _start_turn(self, text: str, images: list[dict[str, Any]], uuid: str, *, steer: bool = False) -> None:
+        prev_token = self._active_turn_token if steer else None
+        token = object()
+        self._active_turn_token = token
+        if self._autonomous:
+            self._autonomous = False
+            if self._autonomous_done is not None:
+                self._autonomous_done.set()
+            self._autonomous_done = None
+            self._autonomous_cancel = None
         self._turn += 1
         self._cancel_settle()
         shown_images = [{"ref": f"file:{im['path']}", "mediaType": im.get("mime") or "image/png"}
@@ -540,9 +562,23 @@ class AcpDriver(Driver):
         self.turn_started()
         settle_ev = asyncio.Event()
         self._fg_settle_event = settle_ev
-        self._prompt_task = asyncio.get_running_loop().create_task(self._run_prompt(self._prompt(text, images), settle_ev))
+        steer_entry = (text, images, uuid) if steer else None
+        task = asyncio.get_running_loop().create_task(
+            self._run_prompt(self._prompt(text, images), settle_ev, token, prev_token=prev_token, steer_entry=steer_entry)
+        )
+        self._prompt_task = task
+        self._prompt_tasks.add(task)
+        task.add_done_callback(self._prompt_tasks.discard)
 
-    async def _run_prompt(self, prompt: list[dict[str, Any]], settle_ev: asyncio.Event) -> None:
+    async def _run_prompt(
+        self,
+        prompt: list[dict[str, Any]],
+        settle_ev: asyncio.Event,
+        token: object,
+        *,
+        prev_token: object | None = None,
+        steer_entry: tuple[str, list[dict[str, Any]], str] | None = None,
+    ) -> None:
         await self.flush()
         await self.emit_state()
         stop_reason, error, fail = None, None, None
@@ -558,10 +594,22 @@ class AcpDriver(Driver):
                 res = rpc_task.result()
                 stop_reason = (res or {}).get("stopReason")
             else:
+                if self._active_turn_token is not token:
+                    return
                 settled_to_bg = True
                 stop_reason = "end_turn"
                 self._track_bg_prompt(rpc_task)
         except JsonRpcError as exc:
+            if (steer_entry is not None and prev_token is not None and self._active_turn_token is token
+                    and "waiting for a permission or question answer" in exc.message.lower()):
+                # A permission/question prompt arrived right as the user steered: restore the active turn
+                # and queue the steered message so it runs once that turn settles.
+                self._active_turn_token = prev_token
+                if self.items.remove(f"a:u:{steer_entry[2]}"):
+                    await self.reset()
+                self._queue.append(steer_entry)
+                await self.emit_state()
+                return
             error = exc.message
             detail = exc.data if isinstance(exc.data, str) else json.dumps(exc.data, ensure_ascii=False) if exc.data else ""
             fail = failure_from_text(f"{exc.message} {detail}".strip())
@@ -571,9 +619,18 @@ class AcpDriver(Driver):
             settle_wait.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await settle_wait
+            if not settled_to_bg and not rpc_task.done():
+                rpc_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await rpc_task
             if self._fg_settle_event is settle_ev:
                 self._fg_settle_event = None
-            self._cancel_settle()
+            if self._active_turn_token is token:
+                self._cancel_settle()
+        if self._active_turn_token is not token:
+            # Superseded by a newer steered prompt: the new turn owns busy/open/result lifecycle now.
+            return
+        self._active_turn_token = None
         self._close_current()
         cancelled = stop_reason == "cancelled"
         if cancelled:
