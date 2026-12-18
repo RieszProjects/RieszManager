@@ -24,6 +24,7 @@ import re
 import shutil
 import time
 import uuid as uuidlib
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -506,7 +507,21 @@ class Harnesses:
                 if bg_tasks:
                     existing = list(state.get("tasks") or [])
                     seen_ids = {t.get("id") for t in existing}
-                    state["tasks"] = existing + [t for t in bg_tasks if t["id"] not in seen_ids]
+                    desc_counts = Counter(
+                        " ".join(str(t.get("description") or "").split())
+                        for t in existing if t.get("description")
+                    )
+                    extra = []
+                    for t in bg_tasks:
+                        if t["id"] in seen_ids:
+                            continue
+                        norm = " ".join(str(t.get("description") or "").split())
+                        if norm and desc_counts[norm] > 0:
+                            desc_counts[norm] -= 1
+                            continue
+                        extra.append(t)
+                    if extra:
+                        state["tasks"] = existing + extra
         else:
             state = {"harness": rec["harness"], "hosted": False, "alive": False, "busy": False, "queue": [], "permissions": [],
                      "partial": None, "model": rec.get("model"), "effort": rec.get("effort"), "permissionMode": rec.get("mode"),
