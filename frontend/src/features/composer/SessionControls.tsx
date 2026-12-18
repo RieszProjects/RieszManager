@@ -162,10 +162,12 @@ interface ModelProps {
   route?: string | null;
   /** Only the current API can be used (a Codex session stays on the API it started with). */
   routeLocked?: boolean;
+  /** Whether this harness has an independent reasoning-effort control (false for Antigravity / Gemini CLI). */
+  effortSupported?: boolean;
   titleOverride?: string;
 }
 
-export function ModelPicker({ value, effort, models, onChange, onEffort, disabled, modelPending = false, routes, route, routeLocked, titleOverride }: ModelProps) {
+export function ModelPicker({ value, effort, models, onChange, onEffort, disabled, modelPending = false, routes, route, routeLocked, effortSupported = true, titleOverride }: ModelProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const grouped = Boolean(routes && routes.length > 1);
   const exactRoute = routes?.find((r) => r.id === route);
@@ -173,7 +175,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
   const missingRoute = route != null && routes != null && !exactRoute;
   const shown = shownRoute?.models?.length ? shownRoute.models : models;
   const current = resolveModel(shown, value);
-  const levels = orderEfforts(modelEffortLevels(current));
+  const levels = effortSupported ? orderEfforts(modelEffortLevels(current)) : [];
   // Only levels this model actually offers are displayed. Without a valid session choice the
   // model's default is the effective effort; when neither is known the chip stays silent.
   const sessionEffort = effort && levels.includes(effort) ? effort : null;
@@ -186,7 +188,10 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
     const on = here && m.value === current?.value;
     return (
       <MenuItem key={`${r?.id ?? ""}|${m.value}`} selected={on} disabled={modelPending || (!here && routeLocked)}
-        onClick={() => onChange(m.value, here ? undefined : targetRoute?.id)}>
+        onClick={() => {
+          if (!effortSupported) setAnchor(null);
+          onChange(m.value, here ? undefined : targetRoute?.id);
+        }}>
         <ListItemText primary={m.displayName} secondary={m.description} slotProps={{ secondary: { sx: { fontSize: 12 } } }} />
         {on && <Check size={15} />}
       </MenuItem>
@@ -194,7 +199,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
   };
   return (
     <>
-      <button type="button" className="rz-chip" disabled={disabled || (!shown.length && !grouped)} onClick={(e) => setAnchor(e.currentTarget)} title={titleOverride ?? "模型与推理强度"}>
+      <button type="button" className="rz-chip" disabled={disabled || (!shown.length && !grouped)} onClick={(e) => setAnchor(e.currentTarget)} title={titleOverride ?? (effortSupported ? "模型与推理强度" : "模型")}>
         <Cpu size={13} />
         <span>{effectiveEffort ? `${name} · ${effortLabel(effectiveEffort)}` : name}</span>
         {!disabled && <ChevronDown size={12} />}

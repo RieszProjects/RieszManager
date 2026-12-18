@@ -120,6 +120,7 @@ export function Composer({
   const nativeRoute = !currentRoute || currentRoute.provider === nativeProvider;
   const models = currentRoute?.models?.length ? currentRoute.models : !sessionId && other ? [] : sessionModels;
   const routeLocked = Boolean(sessionId) && state?.capabilities?.apiSwitch === false;
+  const effortSupported = (state?.capabilities?.effortSwitch ?? info?.capabilities?.effortSwitch) !== "none";
   // Slash commands: the session's own list, or (a new session of another harness) the ones it offers.
   const commands = !sessionId && other ? info?.commands ?? [] : sessionCommands;
 
@@ -130,7 +131,7 @@ export function Composer({
     ? (defaultModel ?? null)
     : (hosted ? state?.model : localModel ?? state?.model ?? defaultModel)
       ?? (!nativeRoute ? null : other ? info?.defaultModel ?? models.find((m) => m.isDefault)?.value : defaults?.model) ?? null;
-  const effort = readOnly
+  const effort = readOnly || !effortSupported
     ? null
     : (hosted ? state?.effort : localEffort ?? state?.effort) ?? (other || !nativeRoute ? null : defaults?.effort) ?? null;
   const mode = readOnly
@@ -383,6 +384,7 @@ export function Composer({
 
   /** Resolves whether the level was accepted, so the slider can snap back after a failed request. */
   const changeEffort = async (next: string): Promise<boolean> => {
+    if (!effortSupported) return false;
     if (providerConfigIssue) {
       toast(providerConfigIssue, "error");
       return false;
@@ -421,7 +423,7 @@ export function Composer({
     if (!hosted) {
       if (localModel) body.model = localModel;
       if (localMode) body.permissionMode = localMode;
-      if (localEffort) body.effort = localEffort;
+      if (effortSupported && localEffort) body.effort = localEffort;
     }
     try {
       if (sessionId) {
@@ -431,7 +433,7 @@ export function Composer({
         const res = await api<{ sessionId: string }>("sessions", {
           body: {
             ...body, project: projectId, model: localModel ?? defaultModel ?? undefined,
-            permissionMode: localMode ?? defaultMode ?? undefined, effort: localEffort || undefined,
+            permissionMode: localMode ?? defaultMode ?? undefined, effort: effortSupported ? (localEffort || undefined) : undefined,
             ...(other ? { harness } : {}),
             ...(localRoute ? { api: localRoute } : {}),
           },
@@ -595,6 +597,7 @@ export function Composer({
         routes={routes}
         route={route}
         routeLocked={routeLocked}
+        effortSupported={effortSupported}
         titleOverride={readOnlyModelTitle}
       />
       {extraChips}
