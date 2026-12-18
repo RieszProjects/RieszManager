@@ -160,7 +160,10 @@ const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic", openai:
 export function routeTag(route: string | null | undefined, harness?: string | null): string | null {
   if (!route || route.endsWith(":subscription")) return null;
   const provider = route.split(":")[0];
-  if (known.get(harness ?? "claude")?.routes?.[0]?.id === route) return null;   // the harness's own default route
+  const routes = known.get(harness ?? "claude")?.routes;
+  const managed = routes?.find((item) => item.id === route && item.dshManaged);
+  if (managed) return managed.label;
+  if (routes?.[0]?.id === route) return null;   // the harness's own default route
   return `${PROVIDER_NAMES[provider] ?? provider} API`;
 }
 
