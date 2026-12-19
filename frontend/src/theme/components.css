@@ -335,6 +335,26 @@
 .rz-exit { margin: 8px 0; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(196, 110, 98, 0.35); background: rgba(196, 110, 98, 0.07); font-size: 13px; color: var(--danger-strong); }
 .rz-exit pre { margin: 8px 0 0; font-size: 11.5px; white-space: pre-wrap; max-height: 200px; overflow: auto; color: var(--text3); }
 
+/* Turn execution fold (features/chat/TurnFoldRow.tsx) */
+.rz-turn-fold { margin: 2px 0; }
+.rz-turn-fold-head {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px;
+  padding: 3px 10px 3px 8px; border-radius: 8px; border: 1px solid var(--line-soft);
+  background: rgba(30, 35, 31, 0.45); color: var(--text3); font: inherit; font-size: 12.5px;
+  cursor: pointer; text-align: left;
+}
+.rz-turn-fold-head:hover { color: var(--text2); background: rgba(30, 35, 31, 0.75); border-color: var(--line); }
+.rz-turn-fold-head:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.rz-turn-fold-icon { color: var(--sage); flex-shrink: 0; }
+.rz-turn-fold-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rz-turn-fold-error { color: var(--danger-strong); font-size: 11.5px; flex-shrink: 0; }
+.rz-turn-fold.open > .rz-turn-fold-head .rz-chevron { transform: rotate(90deg); }
+.rz-turn-fold-body {
+  display: flex; flex-direction: column; gap: 4px;
+  margin-top: 4px; padding-left: 10px; border-left: 1px solid var(--line-soft);
+}
+.rz-turn-fold-body[hidden] { display: none; }
+
 /* Tool calls */
 .rz-tool { border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(30, 35, 31, 0.6); overflow: hidden; }
 .rz-tool.error { border-color: rgba(196, 110, 98, 0.3); }
@@ -1265,18 +1285,32 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
   display: flex; flex-direction: column; gap: 7px; padding: 10px 12px;
   border-bottom: 1px solid var(--line-soft); background: var(--bg1);
 }
+.rz-note-form.inline { padding: 0; border-bottom: none; background: transparent; }
 .rz-note-input, .rz-note-textarea {
   width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
   color: var(--text); font: inherit; font-size: 13px; padding: 6px 9px; outline: none; resize: vertical;
 }
 .rz-note-input:focus, .rz-note-textarea:focus { border-color: var(--amber); }
-.rz-note-form-foot { display: flex; align-items: center; gap: 6px; }
+.rz-note-input:disabled, .rz-note-textarea:disabled { opacity: 0.65; }
+.rz-note-form-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .rz-note-form-foot .rz-btn { height: 27px; padding: 0 10px; font-size: 12px; }
 .rz-note-form-foot .rz-btn.primary { background: var(--amber); border-color: var(--amber); color: var(--on-amber); font-weight: 600; }
+.rz-note-dialog-text { margin: 0; }
+.rz-note-remote {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 6px 8px; border: 1px solid var(--warn); border-radius: 8px;
+  background: var(--bg2); color: var(--warn); font-size: 12px; line-height: 1.45;
+}
+.rz-note-remote > svg { flex-shrink: 0; }
+.rz-note-remote > span { flex: 1; min-width: 0; }
+.rz-note-remote .rz-btn { height: 25px; padding: 0 9px; font-size: 12px; flex-shrink: 0; }
+.rz-note-remote.deleted { border-color: var(--danger); color: var(--danger-strong); }
 .rz-note-colors { display: flex; align-items: center; gap: 6px; }
 .rz-note-color {
   width: 15px; height: 15px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
 }
+.rz-note-color:disabled { opacity: 0.6; cursor: default; }
+.rz-note-color:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .rz-note-color.on { border-color: var(--text); transform: scale(1.1); }
 .rz-note-color.color-amber { background: var(--amber); }
 .rz-note-color.color-sage { background: var(--sage); }
@@ -1299,6 +1333,7 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-note-card.color-slate { border-left-color: var(--slate); }
 .rz-note-card.color-rose { border-left-color: var(--rose); }
 .rz-note-card.focus { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(198, 150, 107, 0.24); }
+.rz-note-card.deleted { border-color: var(--danger); }
 .rz-note-card-head { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 4px; }
 .rz-note-card-meta { flex: 1; min-width: 0; }
 .rz-note-card-title { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }
@@ -1306,6 +1341,7 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-note-card-actions { display: flex; align-items: center; gap: 1px; flex-shrink: 0; margin: -3px -4px 0 0; }
 .rz-note-card-actions .MuiIconButton-root { color: var(--text3); padding: 4px; }
 .rz-note-card-actions .MuiIconButton-root:hover { color: var(--text); }
+.rz-note-card-actions .MuiIconButton-root:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
 .rz-note-card-body { font-size: 13px; line-height: 1.6; color: var(--text2); overflow-wrap: anywhere; }
 .rz-note-card-body .md > :first-child { margin-top: 0; }
 .rz-note-card-body .md > :last-child { margin-bottom: 0; }

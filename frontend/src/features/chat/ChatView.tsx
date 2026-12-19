@@ -121,6 +121,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
   const waitingSince = turn.waitingSince ? Date.parse(turn.waitingSince) : null;
   const background = turn.backgroundTasks;
   const waiting = Boolean(state?.permissions?.length);
+  const turnActive = turn.working || waiting || Boolean(data?.stream);
   const tps = data?.tps;
   const tpsText = formatTps(tps?.tps ?? null);
   const tpsLive = useTpsLive(tps);
@@ -255,6 +256,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           <MessageList
             sessionKey={sessionId}
             items={items}
+            turnActive={turnActive}
             hasMore={Boolean(data?.hasMore)}
             loadingOlder={Boolean(data?.loadingOlder)}
             resetSeq={data?.resetSeq ?? 0}

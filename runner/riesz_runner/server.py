@@ -36,7 +36,7 @@ from .process import ControlError
 from .schedules import ScheduleError, system_timezone
 from .session_ids import SESSION_ID_RE, UUID_RE as _UUID_RE
 from .nodes import MAX_TRANSFER_BYTES, NodeError, build_client_zip, render_bootstrap_py
-from .notes import NoteError
+from .notes import NoteConflictError, NoteError
 from .task_status import TaskStatusError
 from .tool_settings import ToolSettingsError
 from . import tools as tools_mod
@@ -753,6 +753,8 @@ async def note_action(request: web.Request) -> web.Response:
             await hub.notes.delete(note_id)
             return _json({"ok": True})
         return _err(404, "unknown action")
+    except NoteConflictError as exc:
+        return _json({"error": str(exc), "code": "note_conflict", "note": exc.note}, status=409)
     except NoteError as exc:
         return _err(400, str(exc))
 

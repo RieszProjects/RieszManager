@@ -12,10 +12,11 @@ from types import SimpleNamespace
 from unittest import mock
 
 from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
 from riesz_runner import tools as tools_mod
 from riesz_runner.config import Config
-from riesz_runner.notes import NoteError, Notes
+from riesz_runner.notes import NoteConflictError, NoteError, Notes
 from riesz_runner.server import HUB, build_app
 
 RELAY = Path(tools_mod.__file__).with_name("tool_server.py")
@@ -97,6 +98,52 @@ class NotesUnitTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(NoteError):
                 await notes.upsert("s1", "ok", color="neon")
 
+    async def test_update_optimistic_lock_and_force(self):
+        with tempfile.TemporaryDirectory() as td:
+            events: list[dict] = []
+
+            async def broadcast(ev: dict) -> None:
+                events.append(ev)
+
+            hub = SimpleNamespace(cfg=SimpleNamespace(state_dir=Path(td)), broadcast_global=broadcast)
+            notes = Notes(hub)  # type: ignore[arg-type]
+            note, _ = await notes.upsert("s1", "原始内容", title="标题")
+            nid = note["id"]
+            disk_path = Path(td) / "notes.json"
+
+            # Matching baseUpdatedAt succeeds.
+            saved = await notes.update(nid, {"content": "第一次编辑", "baseUpdatedAt": note["updatedAt"]})
+            self.assertEqual(saved["content"], "第一次编辑")
+            self.assertNotEqual(saved["updatedAt"], note["updatedAt"])
+
+            # Stale baseUpdatedAt raises NoteConflictError with the latest note and writes nothing.
+            before_disk = disk_path.read_text(encoding="utf-8")
+            before_events = len(events)
+            with self.assertRaises(NoteConflictError) as ctx:
+                await notes.update(nid, {"content": "过期的本地草稿", "baseUpdatedAt": note["updatedAt"]})
+            self.assertEqual(ctx.exception.note["content"], "第一次编辑")
+            self.assertEqual(ctx.exception.note["updatedAt"], saved["updatedAt"])
+            self.assertEqual(notes.get(nid)["content"], "第一次编辑")  # type: ignore[index]
+            self.assertEqual(disk_path.read_text(encoding="utf-8"), before_disk)
+            self.assertEqual(len(events), before_events)
+
+            # Invalid baseUpdatedAt is a plain validation error, not a conflict.
+            for bad_base in ("not-a-timestamp", True):
+                with self.assertRaises(NoteError) as bad_ctx:
+                    await notes.update(nid, {"content": "x", "baseUpdatedAt": bad_base})
+                self.assertNotIsInstance(bad_ctx.exception, NoteConflictError)
+
+            # Explicit force overwrites despite a stale base.
+            forced = await notes.update(nid, {"content": "确认覆盖", "baseUpdatedAt": note["updatedAt"], "force": True})
+            self.assertEqual(forced["content"], "确认覆盖")
+            self.assertEqual(notes.get(nid)["content"], "确认覆盖")  # type: ignore[index]
+
+            # Omitting baseUpdatedAt keeps legacy last-write-wins behavior.
+            legacy = await notes.update(nid, {"content": "不带基线的旧调用"})
+            self.assertEqual(legacy["content"], "不带基线的旧调用")
+            reloaded = Notes(hub)  # type: ignore[arg-type]
+            self.assertEqual(reloaded.get(nid)["content"], "不带基线的旧调用")  # type: ignore[index]
+
 
 class NotesMcpAndHttpTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -148,3 +195,112 @@ class NotesMcpAndHttpTest(unittest.IsolatedAsyncioTestCase):
                 text4, err4 = await relay.call("note_delete", id=note_id)
                 self.assertFalse(err4, text4)
                 self.assertEqual(self.app[HUB].notes.list(), [])
+
+    async def test_http_note_update_validation_and_persistence(self):
+        hub = self.app[HUB]
+        events: list[dict] = []
+        original_broadcast = hub.broadcast_global
+
+        async def spy_broadcast(ev: dict) -> None:
+            events.append(ev)
+            await original_broadcast(ev)
+
+        hub.broadcast_global = spy_broadcast  # type: ignore[method-assign]
+        client = TestClient(TestServer(self.app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        auth = {"Authorization": f"Bearer {self.cfg.token}"}
+
+        unauth = await client.post("/v1/notes/deadbeef/update", json={"content": "x"})
+        self.assertEqual(unauth.status, 401)
+
+        created = await client.post("/v1/notes", json={
+            "sessionId": self.sid, "title": "原标题", "content": "原始内容", "color": "amber",
+        }, headers=auth)
+        self.assertEqual(created.status, 200)
+        note = (await created.json())["note"]
+        nid = note["id"]
+
+        updated = await client.post(f"/v1/notes/{nid}/update", json={
+            "title": "  新标题  ", "content": "  编辑后的内容  ", "color": "sage",
+        }, headers=auth)
+        self.assertEqual(updated.status, 200)
+        saved = (await updated.json())["note"]
+        self.assertEqual(saved["title"], "新标题")
+        self.assertEqual(saved["content"], "编辑后的内容")
+        self.assertEqual(saved["color"], "sage")
+        self.assertEqual(saved["sessionId"], self.sid)
+        self.assertEqual(saved["createdAt"], note["createdAt"])
+        self.assertGreaterEqual(saved["updatedAt"], note["updatedAt"])
+        self.assertEqual(events[-1], {"ev": "notes", "action": "update", "note": saved})
+
+        # Partial update keeps unspecified fields.
+        partial = await client.post(f"/v1/notes/{nid}/update", json={"content": "只改内容"}, headers=auth)
+        self.assertEqual(partial.status, 200)
+        self.assertEqual((await partial.json())["note"]["title"], "新标题")
+        self.assertEqual((await partial.json())["note"]["color"], "sage")
+
+        # Invalid updates are rejected and leave the stored note untouched.
+        for bad in ({"content": "   "}, {"content": "x" * 4001}, {"color": "neon"}, []):
+            resp = await client.post(f"/v1/notes/{nid}/update", json=bad, headers=auth)
+            self.assertEqual(resp.status, 400, bad)
+        self.assertEqual(hub.notes.get(nid)["content"], "只改内容")
+
+        missing = await client.post("/v1/notes/deadbeef/update", json={"content": "x"}, headers=auth)
+        self.assertEqual(missing.status, 400)
+
+        # Reload from notes.json: the edit survives a runner restart.
+        reloaded = Notes(hub)
+        self.assertEqual(reloaded.get(nid)["content"], "只改内容")
+        self.assertEqual(reloaded.get(nid)["title"], "新标题")
+        self.assertEqual(reloaded.get(nid)["color"], "sage")
+
+        deleted = await client.post(f"/v1/notes/{nid}/delete", json={}, headers=auth)
+        self.assertEqual(deleted.status, 200)
+        self.assertIsNone(hub.notes.get(nid))
+
+    async def test_http_note_update_conflict_and_force(self):
+        hub = self.app[HUB]
+        client = TestClient(TestServer(self.app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        auth = {"Authorization": f"Bearer {self.cfg.token}"}
+
+        created = await client.post("/v1/notes", json={
+            "sessionId": self.sid, "title": "并发", "content": "v1",
+        }, headers=auth)
+        self.assertEqual(created.status, 200)
+        note = (await created.json())["note"]
+        nid = note["id"]
+
+        matched = await client.post(f"/v1/notes/{nid}/update", json={
+            "content": "v2", "baseUpdatedAt": note["updatedAt"],
+        }, headers=auth)
+        self.assertEqual(matched.status, 200)
+        latest = (await matched.json())["note"]
+        self.assertEqual(latest["content"], "v2")
+
+        disk_path = Path(self.cfg.state_dir) / "notes.json"
+        before_disk = disk_path.read_text(encoding="utf-8")
+        conflict = await client.post(f"/v1/notes/{nid}/update", json={
+            "content": "过期的 v1 草稿", "baseUpdatedAt": note["updatedAt"],
+        }, headers=auth)
+        self.assertEqual(conflict.status, 409)
+        payload = await conflict.json()
+        self.assertEqual(payload["code"], "note_conflict")
+        self.assertIsInstance(payload["error"], str)
+        self.assertEqual(payload["note"]["content"], "v2")
+        self.assertEqual(payload["note"]["updatedAt"], latest["updatedAt"])
+        self.assertEqual(hub.notes.get(nid)["content"], "v2")
+        self.assertEqual(disk_path.read_text(encoding="utf-8"), before_disk)
+
+        forced = await client.post(f"/v1/notes/{nid}/update", json={
+            "content": "强制覆盖为 v1 草稿", "baseUpdatedAt": note["updatedAt"], "force": True,
+        }, headers=auth)
+        self.assertEqual(forced.status, 200)
+        self.assertEqual((await forced.json())["note"]["content"], "强制覆盖为 v1 草稿")
+        self.assertEqual(hub.notes.get(nid)["content"], "强制覆盖为 v1 草稿")
+
+        legacy = await client.post(f"/v1/notes/{nid}/update", json={"content": "无 base 兼容"}, headers=auth)
+        self.assertEqual(legacy.status, 200)
+        self.assertEqual((await legacy.json())["note"]["content"], "无 base 兼容")

@@ -1,6 +1,6 @@
 /** Settings: two-factor authentication, signed-in devices, login history, notifications. */
 import { Button, Dialog, DialogContent, IconButton, MenuItem, Switch, Tab, Tabs, TextField } from "@mui/material";
-import { Archive, ArrowLeft, Download, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { Archive, ArrowLeft, Download, ListTree, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
@@ -244,6 +244,8 @@ function GeneralSection() {
   const config = useApp((s) => s.config);
   const showArchived = useUi((s) => s.showArchived);
   const setShowArchived = useUi((s) => s.setShowArchived);
+  const foldTurns = useUi((s) => s.foldTurns);
+  const setFoldTurns = useUi((s) => s.setFoldTurns);
   const logout = useAuth((s) => s.logout);
   const [installEvent, setInstallEvent] = useState<(Event & { prompt: () => Promise<void> }) | null>(
     (window as unknown as { __rzInstall?: Event & { prompt: () => Promise<void> } }).__rzInstall ?? null,
@@ -265,6 +267,13 @@ function GeneralSection() {
           <div className="dim">只影响这台设备上的列表</div>
         </div>
         <Switch checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+      </div>
+      <div className="rz-settings-row">
+        <div>
+          <div className="rz-settings-title"><ListTree size={17} /> 折叠已完成轮次的执行细节</div>
+          <div className="dim">只影响这台设备上的对话展示</div>
+        </div>
+        <Switch checked={foldTurns} onChange={(e) => setFoldTurns(e.target.checked)} />
       </div>
       {config?.transcription && Boolean(navigator.mediaDevices?.enumerateDevices) && <MicrophoneSetting />}
       <DollSettings />

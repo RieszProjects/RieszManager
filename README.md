@@ -187,6 +187,12 @@ cd frontend && npm install && npm run dev
 
 开发服务器不启用 Service Worker；测试推送通知与应用自动更新请使用 `npm run build && npx vite preview`。
 
+前端单测与类型检查（Node 测试直接运行 `.ts` 源码并依赖 `module.registerHooks`，需 **Node ≥ 22.18**；Node 22.15–22.17 可改用 `node --experimental-strip-types --test tests/*.test.mjs`）：
+
+```bash
+cd frontend && npm test && npm run typecheck
+```
+
 </details>
 
 ---
