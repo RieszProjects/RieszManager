@@ -38,6 +38,7 @@ from .dsh_providers import DshProviderError, managed_connection as managed_dsh_r
 from . import dsh_version
 from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
+from .drivers.mcode import McodeDriver
 from . import handoff, login_env, routes
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
@@ -147,6 +148,18 @@ HARNESSES: dict[str, HarnessSpec] = {s.id: s for s in (
         modes={"readonly": "plan", "ask": "default", "edits": "accept-edits", "auto": "auto", "full": "rz-bypass"},
         tools="mcp", mcp_tool_timeout=180,            # agy acp enforces a 3m0s MCP tool-call timeout
     ),
+    HarnessSpec(
+        id="mcode", name="MiniMax Code", label="MiniMax", bin="mcode", driver=McodeDriver, arg="mcode",
+        native_provider="minimax", resume_command="mcode --session {id}", handoff="first-message", fork="copy",
+        commands={"compact": "offered:/compact"},     # in mcode's ACP command list (0.8.9)
+        # mcode separates interaction mode (default/plan) from permission mode
+        # (default/auto/bypassPermissions). The latter is this table's mode:
+        # there is no read-only or edit-only approval level. The conservative
+        # choice for readonly/ask/edits is its explicit Ask mode.
+        modes={"readonly": "default", "ask": "default", "edits": "default", "auto": "auto",
+               "full": "bypassPermissions"},
+        tools="mcp", mcp_tool_timeout=120,            # @minimax-ai/code 0.8.9 default MCP call timeout
+    ),
 )}
 
 # Claude Code runs through process.py rather than a driver; the same facts about it.
@@ -190,7 +203,7 @@ class Harnesses:
 
     def bin(self, harness: str) -> str | None:
         configured = {"codex": self.cfg.codex_bin, "dsh": self.cfg.dsh_bin, "gemini": self.cfg.gemini_bin,
-                      "antigravity": self.cfg.agy_bin}.get(harness)
+                      "antigravity": self.cfg.agy_bin, "mcode": self.cfg.mcode_bin}.get(harness)
         return find_bin(HARNESSES[harness].bin, configured or None)
 
     def commands(self, session_id: str | None = None, harness: str | None = None) -> list[dict[str, Any]]:
@@ -249,7 +262,8 @@ class Harnesses:
                     # useful than "no keys/logins".
                     reason = await dsh_version.issue(path) or reason
             out.append({**spec.meta(), "available": reason is None, "reason": reason, "routes": described,
-                        "modes": [m.__dict__ for m in sample.modes()], "defaultMode": sample.mode,
+                        "modes": [m.__dict__ for m in sample.modes()],
+                        "defaultMode": sample.mode,
                         "defaultModel": sample.model, "capabilities": spec.driver.capabilities.as_dict(),
                         "commands": self.commands(harness=hid)})
         if not any(r["available"] for r in out[0]["routes"]):
@@ -575,6 +589,12 @@ class Harnesses:
                     return await driver.models()
                 login = await self.hub.credentials.subscription(provider, self.hub.bins())
                 return list((login or {}).get("models") or [])
+            if auth == "subscription" and harness == "mcode":
+                driver = self.drivers.get(session_id or "")
+                if driver is not None and driver.alive and rec and rec.get("api") == route:
+                    return await driver.models()
+                login = await self.hub.credentials.subscription(provider, self.hub.bins())
+                return list((login or {}).get("models") or [])
             if harness == "codex" and provider == "openai":
                 # The list is Codex's own: an updated codex (another binary) may list new models at once.
                 codex_bin = self.bin("codex") or "codex"
@@ -644,7 +664,7 @@ class Harnesses:
         if not Path(cwd).is_dir():
             raise ControlError("directory does not exist")
         route = await self._route(harness, api)
-        if session_id is None and harness not in ("codex", "gemini", "antigravity"):   # those name their sessions
+        if session_id is None and harness not in ("codex", "gemini", "antigravity", "mcode"):   # those name their sessions
             session_id = str(uuidlib.uuid4())
         driver = await self._make(harness, cwd=cwd, session_id=session_id, route=route, model=model, effort=effort, mode=mode)
         binding = None

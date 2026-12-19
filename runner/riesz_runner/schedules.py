@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .session_ids import SESSION_ID_RE
+
 if TYPE_CHECKING:
     from .hub import Hub
 
@@ -45,7 +47,6 @@ MAX_AFTER_MINUTES = 365 * 24 * 60
 MAX_JITTER_MINUTES = 720
 MAX_PROMPT_CHARS = 20000
 TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 FIELDS = ("sessionId", "name", "prompt", "times", "days", "every", "onceAt", "tz", "jitter", "catchUp", "enabled")
 
 
@@ -82,7 +83,7 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
     for key in FIELDS:
         if key in data:
             s[key] = data[key]
-    if not isinstance(s.get("sessionId"), str) or not UUID_RE.match(s["sessionId"]):
+    if not isinstance(s.get("sessionId"), str) or not SESSION_ID_RE.match(s["sessionId"]):
         raise ScheduleError("sessionId must be a session id")
     prompt = s.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():

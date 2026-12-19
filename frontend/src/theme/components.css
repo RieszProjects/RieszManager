@@ -1177,6 +1177,7 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-tag.harness-gemini { color: #c3b2e0; background: rgba(160, 136, 204, 0.12); border-color: rgba(160, 136, 204, 0.32); }
 .rz-reload-wait { margin-left: 8px; font-size: 11.5px; color: var(--amber-strong); white-space: nowrap; cursor: default; }
 .rz-tag.harness-antigravity { color: #9fc4e8; background: rgba(110, 160, 214, 0.12); border-color: rgba(110, 160, 214, 0.32); }
+.rz-tag.harness-mcode { color: #e7b78a; background: rgba(220, 148, 83, 0.12); border-color: rgba(220, 148, 83, 0.32); }
 
 /* Files an agent sent with send_file (features/chat/tools/SentFiles.tsx). */
 .rz-sent { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 10px; }

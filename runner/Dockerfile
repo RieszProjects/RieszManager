@@ -9,6 +9,7 @@ ARG INSTALL_CODEX=true
 ARG INSTALL_DSH=true
 ARG INSTALL_GEMINI=true
 ARG INSTALL_AGY=false
+ARG INSTALL_MCODE=false
 ARG INSTALL_BROWSER=false
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -39,11 +40,26 @@ RUN set -e; \
     if [ -n "$pkgs" ]; then npm install -g --no-audit --no-fund $pkgs; fi; \
     npm cache clean --force
 
+# MiniMax Code is optional because its npm package is large (~260 MB unpacked).
+# Keep this a separate layer so enabling it does not invalidate the base CLI install.
+# better-sqlite3 may fall back to node-gyp when no prebuilt binary matches Node.
+RUN if [ "$INSTALL_MCODE" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends build-essential \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+RUN if [ "$INSTALL_MCODE" = "true" ]; then \
+      npm install -g --no-audit --no-fund @minimax-ai/code@0.8.9 \
+        --registry=https://registry.npmjs.org/ --foreground-scripts --ignore-scripts=false --include=optional \
+      && npm cache clean --force; \
+    fi
+
 # Non-root runtime user matching default host UID/GID (overridable at runtime via RIESZ_UID/RIESZ_GID).
 RUN groupadd -g "${RIESZ_GID}" riesz \
     && useradd -m -u "${RIESZ_UID}" -g "${RIESZ_GID}" -s /bin/bash riesz \
     && mkdir -p /workspace /run/riesz \
-       /home/riesz/.claude /home/riesz/.codex /home/riesz/.dsh /home/riesz/.gemini \
+       /home/riesz/.claude /home/riesz/.codex /home/riesz/.dsh /home/riesz/.gemini /home/riesz/.minimax \
        /home/riesz/.config /home/riesz/.local/bin /home/riesz/.local/share \
        /home/riesz/.local/state/riesz-manager \
     && chown -R riesz:riesz /home/riesz /run/riesz /workspace

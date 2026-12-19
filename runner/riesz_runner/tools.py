@@ -35,6 +35,7 @@ from .drivers.base import ToolServer
 from .harnesses import HARNESSES
 from .nodes import NodeError
 from .notes import COLORS as NOTE_COLORS, NoteError
+from .session_ids import SESSION_ID_RE
 from .task_status import STATUSES as TASK_STATUSES, TaskStatusError
 from .shares import ShareError
 
@@ -110,7 +111,6 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     ),
 )
 TOOL_GROUPS_BY_ID = {g.id: g for g in TOOL_GROUPS}
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 MIN_PREFIX = 6
 
@@ -199,9 +199,9 @@ class Call:
 
     async def resolve(self, ident: Any) -> str:
         ident = str(ident or "").strip().lower()
-        if UUID_RE.match(ident):
+        if SESSION_ID_RE.match(ident):
             return ident
-        if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-f-]+", ident):
+        if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-z_-]+", ident):
             raise ToolError(f"不是会话 ID：{ident!r}（至少写前 {MIN_PREFIX} 位）")
         found = [s["sessionId"] for s in await self.sessions() if s.get("sessionId", "").startswith(ident)]
         if not found:
@@ -426,6 +426,8 @@ def _parse_effort(harness: str, value: Any) -> str | None:
     effort = str(value).strip().lower()
     if not effort:
         return None
+    if effort == "default":
+        raise ToolError("effort=default 表示未指定档位，不能手动设置；省略 effort 即可使用默认档位")
     if harness == "claude":
         if effort not in CLAUDE_EFFORTS:
             raise ToolError(f"claude 的 effort 只能是 {' / '.join(CLAUDE_EFFORTS)} 之一，收到的是 {value!r}")
@@ -687,7 +689,7 @@ async def task_checklist_remove(call: Call, a: dict[str, Any]) -> str:
 
 WAIT = 8 * 60                  # default sync wait cap (for harnesses whose MCP timeout allows >= 10 min)
 MCP_TIMEOUT_MARGIN = 30        # hand off to async callbacks this many seconds before the caller's MCP timeout fires
-HARNESS_IDS = ("claude", "codex", "dsh", "gemini", "antigravity")
+HARNESS_IDS = ("claude", "codex", "dsh", "gemini", "antigravity", "mcode")
 SUBAGENT_PREFACE = ("[子任务，来自 {name} 会话 {caller}；这条消息是另一个 agent 发的，不是用户本人。"
                     "做完后在最后一条回复里写清结果]\n\n{task}")
 FOLLOW_UP = "[来自 {name} 会话 {caller}（你是它的子代理）]\n\n{text}"
@@ -1447,7 +1449,7 @@ _EFFORT = {
     "type": "string",
     "enum": list(ALL_EFFORTS),
     "description": "思考强度（可选）：claude 支持 low/medium/high/xhigh/max；codex 支持 minimal/low/medium/high/xhigh；"
-                   "dsh 支持 off/low/high/max；antigravity/gemini 思考档位含在 model 名里",
+                   "dsh 支持 off/low/high/max；mcode 的可用档位见 model_list；antigravity/gemini 思考档位含在 model 名里",
 }
 
 TOOLS: list[Tool] = [
@@ -1457,7 +1459,7 @@ TOOLS: list[Tool] = [
          {"harness": {"type": "string", "enum": list(HARNESS_IDS), "description": "只看这个工具的（可选）"}},
          model_list, read_only=True, group="models", label="列出可用模型"),
     Tool("subagent_start",
-         "开一个子代理：用指定的工具（claude=Claude Code、codex、dsh=DeepSeek Harness、gemini=Gemini CLI、antigravity）"
+         "开一个子代理：用指定的工具（claude=Claude Code、codex、dsh=DeepSeek Harness、gemini=Gemini CLI、antigravity、mcode=MiniMax Code）"
          "开一个会话替你做一件事，等它这一轮做完把回复交给你。它显示在你的子代理列表里，权限和你一样宽松。"
          "之后用 subagent_send 接着跟它说话。最多同步等待数分钟；超过或 wait=false 时先返回，做完后它的回复作为一条消息发给你。"
          "网页操作请直接使用已挂载的 browser 工具，不要用 subagent_start 开浏览器子代理。",
@@ -1600,7 +1602,7 @@ TOOLS: list[Tool] = [
                         "要别的工具替你做事并把结果交回来，用 subagent_start。",
          {"message": {"type": "string", "description": "第一条消息"},
           "directory": {"type": "string", "description": "工作目录（默认是你自己的）"},
-          "harness": {"type": "string", "enum": ["claude", "codex", "dsh", "gemini", "antigravity"],
+          "harness": {"type": "string", "enum": list(HARNESS_IDS),
                       "description": "用哪个工具（默认 claude，即 Claude Code）"},
           "model": {"type": "string", "description": "模型 ID，用 model_list 查；不确定就不写（用默认模型），不要猜"},
           "effort": _EFFORT,

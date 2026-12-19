@@ -21,6 +21,10 @@ session takes the first one that is available unless told otherwise.
 - Gemini CLI: a Gemini API key (GEMINI_API_KEY). Its Google sign-in is not used:
   personal accounts moved to Antigravity CLI, and Google's terms rule out using
   a Gemini CLI login from other software.
+- MiniMax Code: its own MiniMax subscription login (`mcode login --region cn`;
+  use `--region global` for a Global account). Riesz Manager does not receive
+  a MiniMax API key or read mcode's credential files; the subscription-only
+  route is checked through official ACP `session/new`.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ ROUTES: dict[str, list[str]] = {
     "dsh": ["deepseek:key", "openai:key", "anthropic:key", "gemini:key"],
     "gemini": ["gemini:key"],
     "antigravity": ["gemini:subscription", "gemini:key"],
+    "mcode": ["minimax:subscription"],
 }
 
 DEEPSEEK_ANTHROPIC_URL = "https://api.deepseek.com/anthropic"
@@ -73,7 +78,8 @@ async def describe(harness: str, credentials: Credentials, bins: dict[str, str |
             login = await credentials.subscription(provider, bins)
             if login is None:
                 reason = "没有登录（" + {"anthropic": "claude auth login", "openai": "codex login",
-                                          "gemini": "agy acp --login"}.get(provider, "") + "）"
+                                          "gemini": "agy acp --login",
+                                          "minimax": "mcode login --region cn；国际区用 --region global"}.get(provider, "") + "）"
             else:
                 plan = login.get("plan")
         elif not credentials.configured(provider):

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from django.test import AsyncRequestFactory, override_settings
+from django.urls import resolve
 
 from bridge import runner, views
 
@@ -90,6 +91,46 @@ class DshProviderProxyRouteTests(unittest.TestCase):
         self.assertEqual(views._match("GET", "tools/manage"), "/v1/tools/manage")
         self.assertEqual(views._match("POST", "tools/manage"), "/v1/tools/manage")
         self.assertIsNone(views._match("GET", "tools"))
+
+
+class McodeSessionProxyRouteTests(unittest.TestCase):
+    SID = "mvs_11111111222243338444555555555555"
+
+    def test_native_mcode_session_routes_are_forwarded(self) -> None:
+        cases = [
+            ("GET", "", "/v1/sessions/" + self.SID),
+            ("GET", "/items", "/v1/sessions/" + self.SID + "/items"),
+            ("GET", "/commands", "/v1/sessions/" + self.SID + "/commands"),
+            ("GET", "/context-limits", "/v1/sessions/" + self.SID + "/context-limits"),
+            ("POST", "/messages", "/v1/sessions/" + self.SID + "/messages"),
+        ]
+        for method, suffix, expected in cases:
+            with self.subTest(method=method, suffix=suffix):
+                self.assertEqual(views._match(method, f"sessions/{self.SID}{suffix}"), expected)
+        self.assertIsNone(views._match("GET", f"sessions/{self.SID}/not-a-route"))
+        self.assertIsNone(views._match("GET", "sessions/mvs_../items"))
+
+    def test_native_mcode_session_image_uses_stream_route(self) -> None:
+        self.assertIs(resolve(f"/api/sessions/{self.SID}/image").func, views.stream)
+        self.assertEqual(views.STREAM_ROUTES[0][0].match(f"sessions/{self.SID}/image").group("sid"), self.SID)
+
+
+class McodeEventsConsumerTests(unittest.IsolatedAsyncioTestCase):
+    SID = "mvs_11111111222243338444555555555555"
+
+    async def test_native_mcode_id_is_forwarded_on_events_socket(self) -> None:
+        from bridge.consumers import EventsConsumer
+        consumer = EventsConsumer()
+        consumer.channel_name = "test-channel"
+        consumer.upstream = SimpleNamespace(send_str=AsyncMock())
+        await consumer.receive(text_data=json.dumps({"op": "sub", "sessionId": self.SID}))
+        self.assertEqual(json.loads(consumer.upstream.send_str.await_args.args[0]),
+                         {"op": "sub", "sessionId": self.SID})
+        with patch("bridge.consumers.presence.report") as report:
+            await consumer.receive(text_data=json.dumps({"op": "presence", "sessionId": self.SID, "active": True}))
+        report.assert_called_once_with("test-channel", self.SID, True)
+        await consumer.receive(text_data=json.dumps({"op": "sub", "sessionId": "not a session"}))
+        self.assertEqual(consumer.upstream.send_str.await_count, 1)
 
 
 class _ProviderPayloadResponse:

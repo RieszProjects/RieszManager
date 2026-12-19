@@ -19,12 +19,12 @@ from accounts.services import totp_device
 from push import presence
 
 from . import runner
+from .session_ids import SESSION_ID_RE
 
 log = logging.getLogger(__name__)
 
 ALLOWED_OPS = {"sub", "unsub", "sub_global", "ping"}
 SESSION_RECHECK_SECONDS = 60
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 @database_sync_to_async
@@ -97,14 +97,14 @@ class EventsConsumer(AsyncWebsocketConsumer):
         if op == "presence":
             # Handled here, not forwarded: which session this browser shows (see push/presence.py).
             sid = str(data.get("sessionId") or "")
-            presence.report(self.channel_name, sid if _UUID_RE.match(sid) else None, bool(data.get("active")))
+            presence.report(self.channel_name, sid if SESSION_ID_RE.match(sid) else None, bool(data.get("active")))
             return
         if op not in ALLOWED_OPS:
             return
         message: dict[str, Any] = {"op": op}
         if op in ("sub", "unsub"):
             sid = str(data.get("sessionId") or "")
-            if not _UUID_RE.match(sid):
+            if not SESSION_ID_RE.match(sid):
                 return
             message["sessionId"] = sid
         if op == "ping":

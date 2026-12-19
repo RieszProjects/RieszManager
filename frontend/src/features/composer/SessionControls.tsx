@@ -6,6 +6,7 @@ import type { ApiRoute, HarnessInfo, HarnessMode, ModelInfo } from "@/api/types"
 import { effortLabel, modelLabel, modeTier, PERMISSION_MODES, permissionLabel } from "@/lib/format";
 import { harnessLabel } from "@/lib/harnesses";
 import { EffortSlider } from "./EffortSlider";
+import { modelEffortLevels, UNSET_EFFORT } from "./effortLevels";
 
 interface ModeProps {
   value: string | null | undefined;
@@ -110,23 +111,6 @@ export function HarnessPicker({ value, harnesses, onChange, moving, disabled }: 
   );
 }
 
-const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
-const EFFORT_ORDER = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
-/** Provider metadata is keyed by effort id, so object order is not a guaranteed slider direction. */
-function orderEfforts(levels: string[]): string[] {
-  const rank = (level: string) => {
-    const index = EFFORT_ORDER.indexOf(level);
-    return index < 0 ? EFFORT_ORDER.length : index;
-  };
-  return [...levels].sort((a, b) => rank(a) - rank(b));
-}
-
-export function modelEffortLevels(model: ModelInfo | undefined): string[] {
-  return model?.supportedEffortLevels?.length
-    ? model.supportedEffortLevels
-    : model?.managed ? [] : EFFORT_LEVELS;
-}
-
 /** Find the catalog entry for a model alias or full model id (aliases win over "default"). */
 export function resolveModel(models: ModelInfo[], value: string | null | undefined): ModelInfo | undefined {
   if (!value) return undefined;
@@ -175,12 +159,15 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
   const missingRoute = route != null && routes != null && !exactRoute;
   const shown = shownRoute?.models?.length ? shownRoute.models : models;
   const current = resolveModel(shown, value);
-  const levels = effortSupported ? orderEfforts(modelEffortLevels(current)) : [];
+  const levels = effortSupported ? modelEffortLevels(current) : [];
   // Only levels this model actually offers are displayed. Without a valid session choice the
   // model's default is the effective effort; when neither is known the chip stays silent.
   const sessionEffort = effort && levels.includes(effort) ? effort : null;
-  const modelDefault = current?.defaultEffort;
-  const effectiveEffort = sessionEffort ?? (modelDefault && levels.includes(modelDefault) ? modelDefault : null);
+  const modelDefault = current?.defaultEffort && levels.includes(current.defaultEffort) ? current.defaultEffort : null;
+  // A literal "default" from mcode is an unset effort, not a missing value to fill from the
+  // model default. Keep the slider empty instead of lighting up an arbitrary fallback stop.
+  const fallbackEffort = effort === UNSET_EFFORT ? null : modelDefault;
+  const effectiveEffort = sessionEffort ?? fallbackEffort;
   const name = modelName(shown, value);
   const item = (m: ModelInfo, r?: ApiRoute) => {
     const targetRoute = r ?? shownRoute;
@@ -228,7 +215,7 @@ export function ModelPicker({ value, effort, models, onChange, onEffort, disable
             key={`${route ?? shownRoute?.id ?? ""}|${current?.value ?? ""}|${levels.join("\u0000")}`}
             levels={levels}
             value={sessionEffort}
-            fallback={current?.defaultEffort}
+            fallback={fallbackEffort}
             disabled={disabled || modelPending}
             onCommit={onEffort}
           />

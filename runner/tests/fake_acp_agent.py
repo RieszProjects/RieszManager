@@ -24,6 +24,78 @@ cancelled = threading.Event()
 mode = ["default"]
 active_steer = [None]
 
+# FAKE_ACP_MODES=mcode: mcode's ACP control state (configOptions), with its
+# permission mode separate from the default/plan interaction mode.
+MCODE = os.environ.get("FAKE_ACP_MODES") == "mcode"
+MCODE_PERMISSION = ["default"]
+MCODE_CURRENT = ["minimax/MiniMax-M2.5"]
+MCODE_EFFORT = ["high"]
+MCODE_MODELS = {
+    "minimax/MiniMax-M2.5": ("MiniMax M2.5", "MiniMax coding model", ["low", "high"], "high", 200000),
+    "minimax/MiniMax-M3": ("MiniMax M3", "MiniMax model without thinking control", [], None, 1000000),
+}
+# FAKE_ACP_MCODE_DEFAULT=1: the literal default effort shape returned by current mcode.
+if os.environ.get("FAKE_ACP_MCODE_DEFAULT") == "1":
+    MCODE_EFFORT = ["default"]
+    MCODE_MODELS["minimax/MiniMax-M2.5"] = (
+        "MiniMax M2.5", "MiniMax coding model", ["low", "medium", "high", "xhigh", "max", "default"], "default", 200000,
+    )
+
+
+def mcode_model_options():
+    out = []
+    for model_id, (name, description, efforts, default, context) in MCODE_MODELS.items():
+        meta = {"providerId": "minimax", "modelId": model_id.split("/", 1)[1], "contextLimit": context}
+        if efforts:
+            meta["thinking"] = {"effortOptions": efforts, "defaultEffort": default}
+        out.append({"modelId": model_id, "name": name, "description": description,
+                    "_meta": {"minimax-code/model": meta}})
+    return out
+
+
+def mcode_config_options():
+    out = [{
+        "type": "select", "id": "permissionMode", "name": "Permission mode", "category": "_permission",
+        "currentValue": MCODE_PERMISSION[0],
+        "options": [{"value": "default", "name": "Ask"}, {"value": "auto", "name": "Auto"},
+                    {"value": "bypassPermissions", "name": "Full access"}],
+        "_meta": {"minimax-code/scope": "process"},
+    }]
+    models = mcode_model_options()
+    out.append({
+        "type": "select", "id": "model", "name": "Model", "category": "model",
+        "currentValue": MCODE_CURRENT[0],
+        "options": [{"value": m["modelId"], "name": m["name"], "description": m["description"], "_meta": m["_meta"]}
+                    for m in models],
+    })
+    efforts = MCODE_MODELS[MCODE_CURRENT[0]][2]
+    if efforts:
+        if MCODE_EFFORT[0] not in efforts:
+            MCODE_EFFORT[0] = MCODE_MODELS[MCODE_CURRENT[0]][3]
+        out.append({
+            "type": "select", "id": "thinkingEffort", "name": "Thinking effort", "category": "thought_level",
+            "currentValue": MCODE_EFFORT[0], "options": [{"value": e, "name": e.title()} for e in efforts],
+        })
+    else:
+        MCODE_EFFORT[0] = None
+    return out
+
+
+def mcode_session_state():
+    return {
+        "modes": {"currentModeId": mode[0], "availableModes": [
+            {"id": "default", "name": "Default"}, {"id": "plan", "name": "Plan"}]},
+        "models": {"currentModelId": MCODE_CURRENT[0], "availableModels": mcode_model_options()},
+        "configOptions": mcode_config_options(),
+    }
+
+
+def mcode_set_model(model_id):
+    if model_id not in MCODE_MODELS:
+        return False
+    MCODE_CURRENT[0] = model_id
+    return True
+
 
 def send(msg):
     with lock:
@@ -217,7 +289,10 @@ def prompt(rid, p):
         return
     else:
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "echo: "}})
-        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{text} [{images} images, {mode[0]}]"}})
+        state_text = mode[0]
+        if MCODE:
+            state_text = f"{mode[0]}, permission={MCODE_PERMISSION[0]}, model={MCODE_CURRENT[0]}, effort={MCODE_EFFORT[0]}"
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{text} [{images} images, {state_text}]"}})
     update(sid, {"sessionUpdate": "usage_update", "used": 1200, "size": 1000000})
     send({"id": rid, "result": {"stopReason": "end_turn"}})
 
@@ -253,12 +328,18 @@ for line in sys.stdin:
         if not authenticated[0]:
             send({"id": rid, "error": {"code": -32000, "message": "Authentication required"}})
             continue
-        send({"id": rid, "result": {"sessionId": "11111111-2222-4333-8444-555555555555", **SESSION}})
+        payload = mcode_session_state() if MCODE else SESSION
+        # mcode's real session/new returns mvs_<32 hex>, not a UUID. Keep that
+        # shape here so the session API is tested with the native identifier.
+        session_id = ("mvs_11111111222243338444555555555555" if MCODE
+                      else "11111111-2222-4333-8444-555555555555")
+        send({"id": rid, "result": {"sessionId": session_id, **payload}})
     elif method == "session/load":
         sid = p["sessionId"]
+        payload = mcode_session_state() if MCODE else SESSION
         if os.environ.get("FAKE_ACP_LATE_REPLAY"):
             # Like Antigravity: answer first, then send the history.
-            send({"id": rid, "result": SESSION})
+            send({"id": rid, "result": payload})
 
             def replay(sid=sid):
                 cancelled.wait(0.2)
@@ -268,7 +349,7 @@ for line in sys.stdin:
             continue
         update(sid, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "earlier question"}})
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "earlier answer"}})
-        send({"id": rid, "result": SESSION})
+        send({"id": rid, "result": payload})
     elif method == "session/prompt":
         threading.Thread(target=prompt, args=(rid, p), daemon=True).start()
     elif method == "session/cancel":
@@ -278,6 +359,30 @@ for line in sys.stdin:
         update(p["sessionId"], {"sessionUpdate": "current_mode_update", "currentModeId": p["modeId"]})
         send({"id": rid, "result": {}})
     elif method == "session/set_model":
-        send({"id": rid, "result": {}})
+        if MCODE:
+            if not mcode_set_model(p.get("modelId")):
+                send({"id": rid, "error": {"code": -32602, "message": "Unknown model"}})
+                continue
+            options = mcode_config_options()
+            update(p["sessionId"], {"sessionUpdate": "config_option_update", "configOptions": options})
+            send({"id": rid, "result": {"models": {"currentModelId": MCODE_CURRENT[0],
+                                                   "availableModels": mcode_model_options()},
+                                        "configOptions": options}})
+        else:
+            send({"id": rid, "result": {}})
+    elif method == "session/set_config_option" and MCODE:
+        config_id, value = p.get("configId"), p.get("value")
+        if config_id == "permissionMode" and value in ("default", "auto", "bypassPermissions"):
+            MCODE_PERMISSION[0] = value
+        elif config_id == "model" and mcode_set_model(value):
+            pass
+        elif config_id == "thinkingEffort" and value in MCODE_MODELS[MCODE_CURRENT[0]][2]:
+            MCODE_EFFORT[0] = value
+        else:
+            send({"id": rid, "error": {"code": -32602, "message": f"Unsupported Session configuration option: {config_id}"}})
+            continue
+        options = mcode_config_options()
+        update(p["sessionId"], {"sessionUpdate": "config_option_update", "configOptions": options})
+        send({"id": rid, "result": {"configOptions": options}})
     elif rid is not None:
         send({"id": rid, "error": {"code": -32601, "message": f"no {method}"}})

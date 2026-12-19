@@ -46,14 +46,21 @@ class Provider:
     env: str                 # the environment variable harnesses read the key from
 
 
-PROVIDERS: dict[str, Provider] = {p.id: p for p in (
+API_KEY_PROVIDERS: dict[str, Provider] = {p.id: p for p in (
     Provider("anthropic", "Anthropic", "ANTHROPIC_API_KEY"),
     Provider("openai", "OpenAI", "OPENAI_API_KEY"),
     Provider("gemini", "Google Gemini", "GEMINI_API_KEY"),
     Provider("deepseek", "DeepSeek", "DEEPSEEK_API_KEY"),
 )}
 
-SUBSCRIPTIONS = {"anthropic": "Claude 订阅", "openai": "ChatGPT 订阅", "gemini": "Google AI 订阅"}
+# Providers with a harness login. MiniMax is subscription-only here: its name
+# and environment variable are known so it can be scrubbed from child
+# environments, but it is deliberately not in API_KEY_PROVIDERS and has no
+# generic key form or REST model lister.
+PROVIDERS: dict[str, Provider] = {**API_KEY_PROVIDERS, "minimax": Provider("minimax", "MiniMax", "MCODE_PROVIDER_API_KEY")}
+
+SUBSCRIPTIONS = {"anthropic": "Claude 订阅", "openai": "ChatGPT 订阅", "gemini": "Google AI 订阅",
+                 "minimax": "MiniMax 订阅"}
 
 
 class CredentialError(Exception):
@@ -92,6 +99,7 @@ class Credentials:
         self._cache: dict[str, tuple[float, str]] = {}
         self._models: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._logins: dict[str, tuple[float, dict[str, Any] | None]] = {}
+        self._login_locks: dict[str, asyncio.Lock] = {}
 
     # ---- what is configured ------------------------------------------------------------
 
@@ -110,7 +118,7 @@ class Credentials:
         out: dict[str, dict[str, Any]] = {}
         with contextlib.suppress(Exception):
             for p in json.loads(self.cfg.balances_file.read_text(encoding="utf-8")).get("providers", []):
-                if p.get("type") in PROVIDERS and p.get("keyCommand"):
+                if p.get("type") in API_KEY_PROVIDERS and p.get("keyCommand"):
                     out[p["type"]] = {"command": str(p["keyCommand"])}
         return out
 
@@ -131,7 +139,7 @@ class Credentials:
     def status(self) -> list[dict[str, Any]]:
         providers = self._read()
         out = []
-        for pid, p in PROVIDERS.items():
+        for pid, p in API_KEY_PROVIDERS.items():
             entry = providers.get(pid) or {}
             source = "command" if entry.get("command") else "key" if entry.get("stored") and self._key_file(pid).is_file() else None
             out.append({"id": pid, "name": p.name, "configured": source is not None, "source": source,
@@ -177,7 +185,7 @@ class Credentials:
         self._forget(provider)
 
     def _check(self, provider: str) -> None:
-        if provider not in PROVIDERS:
+        if provider not in API_KEY_PROVIDERS:
             raise CredentialError(f"unknown provider {provider}")
 
     def _forget(self, provider: str) -> None:
@@ -243,6 +251,20 @@ class Credentials:
         cached = self._logins.get(provider)
         if cached and time.time() - cached[0] < LOGIN_CACHE_SECONDS:
             return cached[1]
+        # Several endpoints (credentials, harnesses, route models) ask for the
+        # same login independently. Without this lock, a cache miss lets each
+        # start its own CLI probe; overlapping mcode probes pile up and keep
+        # the settings page spinning far longer.
+        lock = self._login_locks.setdefault(provider, asyncio.Lock())
+        async with lock:
+            cached = self._logins.get(provider)
+            if cached and time.time() - cached[0] < LOGIN_CACHE_SECONDS:
+                return cached[1]
+            found = await self._detect_subscription(provider, bins)
+            self._logins[provider] = (time.time(), found)
+            return found
+
+    async def _detect_subscription(self, provider: str, bins: dict[str, str | None]) -> dict[str, Any] | None:
         found: dict[str, Any] | None = None
         try:
             if provider == "anthropic" and bins.get("claude"):
@@ -260,9 +282,20 @@ class Credentials:
                 models = agy_models(await _output([bins["agy"], "models"], env=agy_env(_child_env())))
                 if models:
                     found = {"plan": None, "models": models}
+            elif provider == "minimax" and bins.get("mcode"):
+                # mcode has no login-status/model-list subcommand. Its ACP
+                # `session/new` is the official authenticated interface that
+                # also returns the current model catalogue. Keep API-key
+                # variables out so a login is detected only from mcode's own
+                # credential store.
+                from .drivers.mcode import probe_models, subscription_env
+                env = subscription_env(_child_env())
+                env["PATH"] = os.path.dirname(bins["mcode"]) + os.pathsep + env.get("PATH", "")
+                models = await probe_models(bins["mcode"], str(self.cfg.workspace_root), env)
+                if models is not None:
+                    found = {"plan": None, "models": models}
         except Exception as exc:  # noqa: BLE001 - no login found
             log.debug("subscription check for %s failed: %s", provider, exc)
-        self._logins[provider] = (time.time(), found)
         return found
 
 

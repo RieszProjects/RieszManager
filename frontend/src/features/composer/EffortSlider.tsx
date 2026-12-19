@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { effortLabel } from "@/lib/format";
+import { UNSET_EFFORT } from "./effortLevels";
 
 interface EffortSliderProps {
   levels: string[];
@@ -23,6 +24,8 @@ function toneAt(pct: number): string {
 }
 
 export function EffortSlider({ levels, value, fallback, disabled = false, onCommit }: EffortSliderProps) {
+  // The provider's literal "default" is an empty selection, never a stop users can commit.
+  const stops = levels.filter((level) => level !== UNSET_EFFORT);
   const track = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const activePointer = useRef<number | null>(null);
@@ -52,12 +55,12 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
   useEffect(() => releaseWindowDrag, []);
 
   const wanted = pending ?? value ?? fallback ?? null;
-  const settledIndex = wanted !== null && levels.includes(wanted) ? levels.indexOf(wanted) : -1;
-  const activeIndex = dragPct === null ? settledIndex : Math.round(dragPct * (levels.length - 1));
-  const pct = dragPct ?? (activeIndex >= 0 && levels.length > 1 ? activeIndex / (levels.length - 1) : 0);
+  const settledIndex = wanted !== null && stops.includes(wanted) ? stops.indexOf(wanted) : -1;
+  const activeIndex = dragPct === null ? settledIndex : Math.round(dragPct * (stops.length - 1));
+  const pct = dragPct ?? (activeIndex >= 0 && stops.length > 1 ? activeIndex / (stops.length - 1) : 0);
   const hasSelection = activeIndex >= 0;
   const fromModelDefault = dragPct === null && pending === null && value == null && settledIndex >= 0;
-  const shown = hasSelection ? effortLabel(levels[activeIndex]) : "默认";
+  const shown = hasSelection ? effortLabel(stops[activeIndex]) : "默认";
   const shownWithOrigin = fromModelDefault ? `默认 · ${shown}` : shown;
   // The neutral state has no level to announce: aria-valuenow keeps the number ARIA requires,
   // while the text read aloud says exactly that no level is set.
@@ -70,7 +73,7 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
     if (!box || box.width === 0) return 0;
     return Math.min(1, Math.max(0, (clientX - box.left) / box.width));
   };
-  const indexAt = (clientX: number): number => Math.round(pctAt(clientX) * (levels.length - 1));
+  const indexAt = (clientX: number): number => Math.round(pctAt(clientX) * (stops.length - 1));
 
   const finishDrag = (pointerId: number, clientX: number, apply: boolean) => {
     if (activePointer.current !== pointerId) return;
@@ -82,8 +85,8 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
   };
 
   const commit = async (index: number) => {
-    const next = levels[index];
-    if (!next || disabled || busy || next === value) return;
+    const next = stops[index];
+    if (!next || next === UNSET_EFFORT || disabled || busy || next === value) return;
     setPending(next);
     try {
       await onCommit(next);
@@ -122,10 +125,10 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled || busy) return;
     let next: number | null = null;
-    if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(levels.length - 1, activeIndex + 1);
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(stops.length - 1, activeIndex + 1);
     else if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, activeIndex - 1);
     else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = levels.length - 1;
+    else if (event.key === "End") next = stops.length - 1;
     if (next === null) return;
     event.preventDefault();
     event.stopPropagation();
@@ -148,7 +151,7 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
         tabIndex={disabled ? -1 : 0}
         aria-label="推理强度"
         aria-valuemin={0}
-        aria-valuemax={levels.length - 1}
+        aria-valuemax={stops.length - 1}
         aria-valuenow={Math.max(0, activeIndex)}
         aria-valuetext={announced}
         aria-disabled={disabled || busy || undefined}
@@ -163,11 +166,11 @@ export function EffortSlider({ levels, value, fallback, disabled = false, onComm
       >
         <div className="rz-effort-rail" ref={rail} aria-hidden="true">
           <div className="rz-effort-fill" />
-          {levels.map((level, index) => (
+          {stops.map((level, index) => (
             <span
               key={level}
               className={`rz-effort-tick${index <= activeIndex ? " reached" : ""}`}
-              style={{ left: `${levels.length > 1 ? (index / (levels.length - 1)) * 100 : 0}%` }}
+              style={{ left: `${stops.length > 1 ? (index / (stops.length - 1)) * 100 : 0}%` }}
             />
           ))}
           <span className="rz-effort-knob" />

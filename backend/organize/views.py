@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import re
-
+from bridge.session_ids import SESSION_ID_RE
 from django.db import transaction
 from django.http import HttpRequest, JsonResponse
 from django.utils import timezone
@@ -13,7 +12,6 @@ from riesz.http import ApiError, api_view, json_body, ok
 
 from .models import ItemState, QuickPhrase
 
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_ORDER_KEYS = 2000
 MAX_PHRASES = 100
 MAX_PHRASE_CHARS = 4000
@@ -24,7 +22,7 @@ def _validate(kind: object, key: object) -> tuple[str, str]:
         raise ApiError(400, "未知的类型")
     if not isinstance(key, str) or not key or len(key) > 700:
         raise ApiError(400, "无效的标识")
-    if kind == ItemState.KIND_SESSION and not _UUID.match(key):
+    if kind == ItemState.KIND_SESSION and not SESSION_ID_RE.match(key):
         raise ApiError(400, "无效的会话 ID")
     return kind, key
 
