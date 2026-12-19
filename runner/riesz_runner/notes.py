@@ -30,6 +30,14 @@ class NoteError(ValueError):
     pass
 
 
+class NoteConflictError(NoteError):
+    """Optimistic-lock conflict: the note changed since the caller's `baseUpdatedAt` snapshot."""
+
+    def __init__(self, message: str, note: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.note = note
+
+
 class Notes:
     def __init__(self, hub: Hub) -> None:
         self.hub = hub
@@ -147,6 +155,17 @@ class Notes:
         existing = self._items.get(nid)
         if existing is None:
             raise NoteError(f"找不到便签：{nid}")
+        base_raw = data.get("baseUpdatedAt")
+        force = data.get("force") is True
+        if base_raw is not None and not force:
+            if isinstance(base_raw, bool):
+                raise NoteError("baseUpdatedAt 无效")
+            try:
+                base_ts = float(base_raw)
+            except (TypeError, ValueError):
+                raise NoteError("baseUpdatedAt 无效") from None
+            if base_ts != float(existing.get("updatedAt") or 0):
+                raise NoteConflictError("便签刚被更新（可能是 agent 写入）", dict(existing))
         content = data["content"] if "content" in data else existing["content"]
         title = data["title"] if "title" in data else None
         color = data["color"] if "color" in data else None

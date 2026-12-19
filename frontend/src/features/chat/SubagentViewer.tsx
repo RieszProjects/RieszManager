@@ -265,6 +265,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
           <MessageList
             sessionKey={sessionKey}
             items={items}
+            turnActive={running}
             hasMore={hasMore}
             loadingOlder={loadingOlder}
             onLoadOlder={() => void loadEarlier()}

@@ -117,10 +117,23 @@ export function App() {
   useEffect(() => {
     void refresh();
     setUnauthorizedHandler(() => useAuth.getState().markLoggedOut());
-    const onPop = () => syncFromLocation();
+    const onPop = (event: PopStateEvent) => syncFromLocation(event);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [refresh, syncFromLocation]);
+
+  // popstate only covers same-document history traversals; leaving the document entirely
+  // (Back to an external page, multi-step jump to an external entry, reload, close) needs beforeunload.
+  const hasDirtyNoteForms = useNotes((s) => s.dirtyForms.size > 0);
+  useEffect(() => {
+    if (!hasDirtyNoteForms) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasDirtyNoteForms]);
 
   useLiveData(status === "authenticated");
 

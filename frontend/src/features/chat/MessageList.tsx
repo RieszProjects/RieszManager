@@ -2,7 +2,10 @@ import { ArrowDown, LoaderCircle } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import type { Item } from "@/api/types";
+import { useUi } from "@/store/ui";
 import { ItemView, MessageFoldContext } from "./MessageItems";
+import { TurnFoldRowView } from "./TurnFoldRow";
+import { buildTranscriptRows, isTurnFoldRow } from "./turnGroups";
 
 /** Large starting index so prepending older items (even across negative handoff seqs) never hits 0. */
 const START_INDEX = 1_000_000;
@@ -10,6 +13,8 @@ const START_INDEX = 1_000_000;
 interface Props {
   sessionKey: string;
   items: Item[];
+  /** Whether the newest turn is still running (or waiting for permission): kept expanded by default. */
+  turnActive?: boolean;
   hasMore: boolean;
   loadingOlder: boolean;
   resetSeq?: number;
@@ -54,7 +59,7 @@ const COMPONENTS = { List, Header: HeaderSlot, Footer: FooterSlot };
 
 interface IndexTracker {
   sessionKey: string;
-  itemsRef: Item[] | null;
+  itemsRef: readonly { key: string }[] | null;
   keys: string[];
   firstIndex: number;
 }
@@ -64,7 +69,7 @@ interface IndexTracker {
  * rather than `Math.max(0, items[0].seq)`. Clamping negative handoff seqs to 0 or having
  * seq gaps violates Virtuoso's prepend/shift invariant and jumps scroll to the top.
  */
-function nextFirstIndex(tracker: IndexTracker, sessionKey: string, items: Item[]): number {
+function nextFirstIndex(tracker: IndexTracker, sessionKey: string, items: readonly { key: string }[]): number {
   if (tracker.sessionKey === sessionKey && tracker.itemsRef === items) {
     return tracker.firstIndex;
   }
@@ -92,15 +97,31 @@ function nextFirstIndex(tracker: IndexTracker, sessionKey: string, items: Item[]
   return idx;
 }
 
-export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq = 0, onLoadOlder, footer, emptyState }: Props) {
+export function MessageList({ sessionKey, items, turnActive = false, hasMore, loadingOlder, resetSeq = 0, onLoadOlder, footer, emptyState }: Props) {
   const ref = useRef<VirtuosoHandle>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const foldTurns = useUi((s) => s.foldTurns);
   const tracker = useRef<IndexTracker>({ sessionKey, itemsRef: null, keys: [], firstIndex: START_INDEX });
   const layoutEpoch = useRef(0);
+  const rows = useMemo(() => buildTranscriptRows(items, turnActive, foldTurns), [items, turnActive, foldTurns]);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  // Manual fold choices live above Virtuoso's recycled rows (per session) so neither streaming updates
+  // nor scrolling a fold out of the virtual viewport overrides what the user chose.
+  const [foldChoices, setFoldChoices] = useState<{ sessionKey: string; map: ReadonlyMap<string, boolean> }>(() => ({
+    sessionKey,
+    map: new Map(),
+  }));
+  if (foldChoices.sessionKey !== sessionKey) {
+    setFoldChoices({ sessionKey, map: new Map() });
+  }
 
   const scrollToBottom = useCallback(() => {
     ref.current?.scrollToIndex({ index: "LAST", align: "end", behavior: "smooth" });
   }, []);
+  const toEnd = useCallback(() => ref.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER }), []);
 
   // We position the list at the end ourselves (Virtuoso's initialTopMostItemIndex can
   // leave the list hidden forever). The list stays transparent until it has settled.
@@ -123,6 +144,93 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
     handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + ms);
   };
 
+  const foldAnchorTimers = useRef<number[]>([]);
+  const foldOpenedAtBottom = useRef(false);
+  const foldUserScrolled = useRef(false);
+  const cancelFoldAnchorRestore = () => {
+    for (const timer of foldAnchorTimers.current) window.clearTimeout(timer);
+    foldAnchorTimers.current = [];
+    pinnedUntil.current = 0;
+  };
+  const noteFoldScrollInput = (movesList: boolean) => {
+    cancelFoldAnchorRestore();
+    if (movesList) foldUserScrolled.current = true;
+  };
+
+  // Both native message folds and turn folds are user-driven geometry changes. Collapsing near
+  // the tail (or collapsing a fold opened from the tail that the user never scrolled away from)
+  // must return to and keep following the *current* tail: Virtuoso's upward compensation otherwise
+  // pulls the viewport into older rows. Reading-history collapses instead hold the click-time offset.
+  const guardManualFold = (open: boolean, anchorKey?: string) => {
+    cancelFoldAnchorRestore();
+    const scroller = wrapRef.current?.querySelector<HTMLElement>(".rz-msg-scroller");
+    const nearBottom = scroller
+      ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 80
+      : atBottomRef.current;
+
+    // Expanding already leaves the click-time offset and the content below it intact. In particular
+    // do not pin the old tail while a running turn appends new rows: followOutput must keep the
+    // newest rows rendered. Only a collapse needs protection from Virtuoso's upward compensation.
+    if (open) {
+      handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + 350);
+      foldOpenedAtBottom.current = nearBottom;
+      foldUserScrolled.current = false;
+      return;
+    }
+
+    const followTail = nearBottom || (foldOpenedAtBottom.current && !foldUserScrolled.current);
+    foldOpenedAtBottom.current = false;
+    foldUserScrolled.current = false;
+
+    if (followTail) {
+      // Re-apply Virtuoso's end scroll, never a stale numeric scrollTop: if a tall streamed reply
+      // arrives inside this window, every pass targets the new tail. Leave handsOffUntil clear so
+      // totalListHeightChanged -> settle and followOutput are not suppressed and keep following.
+      if (!touching.current) handsOffUntil.current = 0;
+      pinnedUntil.current = Date.now() + 350;
+      foldAnchorTimers.current = [0, 80, 160, 280].map((delay) =>
+        window.setTimeout(() => {
+          if (!userScrolling()) toEnd();
+        }, delay),
+      );
+      return;
+    }
+
+    // Reading history: keep the clicked fold's row at its screen position, never force the tail.
+    // After a tall collapse Virtuoso's size compensation and re-measurement change which rows live
+    // at a numeric scrollTop, so anchor on the row itself rather than rewriting a stale number.
+    handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + 350);
+    if (!scroller) return;
+    const rowIndex = anchorKey ? rowsRef.current.findIndex((r) => r.key === anchorKey) : -1;
+    if (rowIndex < 0) return;
+    const clickedRow = wrapRef.current?.querySelector<HTMLElement>(`[data-index="${rowIndex}"]`);
+    if (!clickedRow) return;
+    const anchorOffset = clickedRow.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const restore = () => {
+      const current = wrapRef.current?.querySelector<HTMLElement>(".rz-msg-scroller");
+      const index = anchorKey ? rowsRef.current.findIndex((r) => r.key === anchorKey) : -1;
+      if (!current || index < 0) return;
+      const row = wrapRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? null;
+      if (row) {
+        const delta = (row.getBoundingClientRect().top - current.getBoundingClientRect().top) - anchorOffset;
+        if (Math.abs(delta) > 1) current.scrollTop += delta;
+      } else {
+        ref.current?.scrollToIndex({ index, align: "start", offset: -Math.round(anchorOffset) });
+      }
+    };
+    restore();
+    foldAnchorTimers.current = [0, 60, 140, 260].map((delay) => window.setTimeout(restore, delay));
+  };
+
+  const toggleFold = useCallback((turnKey: string, open: boolean) => {
+    guardManualFold(open, turnKey);
+    setFoldChoices((cur) => {
+      const next = new Map(cur.map);
+      next.set(turnKey, open);
+      return { ...cur, map: next };
+    });
+  }, []);
+
   const folds = useMemo(() => {
     const opened = new Set<string>();
     return {
@@ -130,11 +238,15 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
       toggle(key: string, open: boolean) {
         if (open) opened.add(key);
         else opened.delete(key);
-        // Let a manually expanded row grow downwards instead of following its tail.
-        pinnedUntil.current = 0;
-        handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + 350);
+        guardManualFold(open, key);
       },
     };
+  }, [sessionKey]);
+
+  useEffect(() => () => {
+    cancelFoldAnchorRestore();
+    foldOpenedAtBottom.current = false;
+    foldUserScrolled.current = false;
   }, [sessionKey]);
 
   // Capture whether we were at the bottom *before* Virtuoso commits a server-driven reset
@@ -147,14 +259,14 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
       // A replacement can remove the head and append rows in the same commit.
       // Virtuoso's prepend compensation would then leave blank space below the last row.
       // Discard stale measurements only when following the tail, never while reading history.
-      if (tracker.current.keys[0] !== items[0]?.key) layoutEpoch.current++;
+      if (tracker.current.keys[0] !== rows[0]?.key) layoutEpoch.current++;
       pinAfterReset.current = true;
       pinnedUntil.current = Math.max(pinnedUntil.current, Date.now() + 1200);
     }
   }
 
   const listKey = `${sessionKey}:${layoutEpoch.current}`;
-  const firstIndex = nextFirstIndex(tracker.current, listKey, items);
+  const firstIndex = nextFirstIndex(tracker.current, listKey, rows);
 
   useEffect(() => {
     ready.current = false;
@@ -174,8 +286,6 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
       window.removeEventListener("touchstart", release);
     };
   }, [sessionKey]);
-
-  const toEnd = useCallback(() => ref.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER }), []);
 
   useEffect(() => {
     if (!pinAfterReset.current) return;
@@ -215,7 +325,7 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
     [footer, hasMore, loadingOlder, settle],
   );
 
-  if (!items.length && emptyState) {
+  if (!rows.length && emptyState) {
     return (
       <div className="rz-msg-scroll-empty">
         {emptyState}
@@ -226,24 +336,32 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
 
   return (
     <div
+      ref={wrapRef}
       className={`rz-msg-wrap${settled ? "" : " settling"}`}
-      onTouchStart={() => { touching.current = true; }}
+      onPointerDownCapture={() => noteFoldScrollInput(false)}
+      onTouchStart={() => { noteFoldScrollInput(false); touching.current = true; }}
+      onTouchMove={() => noteFoldScrollInput(true)}
       onTouchEnd={() => { touching.current = false; handsOff(700); }}
       onTouchCancel={() => { touching.current = false; handsOff(700); }}
-      onWheel={() => handsOff(350)}
+      onWheel={() => { noteFoldScrollInput(true); handsOff(350); }}
+      onKeyDownCapture={(e) => noteFoldScrollInput(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(e.key))}
       onScrollCapture={() => Date.now() < handsOffUntil.current && handsOff(150)}
     >
       <Virtuoso
         key={listKey}
         ref={ref}
         className="rz-msg-scroller"
-        data={items}
+        data={rows}
         firstItemIndex={firstIndex}
-        computeItemKey={(_, item) => item.key}
-        itemContent={(_, item) => (
+        computeItemKey={(_, row) => row.key}
+        itemContent={(_, row) => (
           <div className="rz-msg-row">
             <MessageFoldContext.Provider value={folds}>
-              <ItemView item={item} />
+              {isTurnFoldRow(row) ? (
+                <TurnFoldRowView row={row} manualOpen={foldChoices.map.get(row.turnKey) ?? null} onToggle={toggleFold} />
+              ) : (
+                <ItemView item={row} />
+              )}
             </MessageFoldContext.Provider>
           </div>
         )}

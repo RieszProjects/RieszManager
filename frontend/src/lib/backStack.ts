@@ -18,7 +18,7 @@
  * the page the overlay was opened on.
  */
 import { useNotes } from "@/features/notes/store";
-import { useUi } from "@/store/ui";
+import { pushHistoryPosState, useUi } from "@/store/ui";
 
 const OVERLAYS = "body > .MuiModal-root:not(.MuiModal-hidden), .rz-mdrawer.open, body > .rz-task-popper";
 
@@ -50,7 +50,7 @@ function sync(): void {
     return;
   }
   if (count > depth) {
-    for (; depth < count; depth++) window.history.pushState({ ...(window.history.state ?? {}), rzOverlay: depth + 1 }, "");
+    for (; depth < count; depth++) window.history.pushState(pushHistoryPosState({ rzOverlay: depth + 1 }), "");
   } else if (count < depth) {
     const extra = depth - count;
     depth = count;
