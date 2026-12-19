@@ -143,11 +143,15 @@ def validate_model(raw: Any) -> dict[str, Any]:
     if efforts is not None and efforts is not False:
         if not isinstance(efforts, dict) or not efforts or set(efforts) - set(EFFORTS):
             raise DshProviderError("invalid reasoningEfforts")
+        normalized_efforts: dict[str, str | None] = {}
         for level, wire in efforts.items():
             if level == "off" and wire is None:
+                normalized_efforts[level] = None
                 continue
-            if not isinstance(wire, str) or not wire:
+            if not isinstance(wire, str) or not wire.strip():
                 raise DshProviderError("reasoning effort mappings need a non-empty wire value")
+            normalized_efforts[level] = wire.strip()
+        model["reasoningEfforts"] = normalized_efforts
     _json_value(model)
     return model
 

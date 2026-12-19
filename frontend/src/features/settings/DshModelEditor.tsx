@@ -22,6 +22,7 @@ export interface DshModelError {
   maxTokens?: string;
   input?: string;
   reasoningEfforts?: string;
+  effortValues?: Partial<Record<DshReasoningEffort, string>>;
 }
 
 export type DshModelErrors = Record<number, DshModelError>;
@@ -55,8 +56,15 @@ export function validateDshModels(models: DshProviderModel[]): DshModelErrors {
         error.reasoningEfforts = "推理强度设置无效";
       } else if (Object.keys(efforts as object).some((level) => !EFFORT_VALUES.has(level))) {
         error.reasoningEfforts = "包含不支持的推理强度";
-      } else if (Object.entries(efforts as object).some(([level, wire]) => level === "off" ? wire !== null : typeof wire !== "string" || !wire.trim())) {
-        error.reasoningEfforts = "推理强度对应的发送值无效";
+      } else {
+        const valueErrors: Partial<Record<DshReasoningEffort, string>> = {};
+        for (const [level, wire] of Object.entries(efforts as object)) {
+          if (level === "off" && wire === null) continue;
+          if (typeof wire !== "string" || !wire.trim()) {
+            valueErrors[level as DshReasoningEffort] = "请填写发送值";
+          }
+        }
+        if (Object.keys(valueErrors).length) error.effortValues = valueErrors;
       }
     }
     for (const key of Object.keys(error) as (keyof DshModelError)[]) {
@@ -120,6 +128,17 @@ function ModelEditor({ model, index, errors, locked, onChange, onRemove }: {
     else delete updated.reasoningEfforts;
     onChange(updated);
   };
+  const setEffortWire = (level: DshReasoningEffort, raw: string) => {
+    const next = { ...efforts };
+    if (level === "off") next[level] = raw.trim() ? raw : null;
+    else next[level] = raw;
+    onChange({ ...model, reasoningEfforts: next });
+  };
+  const effortSummary = enabledEfforts.map((effort) => {
+    const wire = efforts[effort.value];
+    if (effort.value === "off") return wire ? `${effort.label} → ${wire}` : effort.label;
+    return wire && wire !== effort.value ? `${effort.label} → ${wire}` : effort.label;
+  }).join("、");
   return (
     <div className="rz-model-card" role="group" aria-label={`模型 ${label}`}>
       <div className="rz-model-card-head">
@@ -161,8 +180,8 @@ function ModelEditor({ model, index, errors, locked, onChange, onRemove }: {
         </div>
       </div>
       <details className="rz-model-advanced">
-        <summary>推理强度（可选）{enabledEfforts.length ? `：${enabledEfforts.map((effort) => effort.label).join("、")}` : ""}</summary>
-        <p className="dim">只勾选模型支持的等级；留空时不显示强度选项。</p>
+        <summary>推理强度映射（可选）{effortSummary ? `：${effortSummary}` : ""}</summary>
+        <p className="dim">勾选支持的档位；默认发送同名参数，上游写法不同时改右侧发送值。</p>
         <div className="rz-model-efforts">
           {EFFORTS.map((effort) => (
             <FormControlLabel key={effort.value}
@@ -171,6 +190,34 @@ function ModelEditor({ model, index, errors, locked, onChange, onRemove }: {
               label={effort.label} />
           ))}
         </div>
+        {enabledEfforts.length > 0 && (
+          <div className="rz-model-effort-map">
+            {enabledEfforts.map((effort) => {
+              const wire = efforts[effort.value];
+              const fieldError = errors?.effortValues?.[effort.value];
+              return (
+                <div key={effort.value} className="rz-model-effort-row">
+                  <span className="rz-model-effort-key">
+                    <span>{effort.label}</span>
+                    <span className="mono">{effort.value}</span>
+                  </span>
+                  <span className="rz-model-effort-arrow" aria-hidden="true">→</span>
+                  <TextField
+                    size="small"
+                    placeholder={effort.value === "off" ? "按协议默认关闭" : effort.value}
+                    value={wire ?? ""}
+                    disabled={locked}
+                    error={Boolean(fieldError)}
+                    helperText={fieldError}
+                    spellCheck={false}
+                    onChange={(event) => setEffortWire(effort.value, event.target.value)}
+                    slotProps={{ htmlInput: { className: "mono", "aria-label": `${effort.label} 发送值` } }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
         {errors?.reasoningEfforts && <div className="rz-model-error">{errors.reasoningEfforts}</div>}
       </details>
     </div>

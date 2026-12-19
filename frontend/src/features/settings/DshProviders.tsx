@@ -15,6 +15,7 @@ import type {
   DshProviderModel,
   DshProviderSaveResult,
   DshProviderTestResult,
+  DshReasoningEffort,
   DshVersionInfo,
 } from "@/api/types";
 import { invalidateAllCommands } from "@/features/composer/useCommands";
@@ -353,6 +354,14 @@ function ProviderEditor({ provider, takenIds, harnessSupport, onProviders, onSav
         }
         if (next.contextWindow === undefined) delete next.contextWindow;
         if (next.maxTokens === undefined) delete next.maxTokens;
+        if (next.reasoningEfforts && typeof next.reasoningEfforts === "object") {
+          const cleanedEfforts: Partial<Record<DshReasoningEffort, string | null>> = {};
+          for (const [level, wire] of Object.entries(next.reasoningEfforts)) {
+            if (wire === null) cleanedEfforts[level as DshReasoningEffort] = null;
+            else if (typeof wire === "string") cleanedEfforts[level as DshReasoningEffort] = wire.trim();
+          }
+          next.reasoningEfforts = cleanedEfforts;
+        }
         return next;
       });
       const connections = draft.connections.map((connection) => ({

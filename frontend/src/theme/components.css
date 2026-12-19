@@ -1129,6 +1129,12 @@ body.rz-dragging, body.rz-dragging * { cursor: grabbing !important; user-select:
 .rz-model-advanced > p { margin: 7px 0 4px; font-size: 11.5px; line-height: 1.55; color: var(--text3); }
 .rz-model-efforts { display: flex; flex-wrap: wrap; gap: 0 4px; }
 .rz-model-efforts > .MuiFormControlLabel-root { margin: 0 8px 0 0; }
+.rz-model-effort-map { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
+.rz-model-effort-row { display: grid; grid-template-columns: 92px 14px minmax(0, 1fr); align-items: start; gap: 8px; }
+.rz-model-effort-key { display: inline-flex; align-items: baseline; gap: 6px; padding-top: 7px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.rz-model-effort-key .mono { font-size: 11px; color: var(--text3); }
+.rz-model-effort-arrow { padding-top: 7px; font-size: 12px; color: var(--text3); text-align: center; }
+.rz-model-effort-row .MuiInputBase-input { font-size: 12.5px; padding-top: 6px; padding-bottom: 6px; }
 .rz-model-error { margin-top: 5px; font-size: 12px; color: var(--warn); }
 .rz-dsh-key { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .rz-dsh-page { display: flex; flex-direction: column; gap: 14px; }

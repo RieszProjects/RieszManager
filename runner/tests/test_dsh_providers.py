@@ -1425,6 +1425,24 @@ class SessionIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 await self.harnesses.set_api("session", route, model)
                 self.assertEqual(self.harnesses.records["session"]["effort"], expected)
 
+    def test_reasoning_effort_wire_mapping_trim_and_validation(self):
+        body = provider("mapped-gw")
+        body["defaultModel"] = "custom-r1"
+        body["models"] = [{
+            "id": "custom-r1",
+            "reasoningEfforts": {"off": " none ", "low": "low", "max": " xhigh "},
+        }]
+        saved = self.creds.dsh_providers.save(body)
+        self.assertEqual(
+            saved["models"][0]["reasoningEfforts"],
+            {"off": "none", "low": "low", "max": "xhigh"},
+        )
+        bad = provider("bad-wire-gw")
+        bad["defaultModel"] = "custom-r1"
+        bad["models"] = [{"id": "custom-r1", "reasoningEfforts": {"high": "   "}}]
+        with self.assertRaises(DshProviderError):
+            self.creds.dsh_providers.save(bad)
+
 
 if __name__ == "__main__":
     unittest.main()
