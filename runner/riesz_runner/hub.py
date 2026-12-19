@@ -982,7 +982,7 @@ class Hub:
 
     def bins(self) -> dict[str, str | None]:
         return {"claude": self.cfg.claude_bin, "codex": self.harnesses.bin("codex"), "dsh": self.harnesses.bin("dsh"),
-                "agy": self.harnesses.bin("antigravity")}
+                "agy": self.harnesses.bin("antigravity"), "mcode": self.harnesses.bin("mcode")}
 
     async def claude_setup(self, route: str | None) -> routes.ClaudeSetup:
         """How to start Claude Code for a route (None: the first available, the subscription before keys)."""
@@ -1178,7 +1178,7 @@ class Hub:
         return next((m.tier for m in listed if m.id == rec.get("mode")), "ask")
 
     def _closest_mode(self, target: str, tier: str) -> str | None:
-        """The mode of `target` its table names for this tier (Claude Code's bypass only where allowed)."""
+        """The mode of `target` its table names for this tier (Claude's bypass only where allowed)."""
         from .modes import CLAUDE_MODE_TABLE
         if target != "claude":
             return HARNESSES[target].modes.get(tier)

@@ -29,6 +29,7 @@ if [ "$(id -u)" -eq 0 ]; then
         "$RUNNER_HOME/.codex" \
         "$RUNNER_HOME/.dsh" \
         "$RUNNER_HOME/.gemini" \
+        "$RUNNER_HOME/.minimax" \
         "$RUNNER_HOME/.config" \
         "$RUNNER_HOME/.local/bin" \
         "$RUNNER_HOME/.local/share" \
@@ -40,6 +41,7 @@ if [ "$(id -u)" -eq 0 ]; then
              "$RUNNER_HOME/.codex" \
              "$RUNNER_HOME/.dsh" \
              "$RUNNER_HOME/.gemini" \
+             "$RUNNER_HOME/.minimax" \
              "$RUNNER_HOME/.config" \
              "$RUNNER_HOME/.local" \
              "$RUNNER_HOME/.local/bin" \

@@ -8,7 +8,7 @@ import { copyText } from "@/lib/clipboard";
 import { clockTime } from "@/lib/format";
 import { getMicChoice, listMicrophones, setMicChoice } from "@/lib/microphone";
 import { DollSettings } from "@/features/doll/DollSettings";
-import { ApiKeysSection } from "./ApiKeys";
+import { ApiKeysSection, type ApiKeysListing } from "./ApiKeys";
 import { DshProvidersPage } from "./DshProviders";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PushSetting } from "./PushSetting";
@@ -309,6 +309,7 @@ export function SettingsDialog() {
   const [confirmLeave, setConfirmLeave] = useState<"close" | "back" | null>(null);
   const [data, setData] = useState<Security | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [apiListing, setApiListing] = useState<ApiKeysListing | null>(null);
 
   const reload = useCallback(() => {
     setLoadFailed(false);
@@ -394,7 +395,7 @@ export function SettingsDialog() {
         {activeTab === 0 && <GeneralSection />}
         {activeTab === 1 && (dshOpen
           ? <DshProvidersPage onBackBlockedChange={setApiBackBlocked} onDirtyChange={setApiDirty} />
-          : <ApiKeysSection onOpenDshProviders={() => setShowDshProviders(true)} />)}
+          : <ApiKeysSection data={apiListing} setData={setApiListing} onOpenDshProviders={() => setShowDshProviders(true)} />)}
         {activeTab === 2 && <ToolsSettings />}
         {activeTab === 3 && data && <TotpSection data={data} reload={reload} />}
         {activeTab === 4 && data && <DevicesSection data={data} reload={reload} />}

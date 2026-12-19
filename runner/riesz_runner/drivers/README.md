@@ -1,6 +1,6 @@
 # 接入一个新的 harness
 
-Riesz Manager 用同一个网页界面驱动多种编程 agent（Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity……）。
+Riesz Manager 用同一个网页界面驱动多种编程 agent（Claude Code、Codex、DeepSeek Harness、Gemini CLI、Antigravity、MiniMax Code……）。
 每个 agent 只通过它**官方提供的程序化接口**接入，不改它的内部流程。本文是新增一个 harness 时必须走完的流程；
 其中大部分步骤由代码强制：漏了哪一步，导入时会抛 `TypeError`，或者 `tests/test_conformance.py` 会失败并指出是哪一步。
 
@@ -20,7 +20,7 @@ Riesz Manager 用同一个网页界面驱动多种编程 agent（Claude Code、C
 ## 流程（逐项）
 
 ### 1. 选接口
-优先用 agent 官方的程序化接口：JSON-RPC app-server（Codex）、SDK 协议（dsh）、ACP（Gemini CLI、Antigravity，
+优先用 agent 官方的程序化接口：JSON-RPC app-server（Codex）、SDK 协议（dsh）、ACP（Gemini CLI、Antigravity、MiniMax Code，
 可直接继承 `drivers/acp.py` 的 `AcpDriver`）。不要解析它的终端输出，也不要改它的代码或私有文件
 （交接历史时写入它**自己会读**的记录格式除外，见第 6 步）。
 

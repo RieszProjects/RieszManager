@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import time
 import uuid
@@ -21,11 +20,11 @@ from pathlib import Path
 from typing import Any
 
 from . import files as files_mod
+from .session_ids import SESSION_ID_RE
 
 MAX_BYTES = 200 * 1024 * 1024
 MAX_HISTORY = 500
 PROJECT_PREFIX = "@shared/"
-_SID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 class ShareError(Exception):
@@ -48,7 +47,7 @@ class Shares:
         self.base = state_dir / "shared"
 
     def root(self, session_id: str) -> Path:
-        if not _SID.match(session_id):
+        if not SESSION_ID_RE.match(session_id):
             raise ShareError("not a session id")
         return self.base / session_id
 

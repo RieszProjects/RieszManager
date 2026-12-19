@@ -32,6 +32,7 @@
 | **DeepSeek Harness (`dsh`)** | `--profile sdk` | DeepSeek · OpenAI · Anthropic · Gemini API | 原生 `/plan` 与 `/goal`、后台任务跟踪 |
 | **Gemini CLI** | `gemini --acp` | Gemini API | 隔离系统配置、支持会话级放行 |
 | **Antigravity (`agy`)** | `agy acp` | Google AI 订阅 · Gemini API | 内置子代理实时追踪、多条排队消息自动合并 |
+| **MiniMax Code (`mcode`)** | `mcode acp` | MiniMax 订阅 | 原生权限模式、模型与思考强度切换、ACP 工具与会话恢复 |
 
 > **跨工具无缝交接**：任意会话都可以一键「转到其他工具继续」，历史记录自动整理接续，界面上保持为同一个会话。
 
@@ -44,14 +45,14 @@
 - **订阅额度自动切换与切回**：Claude 订阅用满后自动原地切到 DeepSeek API 继续跑，额度恢复后在空闲时自动切回原线路与原模型。
 - **异常中断自动继续**：服务器重启、OOM 强杀、网络闪断或限流后自动按退避策略自动继续，无需守在屏幕前。
 - **全工具僵尸轮次看门狗**：监控进程协议输出与真实子命令树，连续 20 分钟无活动且无待办任务时自动重启恢复，不误杀长耗时命令。
-- **通用权限与提问超时**：五种工具统一受超时保护，无人回应时自动拒绝并提示代理换方案继续，避免流程卡死。
+- **通用权限与提问超时**：六种工具统一受超时保护，无人回应时自动拒绝并提示代理换方案继续，避免流程卡死。
 - **子代理瞬时故障自愈**：子代理遇到网络抖动、服务端报错或 OOM 时先快速重试，多次仍失败再汇总上报父会话。
 
 ### 多代理协作与外设扩展
 
 - **跨工具子代理**：任何会话都可以调用 `subagent_start` / `subagent_send` 启动其他工具的子代理，网页端可实时展开只读过程并单独停止。
 - **持久化定时唤醒**：支持固定时间（含星期与随机推迟）或固定间隔唤醒会话，统一汇聚展示内置定时器，服务器重启后照常生效。
-- **服务器常驻浏览器**：宿主机维护独立持久化 Chrome，网页侧栏可直接实时投屏手动登录，全部五种工具共享同一登录态。
+- **服务器常驻浏览器**：宿主机维护独立持久化 Chrome，网页侧栏可直接实时投屏手动登录，全部六种工具共享同一登录态。
 - **受控个人电脑节点（`riesz-node`）**：用一次性配对码把自己的 Windows / macOS / Linux 电脑临时接入单个会话；零私钥落盘，权限与目录白名单完全由本地端把关，支持命令执行与双向大文件流式传输。
 - **会话浮动便签**：代理可通过便签工具在顶栏维护精简的待办、待审阅和关键结论，不随长对话滚走。
 
@@ -66,7 +67,7 @@
 
 ## 代理自带的统一工具（MCP）
 
-由 Riesz Manager 托管的五种工具均自动挂载同一套 MCP 工具：
+由 Riesz Manager 托管的六种工具均自动挂载同一套 MCP 工具：
 
 | 类别 | 工具名 | 用途 |
 | :--- | :--- | :--- |
@@ -129,13 +130,13 @@ $EDITOR .env                 # 至少设置 WORKSPACE_ROOT 和 RIESZ_PUBLIC_ORIG
                      └──────────────────┼─────────────┘
                                         ▼
                        runner（宿主机 systemd 用户服务）
-            Claude · Codex · dsh · Gemini · Antigravity
+            Claude · Codex · dsh · Gemini · Antigravity · MiniMax Code
             定时唤醒 · 自动继续 · 常驻 Chrome · riesz-node 网关
 ```
 
 | 目录 | 说明 |
 | :--- | :--- |
-| `runner/` | 宿主机守护进程（Python + aiohttp），驱动五种代理、MCP 工具、浏览器与节点网关 |
+| `runner/` | 宿主机守护进程（Python + aiohttp），驱动六种代理、MCP 工具、浏览器与节点网关 |
 | `backend/` | Django ASGI 后端：认证、TOTP、接口与 WebSocket 代理、Web Push、语音转写 |
 | `frontend/` | Vite + React + MUI 前端，支持桌面端与手机 PWA |
 | `client/riesz-node/` | 跨平台受控个人电脑节点客户端（Windows / macOS / Linux / WSL） |
