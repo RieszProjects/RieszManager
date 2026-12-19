@@ -37,8 +37,8 @@ from pathlib import Path
 from typing import Any
 
 from .config import load_env_file, runner_socket
+from .session_ids import SESSION_ID_RE, UUID_RE
 
-UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MIN_PREFIX = 6
 POLL_SECONDS = 2.0
 MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk", "manual"]
@@ -127,9 +127,9 @@ def all_sessions(runner: Runner) -> list[dict[str, Any]]:
 
 def resolve(runner: Runner, ident: str) -> str:
     ident = ident.strip().lower()
-    if UUID_RE.match(ident):
+    if SESSION_ID_RE.match(ident):
         return ident
-    if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-f-]+", ident):
+    if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-z_-]+", ident):
         raise CliError(f"not a session id: {ident!r} (give at least {MIN_PREFIX} characters of it)")
     found = [s["sessionId"] for s in all_sessions(runner) if s.get("sessionId", "").startswith(ident)]
     if not found:

@@ -28,6 +28,7 @@ from riesz_runner.drivers.antigravity import AntigravityDriver
 from riesz_runner.drivers.codex import CodexDriver
 from riesz_runner.drivers.dsh import DshDriver
 from riesz_runner.drivers.gemini import GeminiDriver
+from riesz_runner.drivers.mcode import McodeDriver
 from riesz_runner.process import ClaudeProcess
 from riesz_runner.server import HUB, build_app
 from tests.test_harnesses import TOKEN, FakeDriver
@@ -295,13 +296,18 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.api("GET", f"files/content?project=@shared/{me}&path={res['path']}"))["file"]["content"], "计划")
 
     async def test_subagents(self):
+        hub = self.app[HUB]
+        self.assertFalse(hub.cfg.allow_bypass)
         me = await self.session("one")
-        self.app[HUB].harnesses.drivers[me].fake_pid = os.getpid()
+        await self.api("POST", f"sessions/{me}/mode", {"mode": "go"})
+        hub.harnesses.drivers[me].fake_pid = os.getpid()
         relay = await self.relay()
         text, error = await relay.call("subagent_start", task="查一下", harness="fake")
         self.assertFalse(error, text)
         self.assertIn("echo: [子任务，来自 Fake 会话", text)           # its reply, the task marked as from an agent
         child = text.split("子代理 ")[1][:8]
+        child_id = next(sid for sid in hub.harnesses.records if sid.startswith(child))
+        self.assertEqual(hub.harnesses.records[child_id]["mode"], "go")  # the child inherits full for this driver
         [entry] = (await self.api("GET", f"sessions/{me}/subagents"))["subagents"]
         self.assertEqual((entry["sessionId"][:8], entry["via"], entry["harness"], entry["description"]), (child, "riesz", "fake", "查一下"))
         listed = [s for s in (await self.api("GET", "sessions"))["sessions"] if s["sessionId"].startswith(child)]
@@ -752,14 +758,17 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         codex_id = "00000000-0000-4000-8000-0000000000c1"
         dsh_id = "00000000-0000-4000-8000-0000000000d1"
         gemini_id = "00000000-0000-4000-8000-0000000000e1"
+        mcode_id = "mvs_11111111222243338444555555555555"
         hub.harnesses.records[agy_id] = {"id": agy_id, "harness": "antigravity", "cwd": str(self.tmp)}
         hub.harnesses.records[codex_id] = {"id": codex_id, "harness": "codex", "cwd": str(self.tmp)}
         hub.harnesses.records[dsh_id] = {"id": dsh_id, "harness": "dsh", "cwd": str(self.tmp)}
         hub.harnesses.records[gemini_id] = {"id": gemini_id, "harness": "gemini", "cwd": str(self.tmp)}
+        hub.harnesses.records[mcode_id] = {"id": mcode_id, "harness": "mcode", "cwd": str(self.tmp)}
         self.assertEqual(tools_mod._sync_wait_seconds(hub, agy_id), 150.0)
         self.assertEqual(tools_mod._sync_wait_seconds(hub, codex_id), float(tools_mod.WAIT))
         self.assertEqual(tools_mod._sync_wait_seconds(hub, dsh_id), float(tools_mod.WAIT))
         self.assertEqual(tools_mod._sync_wait_seconds(hub, gemini_id), float(tools_mod.WAIT))
+        self.assertEqual(tools_mod._sync_wait_seconds(hub, mcode_id), 90.0)
 
     async def test_subagent_sync_timeout_hands_off_to_async_callback(self):
         from riesz_runner.drivers.base import assistant_item
@@ -908,6 +917,16 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         proc.stdin.close()
         await proc.wait()
 
+    def test_default_effort_is_not_a_tool_choice(self):
+        for harness in ("claude", "mcode", "fake", "dsh"):
+            for value in ("default", " default ", "DEFAULT"):
+                with self.subTest(harness=harness, value=value):
+                    with self.assertRaises(tools_mod.ToolError) as caught:
+                        tools_mod._parse_effort(harness, value)
+                    self.assertIn("default", str(caught.exception))
+        self.assertEqual(tools_mod._parse_effort("mcode", "high"), "high")
+        self.assertIsNone(tools_mod._parse_effort("mcode", None))
+
 
 class MountTest(unittest.IsolatedAsyncioTestCase):
     """Each harness is told, its own way, to start the relay."""
@@ -947,10 +966,12 @@ class MountTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(path.parent, self.cfg.state_dir / "tools")
 
     async def test_acp_session_parameters(self):
-        for cls, kw in ((GeminiDriver, "gemini"), (AntigravityDriver, "agy")):
+        for cls, kw in ((GeminiDriver, "gemini"), (AntigravityDriver, "agy"), (McodeDriver, "mcode")):
             with self.subTest(driver=cls.__name__):
                 record = self.tmp / f"{kw}.jsonl"
                 env = {**os.environ, "FAKE_ACP_RECORD": str(record)}
+                if cls is McodeDriver:
+                    env["FAKE_ACP_MODES"] = "mcode"
 
                 async def sink(_driver: Any, _event: dict[str, Any]) -> None:
                     pass

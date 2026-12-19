@@ -1,9 +1,10 @@
 """User-defined organisation: archive flags and manual order of sessions and
 projects, and the quick phrases offered by the mascot doll.
 
-Sessions are identified by Claude Code's session UUID, projects by the runner's
-project id (a folder name, "~root", or "ext:<encoded path>"). Nothing here is
-required for a session or project to exist; rows are created on first change.
+Sessions are identified by Claude Code's UUID or MiniMax Code's native mvs ID;
+projects by the runner's project id (a folder name, "~root", or "ext:<encoded
+path>"). Nothing here is required for a session or project to exist; rows are
+created on first change.
 """
 
 from __future__ import annotations

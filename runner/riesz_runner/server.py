@@ -25,7 +25,7 @@ from .config import Config
 from .context_limits import ContextLimits, limits_from_usage
 from .delivery import Delivery
 from . import routes
-from .credentials import PROVIDERS, SUBSCRIPTIONS, CredentialError
+from .credentials import API_KEY_PROVIDERS, SUBSCRIPTIONS, CredentialError
 from .dsh_providers import DshProviderError, harness_support, managed_connection as managed_dsh_route
 from . import dsh_version
 from .harnesses import HARNESSES
@@ -34,6 +34,7 @@ from .hub import Hub
 from .probe import CapabilityProbe
 from .process import ControlError
 from .schedules import ScheduleError, system_timezone
+from .session_ids import SESSION_ID_RE, UUID_RE as _UUID_RE
 from .nodes import MAX_TRANSFER_BYTES, NodeError, build_client_zip, render_bootstrap_py
 from .notes import NoteError
 from .task_status import TaskStatusError
@@ -49,7 +50,6 @@ SNAPSHOT_ITEMS = 160
 PAGE_ITEMS = 160
 WS_QUEUE_LIMIT = 5000
 PERMISSION_MODES = {"default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk", "manual"}
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 HUB = web.AppKey("hub", Hub)
 TOOL_SESSION = web.RequestKey("toolSession", str)      # the hosted session calling Riesz Manager's tools
@@ -116,7 +116,9 @@ async def auth_middleware(request: web.Request, handler: Any) -> web.StreamRespo
 
 def _session_id(request: web.Request) -> str:
     sid = request.match_info["sid"]
-    if not _UUID_RE.match(sid):
+    # mcode names its sessions itself (`mvs_…`); harness routes dispatch by
+    # membership below, so do not reject a native id based on UUID shape.
+    if not SESSION_ID_RE.match(sid):
         raise web.HTTPBadRequest(text="invalid session id")
     return sid
 
@@ -546,7 +548,7 @@ async def create_session(request: web.Request) -> web.Response:
     if path is None:
         return _err(400, "unknown project")
     started_by = body.get("startedBy")
-    if started_by is not None and not (isinstance(started_by, str) and _UUID_RE.match(started_by)):
+    if started_by is not None and not (isinstance(started_by, str) and SESSION_ID_RE.match(started_by)):
         return _err(400, "invalid startedBy")
     harness = body.get("harness")
     if harness and harness != "claude":
@@ -669,7 +671,7 @@ async def manage_tools_post(request: web.Request) -> web.Response:
 async def call_tool(request: web.Request) -> web.Response:
     body = await _body(request)
     sid = request.get(TOOL_SESSION) or body.get("sessionId")       # a token-holder (tests, rieszctl) names the session
-    if not isinstance(sid, str) or not _UUID_RE.match(sid):
+    if not isinstance(sid, str) or not SESSION_ID_RE.match(sid):
         return _err(400, "which session is calling is unknown")
     return _json(await tools_mod.run(
         request.app[HUB], sid, str(body.get("name") or ""), body.get("arguments") or {},
@@ -1378,7 +1380,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 queue.put_nowait(hub.reload_info())
             elif op == "sub":
                 sid = str(data.get("sessionId") or "")
-                if not _UUID_RE.match(sid):
+                if not SESSION_ID_RE.match(sid):
                     continue
                 # A repeated "sub" just asks for a fresh snapshot.
                 if hub.harnesses.has(sid):
@@ -1438,6 +1440,10 @@ def _harness_effort(effort: Any) -> str | None:
     if effort in (None, ""):
         return None
     if not isinstance(effort, str) or not HARNESS_EFFORT_RE.fullmatch(effort):
+        raise web.HTTPBadRequest(text="invalid effort level")
+    # mcode also returns this literal for "no explicit effort". It is readable state,
+    # but never a manual choice: clients can omit effort, or choose a real intensity.
+    if effort == "default":
         raise web.HTTPBadRequest(text="invalid effort level")
     return effort
 
@@ -1613,7 +1619,7 @@ HARNESS_HANDLERS: dict[Any, Any] = {}       # filled in build_app: Claude Code h
 @web.middleware
 async def harness_middleware(request: web.Request, handler: Any) -> web.StreamResponse:
     sid = request.match_info.get("sid")
-    if sid and _UUID_RE.match(sid):
+    if sid:
         hub = request.app[HUB]
         if hub.harnesses.has(sid):
             return await HARNESS_HANDLERS.get(request.match_info.handler, h_unsupported)(request, hub, sid)
@@ -1623,9 +1629,13 @@ async def harness_middleware(request: web.Request, handler: Any) -> web.StreamRe
 async def credentials(request: web.Request) -> web.Response:
     """API keys (whether each is set and how, never the key) and the harnesses' subscription logins."""
     hub = request.app[HUB]
+    # The logins have separate probes (each may write its own cached result);
+    # fetch them together so a slow CLI does not add its timeout to every other
+    # provider's. Order stays SUBSCRIPTIONS order for the JSON response.
+    bins = hub.bins()
+    logins = await asyncio.gather(*(hub.credentials.subscription(provider, bins) for provider in SUBSCRIPTIONS))
     subs = []
-    for provider, name in SUBSCRIPTIONS.items():
-        login = await hub.credentials.subscription(provider, hub.bins())
+    for (provider, name), login in zip(SUBSCRIPTIONS.items(), logins):
         subs.append({"provider": provider, "label": name, "loggedIn": login is not None, "plan": (login or {}).get("plan")})
     return _json({"providers": hub.credentials.status(), "subscriptions": subs})
 
@@ -1635,7 +1645,7 @@ async def credential_action(request: web.Request) -> web.Response:
     hub = request.app[HUB]
     provider = request.match_info["provider"]
     action = request.match_info["action"]
-    if provider not in PROVIDERS:
+    if provider not in API_KEY_PROVIDERS:
         return _err(404, "unknown provider")
     try:
         if action == "set":
@@ -1825,7 +1835,7 @@ async def nodes_list(request: web.Request) -> web.Response:
 async def nodes_pair(request: web.Request) -> web.Response:
     body = await _body(request) if request.can_read_body else {}
     sid = str(body.get("sessionId") or "")
-    if not _UUID_RE.match(sid):
+    if not SESSION_ID_RE.match(sid):
         return _err(400, "invalid sessionId")
     try:
         pair = request.app[HUB].nodes.create_pairing(

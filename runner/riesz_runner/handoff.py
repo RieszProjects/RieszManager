@@ -32,8 +32,8 @@ from typing import Any
 TOOL_INPUT_CHARS = 400
 TOOL_OUTPUT_CHARS = 1500
 HARNESS_NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "gemini": "Gemini CLI",
-                 "antigravity": "Antigravity"}
-TARGETS = ("claude", "codex", "dsh", "gemini", "antigravity")
+                 "antigravity": "Antigravity", "mcode": "MiniMax Code"}
+TARGETS = ("claude", "codex", "dsh", "gemini", "antigravity", "mcode")
 # How a conversation is given to a harness (HarnessSpec.handoff; Claude Code always gets a transcript):
 STRATEGIES = {
     "inject-responses": "a new thread, the history added as Responses API items (Codex's thread/inject_items)",
@@ -52,6 +52,7 @@ NATIVE_INSTRUCTION_FILES: dict[str, tuple[str, ...]] = {
     "gemini": ("GEMINI.md", ".gemini/GEMINI.md"),
     "codex": ("AGENTS.md", "AGENTS.override.md"),
     "dsh": ("AGENTS.md",),
+    "mcode": ("AGENTS.md",),
 }
 NATIVE_INSTRUCTION_DIRS: dict[str, tuple[str, ...]] = {
     "claude": (".claude/rules",),

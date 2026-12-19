@@ -132,6 +132,21 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(listed["fake"]["available"])
         self.assertEqual([m["id"] for m in listed["fake"]["modes"]], ["ask", "go"])
 
+    async def test_existing_driver_full_mode_is_not_gated_by_the_bypass_switch(self):
+        self.cfg.allow_bypass = False
+        listed = {h["id"]: h for h in (await self.call("GET", "harnesses"))["harnesses"]}
+        self.assertEqual([m["id"] for m in listed["fake"]["modes"]], ["ask", "go"])
+        created = await self.call("POST", "sessions", {
+            "cwd": str(self.workspace), "harness": "fake", "text": "hi", "permissionMode": "go",
+        })
+        sid = created["sessionId"]
+        detail = await self.call("GET", f"sessions/{sid}")
+        self.assertEqual((detail["state"]["permissionMode"], [m["id"] for m in detail["state"]["modes"]]),
+                         ("go", ["ask", "go"]))
+        await self.call("POST", f"sessions/{sid}/mode", {"mode": "ask"})
+        await self.call("POST", f"sessions/{sid}/mode", {"mode": "go"})
+        self.assertEqual((await self.call("GET", f"sessions/{sid}"))["state"]["permissionMode"], "go")
+
     async def test_conversation(self):
         sid = await self.new_session()
         await self.until(lambda: self._has_text(sid, "echo: hi"), "first reply")
@@ -155,6 +170,35 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         await self.call("POST", f"sessions/{sid}/fork", {}, status=409)
         await self.call("POST", f"sessions/{sid}/rename", {"title": "新名字"})
         self.assertEqual((await self.call("GET", f"sessions/{sid}"))["session"]["customTitle"], "新名字")
+
+    async def test_full_mode_session_resumes_after_bypass_switch_is_turned_off(self):
+        self.cfg.allow_bypass = True
+        sid = await self.new_session()
+        await self.until(lambda: self._has_text(sid, "echo: hi"), "first reply")
+        await self.call("POST", f"sessions/{sid}/mode", {"mode": "go"})
+        self.assertTrue((await self.call("POST", f"sessions/{sid}/stop"))["stopped"])
+        self.cfg.allow_bypass = False
+        before = FakeDriver.started
+        await self.call("POST", f"sessions/{sid}/messages", {"text": "after restart"})
+        self.assertEqual(FakeDriver.started, before + 1)
+        await self.until(lambda: self._has_text(sid, "echo: after restart"), "reply after restoring an existing full-mode session")
+        detail = await self.call("GET", f"sessions/{sid}")
+        self.assertEqual((detail["state"]["permissionMode"], [m["id"] for m in detail["state"]["modes"]]),
+                         ("go", ["ask", "go"]))
+
+    async def test_full_mode_fork_handoff_keeps_native_full_mode_when_bypass_is_disabled(self):
+        from unittest import mock
+        from riesz_runner import handoff
+        from riesz_runner.server import HUB
+        self.cfg.allow_bypass = False
+        sid = await self.new_session("earlier")
+        await self.until(lambda: self._has_text(sid, "echo: earlier"), "first reply")
+        await self.call("POST", f"sessions/{sid}/mode", {"mode": "go"})
+        hub = self.client.server.app[HUB]
+        with mock.patch.object(handoff, "TARGETS", (*handoff.TARGETS, "fake")):
+            new_id = await hub.handoff(sid, "fake", fork=True)
+        self.assertNotEqual(new_id, sid)
+        self.assertEqual(hub.harnesses.records[new_id]["mode"], "go")
 
     async def test_permission_for_the_session(self):
         sid = await self.new_session("ask")
@@ -242,8 +286,14 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         hub = self.client.server.app[HUB]
         self.assertEqual(hub._closest_mode("codex", "ask"), "read-only")
         self.assertEqual(hub._closest_mode("dsh", "full"), "danger-full-access")
+        self.assertEqual(hub._closest_mode("gemini", "full"), "yolo")
+        self.assertEqual(hub._closest_mode("antigravity", "full"), "rz-bypass")
+        self.assertEqual(hub._closest_mode("mcode", "full"), "bypassPermissions")
         self.assertEqual(hub._closest_mode("gemini", "edits"), "autoEdit")
         self.assertEqual(hub._closest_mode("claude", "full"), "auto")          # bypass is not allowed on this runner
+        self.cfg.allow_bypass = True
+        self.assertEqual(hub._closest_mode("mcode", "full"), "bypassPermissions")
+        self.assertEqual(hub._closest_mode("dsh", "full"), "danger-full-access")
         sid = await self.new_session()
         await self.call("POST", f"sessions/{sid}/mode", {"mode": "go"})
         self.assertEqual(hub._mode_tier(sid, hub.session_summary(sid)), "full")
@@ -278,6 +328,25 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(openai["configured"])
         await self.call("POST", "credentials/nobody/set", {"key": "x"}, status=404)
         await self.call("POST", "credentials/openai/set", {}, status=400)
+
+    async def test_credentials_checks_subscriptions_together(self):
+        from riesz_runner.credentials import SUBSCRIPTIONS
+        from riesz_runner.server import HUB
+        started: set[str] = set()
+        all_started = asyncio.Event()
+
+        async def login(provider, bins):
+            started.add(provider)
+            if started == set(SUBSCRIPTIONS):
+                all_started.set()
+            # A sequential implementation never gets past the first provider.
+            await asyncio.wait_for(all_started.wait(), 1)
+            return {"plan": f"plan-{provider}"}
+
+        self.client.server.app[HUB].credentials.subscription = login
+        listed = await self.call("GET", "credentials")
+        self.assertEqual([s["provider"] for s in listed["subscriptions"]], list(SUBSCRIPTIONS))
+        self.assertEqual([s["plan"] for s in listed["subscriptions"]], [f"plan-{p}" for p in SUBSCRIPTIONS])
 
     async def _has_text(self, sid: str, text: str) -> bool:
         return text in await self.texts(sid)

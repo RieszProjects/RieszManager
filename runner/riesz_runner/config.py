@@ -92,6 +92,7 @@ class Config:
     dsh_bin: str = ""
     gemini_bin: str = ""
     agy_bin: str = ""
+    mcode_bin: str = ""
     # Dedicated persistent server-side Chrome (browser.py) + chrome-devtools-mcp mounted into harnesses.
     browser_enabled: bool = True
     browser_bin: str = ""
@@ -181,6 +182,7 @@ def load_config(env_file: str | None = None) -> Config:
         dsh_bin=env.get("RUNNER_DSH_BIN") or "",
         gemini_bin=env.get("RUNNER_GEMINI_BIN") or "",
         agy_bin=env.get("RUNNER_AGY_BIN") or "",
+        mcode_bin=env.get("RUNNER_MCODE_BIN") or "",
         browser_enabled=_bool(env.get("RUNNER_BROWSER_ENABLED"), True),
         browser_bin=env.get("RUNNER_BROWSER_BIN") or "",
         browser_port=int(env.get("RUNNER_BROWSER_PORT") or 19222),

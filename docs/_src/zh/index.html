@@ -23,7 +23,7 @@
 <section class="home-sheet">
   <h2 id="what">Riesz Manager 是什么</h2>
   <p>Riesz Manager 是一个自部署的网页控制台，把一台 Linux 主机上的多种 AI 编程代理会话收进同一个浏览器界面。电脑和手机都能使用，手机上还可以安装到主屏幕作为独立应用（PWA）。</p>
-  <p>目前支持 <b>Claude Code</b>、<b>Codex</b>、<b>DeepSeek Harness（dsh）</b>、<b>Gemini CLI</b> 与 <b>Antigravity（agy）</b> 五种工具，并支持在任意工具之间一键交接继续同一段对话。对于 Claude Code，网页里的会话直接对应本机 <code>~/.claude</code> 中的真实记录，随时可以和终端无缝互通。</p>
+  <p>目前支持 <b>Claude Code</b>、<b>Codex</b>、<b>DeepSeek Harness（dsh）</b>、<b>Gemini CLI</b>、<b>Antigravity（agy）</b> 与 <b>MiniMax Code（mcode）</b> 六种工具，并支持在任意工具之间一键交接继续同一段对话。对于 Claude Code，网页里的会话直接对应本机 <code>~/.claude</code> 中的真实记录，随时可以和终端无缝互通。</p>
   <p>Riesz Manager 提供两种部署模式，按需选择：<b>Linux 宿主机直启模式</b>（默认）在宿主机运行轻量级 <code>runner</code> 守护进程，完整复用宿主机工具链并与终端会话互通；<b>Docker 隔离模式</b>把 <code>runner</code> 与内置代理 CLI 一并放进容器，只访问显式挂载的工作区目录，兼顾安全隔离与跨平台（Linux、macOS 与 Windows Docker Desktop 均可直接启动）。</p>
   <div class="gallery">
     <figure><img class="shot" src="assets/shots/chat.webp" alt="桌面浏览器里的 Riesz Manager 界面：左侧按项目列出会话，中间是带代码高亮和工具卡片的对话，右侧是项目的文件面板" loading="lazy"><figcaption>电脑端界面：左侧按项目归类全部会话，中间完整渲染对话与工具调用卡片，右侧是项目文件树。</figcaption></figure>
@@ -31,9 +31,9 @@
   </div>
   <h2 id="features">能做什么</h2>
   <ul>
-    <li><b>五种代理统一托管与跨工具交接</b>：按项目归类全部会话，随时切换模型、推理强度和线路，并可一键将对话无缝交接给另一种工具继续完成。</li>
+    <li><b>六种代理统一托管与跨工具交接</b>：按项目归类全部会话，随时切换模型、推理强度和线路，并可一键将对话无缝交接给另一种工具继续完成。</li>
     <li><b>无人值守自主运行与兜底恢复</b>：Claude 订阅额度用尽自动切到 DeepSeek API 并在恢复后自动切回；服务重启中断自动继续；僵尸轮次看门狗与全工具权限超时避免流程永久卡死；子代理遇瞬时故障先快速自愈再上报。</li>
-    <li><b>跨工具子代理与协作</b>：五种工具均挂载同一套 Riesz MCP 工具，支持互开跨工具子代理（网页可实时展开只读过程）、跨会话收发消息与「保持运行」。</li>
+    <li><b>跨工具子代理与协作</b>：六种工具均挂载同一套 Riesz MCP 工具，支持互开跨工具子代理（网页可实时展开只读过程）、跨会话收发消息与「保持运行」。</li>
     <li><b>持久化定时唤醒</b>：支持固定时间或固定间隔自动唤醒会话，统一汇聚展示内置定时器，服务器重启后照常生效。</li>
     <li><b>服务器常驻浏览器与受控本地电脑节点</b>：网页侧栏可直接投屏操作宿主机常驻 Chrome 并让全部代理共享登录态；通过 <code>riesz-node</code> 一次性配对码可把个人电脑安全接入单个会话，受控执行命令与收发大文件。</li>
     <li><b>富媒体对话、文件预览与浮动便签</b>：完整展示代码、公式、diff、思考块与上下文用量环；<code>Read</code> 工具展开直接内联预览图片、音频、PDF、HTML 和代码；支持会话顶栏浮动便签记录待办与结论。</li>

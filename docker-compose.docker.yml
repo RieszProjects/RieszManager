@@ -18,6 +18,7 @@ services:
         INSTALL_DSH: "${RIESZ_DOCKER_DSH:-true}"
         INSTALL_GEMINI: "${RIESZ_DOCKER_GEMINI:-true}"
         INSTALL_AGY: "${RIESZ_DOCKER_AGY:-false}"
+        INSTALL_MCODE: "${RIESZ_DOCKER_MCODE:-false}"
         INSTALL_BROWSER: "${RIESZ_DOCKER_BROWSER:-false}"
     command: ["python", "-m", "riesz_runner", "--env-file", "/config/.env"]
     init: true
@@ -30,6 +31,7 @@ services:
       RUNNER_SOCKET_DIR: /run/riesz
       RUNNER_STATE_DIR: /home/riesz/.local/state/riesz-manager
       RUNNER_LOGIN_SHELL: "false"
+      MINIMAX_DATA_DIR: /home/riesz/.minimax
     volumes:
       - ${RIESZ_ENV_PATH:-./.env}:/config/.env:ro
       - ${WORKSPACE_ROOT:?set WORKSPACE_ROOT in .env}:/workspace
@@ -39,6 +41,7 @@ services:
       - ${RIESZ_DATA_ROOT:-./data}/runner/codex:/home/riesz/.codex
       - ${RIESZ_DATA_ROOT:-./data}/runner/dsh:/home/riesz/.dsh
       - ${RIESZ_DATA_ROOT:-./data}/runner/gemini:/home/riesz/.gemini
+      - ${RIESZ_DATA_ROOT:-./data}/runner/minimax:/home/riesz/.minimax
       - ${RIESZ_DATA_ROOT:-./data}/runner/config:/home/riesz/.config
       - ${RIESZ_DATA_ROOT:-./data}/runner/local-share:/home/riesz/.local/share
     networks: [internal]

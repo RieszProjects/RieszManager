@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import shutil
 import stat
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from riesz_runner import routes
 from riesz_runner.config import Config
-from riesz_runner.credentials import CredentialError, Credentials
+from riesz_runner.credentials import LOGIN_CACHE_SECONDS, CredentialError, Credentials
 
 
 def config(tmp: Path) -> Config:
@@ -80,6 +83,159 @@ class StoreTest(unittest.IsolatedAsyncioTestCase):
         self.creds.set_key("anthropic", "sk-ant-test")
         self.assertEqual(self.creds.helper_command("anthropic"), f"cat {self.tmp}/state/keys/anthropic.key")
         self.assertIsNone(self.creds.helper_command("openai"))
+
+
+class LoginCacheTest(unittest.IsolatedAsyncioTestCase):
+    def credentials(self, label: str) -> Credentials:
+        tmp = Path(tempfile.mkdtemp(prefix=f"rz-login-{label}-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        return Credentials(config(tmp))
+
+    async def test_concurrent_subscription_checks_share_one_probe(self):
+        creds = self.credentials("cache")
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = 0
+
+        async def slow_status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            return json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
+
+        with mock.patch("riesz_runner.credentials._output", slow_status):
+            tasks = [asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"})) for _ in range(3)]
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.sleep(0.02)              # let the other callers queue on the lock
+            self.assertEqual(calls, 1)
+            release.set()
+            results = await asyncio.gather(*tasks)
+            self.assertEqual(results, [{"plan": "max"}] * 3)
+            self.assertEqual(calls, 1)
+            self.assertEqual(await creds.subscription("anthropic", {"claude": "claude"}), {"plan": "max"})
+            self.assertEqual(calls, 1)              # fresh cache hits do not run the CLI again
+
+    async def test_expired_login_is_checked_again(self):
+        creds = self.credentials("expiry")
+        calls = 0
+
+        async def status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            return json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": f"plan-{calls}"})
+
+        with mock.patch("riesz_runner.credentials._output", status):
+            self.assertEqual(await creds.subscription("anthropic", {"claude": "claude"}), {"plan": "plan-1"})
+            creds._logins["anthropic"] = (time.time() - LOGIN_CACHE_SECONDS - 1, {"plan": "stale"})
+            self.assertEqual(await creds.subscription("anthropic", {"claude": "claude"}), {"plan": "plan-2"})
+            self.assertEqual(calls, 2)
+
+    async def test_failed_probe_is_shared_and_cached_as_not_logged_in(self):
+        creds = self.credentials("failure")
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = 0
+
+        async def failing_status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            raise RuntimeError("probe failed")
+
+        with mock.patch("riesz_runner.credentials._output", failing_status):
+            tasks = [asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"})) for _ in range(3)]
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.sleep(0.02)
+            self.assertEqual(calls, 1)
+            release.set()
+            self.assertEqual(await asyncio.gather(*tasks), [None, None, None])
+            self.assertEqual(calls, 1)
+            self.assertIsNone(await creds.subscription("anthropic", {"claude": "claude"}))
+            self.assertEqual(calls, 1)
+
+    async def test_cancelled_probe_releases_waiter_without_poisoning_cache(self):
+        creds = self.credentials("cancel-owner")
+        entered = asyncio.Event()
+        cancelled = asyncio.Event()
+        calls = 0
+
+        async def status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
+            return json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
+
+        with mock.patch("riesz_runner.credentials._output", status):
+            owner = asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"}))
+            await asyncio.wait_for(entered.wait(), 2)
+            waiter = asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"}))
+            await asyncio.sleep(0.02)              # let the waiter queue on the lock
+            owner.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await owner
+            await asyncio.wait_for(cancelled.wait(), 2)
+            self.assertEqual(await asyncio.wait_for(waiter, 2), {"plan": "max"})
+            self.assertEqual(calls, 2)
+
+    async def test_cancelled_waiter_does_not_cancel_owner_probe(self):
+        creds = self.credentials("cancel-waiter")
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = 0
+
+        async def status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            return json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
+
+        with mock.patch("riesz_runner.credentials._output", status):
+            owner = asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"}))
+            await asyncio.wait_for(entered.wait(), 2)
+            waiter = asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"}))
+            await asyncio.sleep(0.02)              # let the waiter queue on the lock
+            waiter.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await waiter
+            self.assertFalse(owner.done())
+            self.assertEqual(calls, 1)
+            release.set()
+            self.assertEqual(await asyncio.wait_for(owner, 2), {"plan": "max"})
+            self.assertEqual(await creds.subscription("anthropic", {"claude": "claude"}), {"plan": "max"})
+            self.assertEqual(calls, 1)
+
+    async def test_different_providers_do_not_wait_for_each_other(self):
+        creds = self.credentials("independent")
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        calls = 0
+
+        async def status(argv, **kwargs):
+            nonlocal calls
+            calls += 1
+            if argv[0] == "claude":
+                entered.set()
+                await release.wait()
+                return json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
+            return "Logged in with ChatGPT"
+
+        with mock.patch("riesz_runner.credentials._output", status):
+            anthropic = asyncio.create_task(creds.subscription("anthropic", {"claude": "claude"}))
+            await asyncio.wait_for(entered.wait(), 2)
+            self.assertEqual(await asyncio.wait_for(creds.subscription("openai", {"codex": "codex"}), 1), {"plan": None})
+            self.assertFalse(anthropic.done())
+            release.set()
+            self.assertEqual(await asyncio.wait_for(anthropic, 2), {"plan": "max"})
+            self.assertEqual(calls, 2)               # one Claude probe and one Codex probe
 
 
 class RoutesTest(unittest.IsolatedAsyncioTestCase):

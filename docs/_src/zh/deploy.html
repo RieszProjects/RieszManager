@@ -5,7 +5,7 @@
 <p>Riesz Manager由宿主机上的runner和三个Docker容器组成：</p>
 <div class="wrap"><table style="--first-col: 6em">
 <tr><th>组件</th><th>运行位置</th><th>说明</th></tr>
-<tr><td><code>runner</code></td><td>宿主机（systemd用户服务）</td><td>读取<code>~/.claude</code>、浏览工作区，驱动 Claude Code / Codex / dsh / Gemini CLI / Antigravity 进程，并管理定时唤醒、自动恢复、常驻浏览器与本地电脑节点网关</td></tr>
+<tr><td><code>runner</code></td><td>宿主机（systemd用户服务）</td><td>读取<code>~/.claude</code>、浏览工作区，驱动 Claude Code / Codex / dsh / Gemini CLI / Antigravity / MiniMax Code 进程，并管理定时唤醒、自动恢复、常驻浏览器与本地电脑节点网关</td></tr>
 <tr><td><code>backend</code></td><td>Docker</td><td>Django（ASGI/uvicorn），负责登录、两步验证、API与WebSocket代理、推送通知</td></tr>
 <tr><td><code>frontend</code></td><td>Docker</td><td>构建好的静态前端（nginx）</td></tr>
 <tr><td><code>gateway</code></td><td>Docker</td><td>nginx网关，监听<code>RIESZ_BIND:RIESZ_PORT</code>（默认<code>127.0.0.1:18573</code>）</td></tr>
@@ -14,7 +14,7 @@
 <p>部署主机需要满足以下条件：</p>
 <ul>
   <li><b>Linux与systemd</b>：systemd用于管理runner的用户服务。</li>
-  <li><b>至少一种支持的代理工具</b>：例如已安装并登录的 Claude Code（在当前用户下执行<code>claude</code>能正常对话）；也可按需安装 Codex、DeepSeek Harness、Gemini CLI 或 Antigravity。</li>
+  <li><b>至少一种支持的代理工具</b>：例如已安装并登录的 Claude Code（在当前用户下执行<code>claude</code>能正常对话）；也可按需安装 Codex、DeepSeek Harness、Gemini CLI、Antigravity 或 MiniMax Code。</li>
   <li><b>Python ≥ 3.10</b>：供runner使用。</li>
   <li><b>Docker Engine与Docker Compose v2</b>：运行<code>rieszctl</code>的用户需要能执行<code>docker</code>（加入<code>docker</code>组后重新登录）。</li>
   <li><b>一个TLS终端</b>：Cloudflare Tunnel、Caddy、带证书的nginx等。不要把网关端口直接暴露到公网。</li>
@@ -30,7 +30,7 @@
 <tr><td>终端会话互通</td><td>支持实时旁观与一键接管宿主机终端里的 Claude Code 会话</td><td>仅管理容器内启动的会话；如需操作宿主机软件可配合 <code>riesz-node</code></td></tr>
 <tr><td>平滑重载与登录</td><td><code>./rieszctl runner reload</code></td><td><code>./rieszctl runner reload</code>（发 <code>SIGHUP</code> 原地重载）；<code>./rieszctl runner shell</code> 进入容器完成订阅登录</td></tr>
 </table></div>
-<p>Docker 隔离模式下，<code>runner</code> 与 <code>backend</code> 通过 Docker 命名卷 <code>runner_run</code> 共享 Unix socket，无需宿主机 socket 挂载；容器内的会话记录、定时唤醒、自动继续状态与 CLI 凭据均持久化在仓库下的 <code>data/runner/</code> 目录中。构建时可通过 <code>RIESZ_DOCKER_CLAUDE</code>、<code>RIESZ_DOCKER_CODEX</code>、<code>RIESZ_DOCKER_DSH</code>、<code>RIESZ_DOCKER_GEMINI</code>、<code>RIESZ_DOCKER_AGY</code> 与 <code>RIESZ_DOCKER_BROWSER</code> 控制容器内预装的工具。</p>
+<p>Docker 隔离模式下，<code>runner</code> 与 <code>backend</code> 通过 Docker 命名卷 <code>runner_run</code> 共享 Unix socket，无需宿主机 socket 挂载；容器内的会话记录、定时唤醒、自动继续状态与 CLI 凭据均持久化在仓库下的 <code>data/runner/</code> 目录中。构建时可通过 <code>RIESZ_DOCKER_CLAUDE</code>、<code>RIESZ_DOCKER_CODEX</code>、<code>RIESZ_DOCKER_DSH</code>、<code>RIESZ_DOCKER_GEMINI</code>、<code>RIESZ_DOCKER_AGY</code>、<code>RIESZ_DOCKER_MCODE</code> 与 <code>RIESZ_DOCKER_BROWSER</code> 控制容器内预装的工具；其中 MiniMax Code 与 Antigravity 默认不装。</p>
 
 <h2 id="get-code">获取代码</h2>
 <p>克隆仓库并执行<code>init</code>生成初始配置文件：</p>
@@ -56,7 +56,7 @@ cd RieszManager
 <tr><td><code>RIESZ_PORT</code> / <code>RIESZ_BIND</code></td><td>网关监听地址，默认只监听本机<code>127.0.0.1:18573</code></td></tr>
 <tr><td><code>RIESZ_TRUST_CF_HEADER</code></td><td>使用Cloudflare Tunnel时设为<code>true</code>，以便按真实客户端IP限流</td></tr>
 <tr><td><code>RUNNER_DEFAULT_PERMISSION_MODE</code></td><td>新会话的权限模式，见<a href="guide.html#modes">权限模式和模型</a></td></tr>
-<tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td>是否允许在网页中切换到「跳过权限」模式</td></tr>
+<tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td>是否允许 Claude Code 在网页中使用<code>bypassPermissions</code>模式；其他工具（包括 MiniMax Code）的原生全权模式不受该开关控制</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td>网页端会话是否连接Claude in Chrome：<code>auto</code>（跟随你在终端里<code>/chrome</code>的默认设置）、<code>on</code>、<code>off</code></td></tr>
 <tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td>是否启用宿主机常驻 Chrome（全局挂载为<code>chrome-devtools-mcp</code>并在侧栏投屏），默认<code>true</code></td></tr>
 <tr><td><code>RIESZ_NODE_DOWNLOAD_TOKEN</code></td><td>可选，用于保护<code>riesz-node</code>引导脚本与客户端包下载；留空时首次使用自动生成</td></tr>
@@ -81,7 +81,7 @@ cd RieszManager
 ./rieszctl runner logs
 ./rieszctl runner reload      <span class="c"># 应用新代码或修改后的 .env：等所有托管会话空闲后再重载</span>
 ./rieszctl runner restart     <span class="c"># 立即重启：会中断正在工作的会话</span></code></pre>
-<p><code>reload</code>会等到runner托管的全部会话（涵盖五种工具）都空闲（没有进行中的回合、待确认的权限和排队消息，也没有仍在运行的后台命令、子代理或监视任务）时，才结束这些空闲进程并重新加载自己；会话记录都在磁盘上，下次发消息时会自动恢复。<code>restart</code>则立即生效，正在工作的会话会被打断，一般只在runner卡住时使用。完整子命令还包括<code>start</code>、<code>stop</code>、<code>uninstall</code>和<code>run</code>（在前台直接运行）。</p>
+<p><code>reload</code>会等到runner托管的全部会话（涵盖六种工具）都空闲（没有进行中的回合、待确认的权限和排队消息，也没有仍在运行的后台命令、子代理或监视任务）时，才结束这些空闲进程并重新加载自己；会话记录都在磁盘上，下次发消息时会自动恢复。<code>restart</code>则立即生效，正在工作的会话会被打断，一般只在runner卡住时使用。完整子命令还包括<code>start</code>、<code>stop</code>、<code>uninstall</code>和<code>run</code>（在前台直接运行）。</p>
 
 <h2 id="containers">启动容器</h2>
 <p>构建并启动三个容器，然后检查整体状态：</p>
@@ -170,19 +170,21 @@ cd RieszManager
 </ul>
 <p>这个文件里有你的key怎么取的信息，建议设成只有自己能读（<code>chmod 600</code>）。</p>
 
-<h2 id="harnesses">其他工具：Codex、DeepSeek Harness、Gemini CLI 与 Antigravity</h2>
-<p>想在网页里开这些工具的会话，在runner所在的机器上用runner的用户装好它们即可，不用改Docker配置。runner会在<code>PATH</code>里、以及nvm装的Node目录和<code>~/.local/bin</code>里找<code>codex</code>、<code>dsh</code>、<code>gemini</code>和<code>agy</code>，也可以用<code>RUNNER_CODEX_BIN</code>、<code>RUNNER_DSH_BIN</code>、<code>RUNNER_GEMINI_BIN</code>、<code>RUNNER_AGY_BIN</code>指定路径。装好后刷新网页就能在新会话里选到，不用重启runner。</p>
+<h2 id="harnesses">其他工具：Codex、DeepSeek Harness、Gemini CLI、Antigravity 与 MiniMax Code</h2>
+<p>想在网页里开这些工具的会话，在宿主机模式下用runner的用户装好它们即可；Docker 隔离模式则用对应的构建开关安装（见本节末尾）。runner会在<code>PATH</code>里、以及nvm装的Node目录和<code>~/.local/bin</code>里找<code>codex</code>、<code>dsh</code>、<code>gemini</code>、<code>agy</code>和<code>mcode</code>，也可以用<code>RUNNER_CODEX_BIN</code>、<code>RUNNER_DSH_BIN</code>、<code>RUNNER_GEMINI_BIN</code>、<code>RUNNER_AGY_BIN</code>、<code>RUNNER_MCODE_BIN</code>指定路径。装好后刷新网页就能在新会话里选到，不用重启runner。</p>
 <ul>
   <li><b>Codex</b>：<code>npm install -g @openai/codex</code>。要用ChatGPT订阅的话运行一次<code>codex login</code>；也可以只用「设置 → 模型 API」里的OpenAI或DeepSeek共享key。runner通过<code>codex app-server</code>和它通信。</li>
   <li><b>DeepSeek Harness</b>：<code>npm install -g @deepseek-ai/dsh</code>，再在「设置 → 模型 API」里设好DeepSeek（或OpenAI、Anthropic、Gemini）的共享key。<code>dsh</code>在用DeepSeek官方API时默认会把会话日志附在请求里，不想上传的话在<code>~/.dsh/cordis.patch.yml</code>里关掉<code>session-log-deepseek</code>。「DSH 专属服务商」的托管线路要求 DeepSeek Harness <b>0.3.0-rc.2 或更高版本</b>；版本不足时这些线路会标为不可用并提示原因。Riesz Manager 不代升级：宿主机直启模式在 runner 的用户下运行 <code>npm install -g @deepseek-ai/dsh@latest</code>，Docker 隔离模式需重建 runner 镜像（<code>docker compose -f docker-compose.docker.yml build --no-cache runner</code>，再 <code>docker compose -f docker-compose.docker.yml up -d --no-deps runner</code>）；升级后刷新网页即可重新检测。</li>
   <li><b>Gemini CLI</b>：<code>npm install -g @google/gemini-cli</code>，再在「设置 → 模型 API」里设好Gemini的共享key。runner通过<code>gemini --acp</code>和它通信，并给这些进程一份自己的系统设置（选API key登录、让它运行的命令看不到key变量、关掉使用统计），不改你自己的Gemini CLI设置。</li>
   <li><b>Antigravity CLI</b>：<code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>（装到<code>~/.local/bin/agy</code>），再在终端运行一次<code>agy acp --login</code>用Google账号登录；也可以只用Gemini的key。runner通过<code>agy acp --disable-telemetry</code>和它通信，登录完全由agy自己管理。Google的条款不允许在个人订阅下用第三方软件访问Antigravity；论坛上的答复认为，自己的单用户应用启动官方原版<code>agy acp</code>、由本人交互使用是可以的，但不包括无人值守的自动运行，也不包括让别的agent调用它。Riesz Manager不对Antigravity会话另加限制（定时唤醒、其他会话发消息都照常可用），是否在订阅下这样用，请自己判断风险（违规可能导致Antigravity账号被停用）。</li>
+  <li><b>MiniMax Code CLI</b>：需要 Node.js 22.19+（22.x）或 24–26。按官方说明安装本次接入验证过的 0.8.9，启用安装脚本并包含可选的 SQLite 原生依赖（Node 22 自带的 npm 10 可用）：<code>npm install -g @minimax-ai/code@0.8.9 --registry=https://registry.npmjs.org/ --foreground-scripts --ignore-scripts=false --include=optional</code>。npm 11.16 及更新版本还可以加 <code>--allow-scripts=@minimax-ai/code,better-sqlite3</code>，把安装脚本限制到这两个包；更早的 npm 没有这个选项。若没有匹配的 better-sqlite3 预编译包，npm 会回退到 node-gyp 编译，此时需要 <code>make</code> 和 <code>g++</code>（本仓库的 Docker runner 在启用 mcode 时会安装 <code>build-essential</code>）。然后在终端运行一次<code>mcode login --region cn</code>（中国大陆账号），国际区账号用<code>mcode login --region global</code>；容器时区通常不是中国大陆时区，所以请显式指定地区，不要依赖默认推断。登录、刷新令牌和凭据都由 mcode 自己管理，默认数据目录是<code>~/.minimax</code>（可用<code>MINIMAX_DATA_DIR</code>改）。runner 通过官方<code>mcode acp</code>与它通信，并用官方的<code>session/new</code>握手确认登录、读取模型目录，不读取或复制它的凭据文件。这个接入只使用 MiniMax 订阅线路，没有 MiniMax API key 表单，也还不会查询额度。</li>
+  <li><b>MiniMax Code 的 Docker 安装</b>：先在 <code>.env</code> 中设置 <code>RIESZ_DOCKER_MCODE=true</code>（默认 <code>false</code>，启用后 runner 镜像会明显变大），再执行 <code>docker compose -f docker-compose.docker.yml build runner</code> 和 <code>docker compose -f docker-compose.docker.yml up -d --no-deps runner</code>。容器里的 mcode 数据持久化在 <code>data/runner/minimax/</code>（容器内 <code>~/.minimax</code>）。在终端登录：中国大陆账号用<code>docker compose -f docker-compose.docker.yml exec -u riesz runner mcode login --region cn</code>，国际区账号把末尾改为 <code>--region global</code>。容器时区是 UTC，请显式指定地区。不要用一次性容器登录，否则凭据不会保存到持久目录。</li>
   <li><b>Codex的沙箱</b>：Codex在「只读」「自动」模式下用bubblewrap把命令关进沙箱。Ubuntu 23.10以后默认限制非特权用户命名空间（<code>kernel.apparmor_restrict_unprivileged_userns=1</code>），沙箱起不来，每条命令都会先问你能不能在沙箱外运行。要让沙箱正常工作，需要为bubblewrap加一个允许<code>userns</code>的AppArmor配置，或者关掉这项限制（会放宽整台机器的安全设置）。</li>
 </ul>
 <p>「设置 → 模型 API」里的key保存在runner状态目录：用命令获取的只记命令（<code>credentials.json</code>），直接粘贴的key写在<code>keys/</code>里，只有runner的用户能读。工具启动时才取key：Claude Code通过它的<code>apiKeyHelper</code>设置拿到，其他工具通过只给那个进程的环境变量拿到；Codex、DeepSeek Harness和Gemini CLI运行的命令里都看不到这些变量。</p>
 
 <h2 id="browser">服务器浏览器</h2>
-<p>默认开启（<code>RUNNER_BROWSER_ENABLED=true</code>）时，runner 会在宿主机维护一个常驻的独立 Chrome 实例（用户数据保存在<code>~/.local/state/riesz-manager/browser-profile</code>），并自动通过 <code>chrome-devtools-mcp</code> 挂载进全部五种代理工具。调试端口仅绑定 <code>127.0.0.1</code>（默认 <code>19222</code>），不对外暴露。</p>
+<p>默认开启（<code>RUNNER_BROWSER_ENABLED=true</code>）时，runner 会在宿主机维护一个常驻的独立 Chrome 实例（用户数据保存在<code>~/.local/state/riesz-manager/browser-profile</code>），并自动通过 <code>chrome-devtools-mcp</code> 挂载进全部六种代理工具。调试端口仅绑定 <code>127.0.0.1</code>（默认 <code>19222</code>），不对外暴露。</p>
 <ul>
   <li><b>依赖</b>：宿主机安装 Chrome 或 Chromium，以及 Node.js / <code>chrome-devtools-mcp</code>（可用 <code>RUNNER_BROWSER_BIN</code>、<code>RUNNER_BROWSER_MCP_BIN</code> 显式指定路径）。</li>
   <li><b>无头与真窗口模式</b>：<code>RUNNER_BROWSER_HEADLESS=auto</code> 时若宿主机安装了 <code>Xvfb</code>，会优先在私有虚拟显示中启动完整窗口模式（降低网站风控拦截），否则回退到 <code>--headless=new</code>。</li>
@@ -252,7 +254,7 @@ cd RieszManager
 <div class="wrap"><table style="--first-col: 16em">
 <tr><th>变量</th><th>默认值</th><th>说明</th></tr>
 <tr><td><code>RIESZ_MODE</code></td><td><code>host</code></td><td>启动模式：<code>host</code>（Linux 宿主机 runner，使用 <code>docker-compose.yml</code>）或 <code>docker</code>（全 Docker 隔离模式，使用 <code>docker-compose.docker.yml</code>）</td></tr>
-<tr><td><code>RIESZ_DOCKER_*</code></td><td>Claude/Codex/dsh/Gemini <code>true</code>；AGY/Browser <code>false</code></td><td>仅在 <code>docker</code> 模式构建 <code>runner</code> 镜像时生效，按需开关预装 CLI 与容器内 Chromium（<code>RIESZ_DOCKER_CLAUDE</code> / <code>CODEX</code> / <code>DSH</code> / <code>GEMINI</code> / <code>AGY</code> / <code>BROWSER</code>）</td></tr>
+<tr><td><code>RIESZ_DOCKER_*</code></td><td>Claude/Codex/dsh/Gemini <code>true</code>；AGY/mcode/Browser <code>false</code></td><td>仅在 <code>docker</code> 模式构建 <code>runner</code> 镜像时生效，按需开关预装 CLI 与容器内 Chromium（<code>RIESZ_DOCKER_CLAUDE</code> / <code>CODEX</code> / <code>DSH</code> / <code>GEMINI</code> / <code>AGY</code> / <code>MCODE</code> / <code>BROWSER</code>）</td></tr>
 <tr><td><code>RIESZ_USERNAME</code></td><td><code>admin</code></td><td>登录用户名</td></tr>
 <tr><td><code>RIESZ_PASSWORD</code></td><td><code>change-me-please</code></td><td>明文登录密码（<code>./rieszctl init</code>会生成随机临时密码）</td></tr>
 <tr><td><code>RIESZ_PASSWORD_HASH</code></td><td>（注释，未启用）</td><td>推荐使用的密码哈希，由<code>./rieszctl hash-password</code>生成；设置后优先于<code>RIESZ_PASSWORD</code></td></tr>
@@ -290,11 +292,11 @@ cd RieszManager
 <tr><td><code>RUNNER_STATE_DIR</code></td><td><code>~/.local/state/riesz-manager</code></td><td>runner状态目录（存放上传文件、输入历史等）</td></tr>
 <tr><td><code>RUNNER_CLAUDE_BIN</code></td><td>空（自动检测）</td><td><code>claude</code>可执行文件的路径</td></tr>
 <tr><td><code>RUNNER_DEFAULT_PERMISSION_MODE</code></td><td><code>default</code></td><td>新会话的默认权限模式：<code>default</code>、<code>acceptEdits</code>、<code>plan</code>、<code>auto</code>或<code>bypassPermissions</code></td></tr>
-<tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td><code>false</code></td><td>是否允许在网页界面中将会话切换到<code>bypassPermissions</code>模式</td></tr>
+<tr><td><code>RUNNER_ALLOW_BYPASS</code></td><td><code>false</code></td><td>是否允许 Claude Code 在网页中使用<code>bypassPermissions</code>模式；其他工具（包括 MiniMax Code）的原生全权模式不受该开关控制</td></tr>
 <tr><td><code>RUNNER_IDLE_TIMEOUT</code></td><td><code>1800</code></td><td><code>claude</code>进程空闲多少秒后自动停止（下次发消息时会自动恢复）。还有后台命令、子代理或监视任务在运行的进程不算空闲；设置了「保持运行」的会话不受此限制</td></tr>
 <tr><td><code>RUNNER_LOGIN_SHELL</code></td><td><code>true</code></td><td>是否通过登录shell启动<code>claude</code>，使它看到与你终端相同的环境</td></tr>
 <tr><td><code>RUNNER_CHROME</code></td><td><code>auto</code></td><td>从网页端运行的会话是否连接Claude in Chrome：<code>auto</code>（跟随<code>~/.claude.json</code>里的<code>/chrome</code>默认设置）、<code>on</code>或<code>off</code>。非交互式<code>claude</code>只有带<code>--chrome</code>参数时才会连接</td></tr>
-<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td><code>true</code></td><td>是否启用宿主机常驻 Chrome（经 <code>chrome-devtools-mcp</code> 挂载进全部五种工具，并支持侧栏投屏）</td></tr>
+<tr><td><code>RUNNER_BROWSER_ENABLED</code></td><td><code>true</code></td><td>是否启用宿主机常驻 Chrome（经 <code>chrome-devtools-mcp</code> 挂载进全部六种工具，并支持侧栏投屏）</td></tr>
 <tr><td><code>RUNNER_BROWSER_BIN</code></td><td>空（自动检测）</td><td>宿主机 Chrome / Chromium 可执行文件路径</td></tr>
 <tr><td><code>RUNNER_BROWSER_PORT</code></td><td><code>19222</code></td><td>常驻 Chrome 远程调试端口（仅监听 <code>127.0.0.1</code>）</td></tr>
 <tr><td><code>RUNNER_BROWSER_PROFILE</code></td><td><code>&lt;RUNNER_STATE_DIR&gt;/browser-profile</code></td><td>常驻 Chrome 的持久化用户配置目录</td></tr>
@@ -302,8 +304,8 @@ cd RieszManager
 <tr><td><code>RUNNER_BROWSER_HEADLESS</code></td><td><code>auto</code></td><td>显示模式：<code>auto</code>（有 <code>Xvfb</code> 时优先走私有虚拟窗口，否则回退 <code>--headless=new</code>）、<code>true</code> 或 <code>false</code></td></tr>
 <tr><td><code>RUNNER_CROSS_SESSION_INBOUND</code></td><td><code>accept</code></td><td>网页端会话如何处理来自其他会话的消息（Claude Code的<code>crossSessionInbound</code>设置）。权限模式不同的会话之间，消息默认会扣住等用户批准，但无头运行的会话没有人能批准，消息会过期作废；设为<code>accept</code>直接接收。也可以设为<code>hold</code>、<code>refuse</code>；留空则沿用你自己的Claude Code设置</td></tr>
 <tr><td><code>RUNNER_BALANCES_FILE</code></td><td>（空）</td><td>莉思玩偶显示的其他服务余额的配置文件，默认是<code>RUNNER_STATE_DIR</code>下的<code>balances.json</code>，见<a href="#balances">其他服务的余额</a>。</td></tr>
-<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>权限请求或提问多少秒无人回应就自动拒绝，并告知代理用户暂时不在、让它换方案继续；覆盖全部五种代理工具，设为 <code>0</code> 表示一直等待。</td></tr>
-<tr><td><code>RUNNER_CODEX_BIN</code>、<code>RUNNER_DSH_BIN</code>、<code>RUNNER_GEMINI_BIN</code>、<code>RUNNER_AGY_BIN</code></td><td>空（自动检测）</td><td><code>codex</code>、<code>dsh</code>、<code>gemini</code>、<code>agy</code>可执行文件的路径，见<a href="#harnesses">其他工具</a></td></tr>
+<tr><td><code>RUNNER_PERMISSION_TIMEOUT</code></td><td><code>1800</code></td><td>权限请求或提问多少秒无人回应就自动拒绝，并告知代理用户暂时不在、让它换方案继续；覆盖全部六种代理工具，设为 <code>0</code> 表示一直等待。</td></tr>
+<tr><td><code>RUNNER_CODEX_BIN</code>、<code>RUNNER_DSH_BIN</code>、<code>RUNNER_GEMINI_BIN</code>、<code>RUNNER_AGY_BIN</code>、<code>RUNNER_MCODE_BIN</code></td><td>空（自动检测）</td><td><code>codex</code>、<code>dsh</code>、<code>gemini</code>、<code>agy</code>、<code>mcode</code>可执行文件的路径，见<a href="#harnesses">其他工具</a></td></tr>
 <tr><td><code>RUNNER_AUTO_ALLOW_REMOVALS</code></td><td><code>false</code></td><td>在「跳过权限」模式下，Claude Code排除不了危险删除时仍会弹出确认。打开后这类确认自动放行，除非命令可能删到系统文件：删除的东西必须都在工作区里、<code>/tmp</code>或<code>/var/tmp</code>里，或者家目录里不带点的地方；删除目标算不出来的（比如以未知变量开头的路径、<code>xargs rm</code>）也留给你确认。</td></tr>
 <tr><td><code>RUNNER_ALLOW_EXTERNAL_FILES</code></td><td><code>false</code></td><td>是否允许浏览目录位于<code>WORKSPACE_ROOT</code>之外的会话的文件</td></tr>
 <tr><td><code>RUNNER_MAX_FILE_BYTES</code></td><td><code>2097152</code></td><td>文件查看器中允许显示的最大文件大小（字节）</td></tr>

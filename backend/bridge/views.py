@@ -20,8 +20,9 @@ from django.views.decorators.http import require_http_methods
 from riesz.http import ApiError, api_view, error_response, ok
 
 from . import images, runner
+from .session_ids import SESSION_ID_PATTERN
 
-UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+SESSION_ID = SESSION_ID_PATTERN
 
 # (method, public path regex, runner path template). Public paths are relative to /api/.
 ROUTES: list[tuple[str, re.Pattern[str], str]] = [
@@ -54,21 +55,21 @@ ROUTES: list[tuple[str, re.Pattern[str], str]] = [
         ("POST", r"^dsh/providers/(?P<provider>[a-z0-9-]{1,50})/(?P<action>delete|key|discover|test)$",
          "/v1/dsh/providers/{provider}/{action}"),
         ("GET", r"^harnesses/(?P<harness>[a-z]{1,16})/models$", "/v1/harnesses/{harness}/models"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})$", "/v1/sessions/{sid}"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/items$", "/v1/sessions/{sid}/items"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/subagents$", "/v1/sessions/{sid}/subagents"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/subagents/(?P<aid>[A-Za-z0-9_-]{{1,64}})/items$",
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})$", "/v1/sessions/{sid}"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/items$", "/v1/sessions/{sid}/items"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/subagents$", "/v1/sessions/{sid}/subagents"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/subagents/(?P<aid>[A-Za-z0-9_-]{{1,64}})/items$",
          "/v1/sessions/{sid}/subagents/{aid}/items"),
-        ("POST", rf"^sessions/(?P<sid>{UUID})/tasks/(?P<tid>[A-Za-z0-9_-]{{1,100}})/stop$", "/v1/sessions/{sid}/tasks/{tid}/stop"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/commands$", "/v1/sessions/{sid}/commands"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/context$", "/v1/sessions/{sid}/context"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/context-limits$", "/v1/sessions/{sid}/context-limits"),
-        ("POST", rf"^sessions/(?P<sid>{UUID})/(?P<action>messages|start|stop|interrupt|cancel|model|mode|effort|api|handoff|rename|fork|takeover|keep-alive|background|resume|dismiss-interrupted|cancel-auto-resume)$",
+        ("POST", rf"^sessions/(?P<sid>{SESSION_ID})/tasks/(?P<tid>[A-Za-z0-9_-]{{1,100}})/stop$", "/v1/sessions/{sid}/tasks/{tid}/stop"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/commands$", "/v1/sessions/{sid}/commands"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/context$", "/v1/sessions/{sid}/context"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/context-limits$", "/v1/sessions/{sid}/context-limits"),
+        ("POST", rf"^sessions/(?P<sid>{SESSION_ID})/(?P<action>messages|start|stop|interrupt|cancel|model|mode|effort|api|handoff|rename|fork|takeover|keep-alive|background|resume|dismiss-interrupted|cancel-auto-resume)$",
          "/v1/sessions/{sid}/{action}"),
-        ("POST", rf"^sessions/(?P<sid>{UUID})/permissions/(?P<rid>[\w-]{{1,80}})$",
+        ("POST", rf"^sessions/(?P<sid>{SESSION_ID})/permissions/(?P<rid>[\w-]{{1,80}})$",
          "/v1/sessions/{sid}/permissions/{rid}"),
-        ("GET", rf"^sessions/(?P<sid>{UUID})/shared$", "/v1/sessions/{sid}/shared"),
-        ("POST", rf"^sessions/(?P<sid>{UUID})/open-file$", "/v1/sessions/{sid}/open-file"),
+        ("GET", rf"^sessions/(?P<sid>{SESSION_ID})/shared$", "/v1/sessions/{sid}/shared"),
+        ("POST", rf"^sessions/(?P<sid>{SESSION_ID})/open-file$", "/v1/sessions/{sid}/open-file"),
         ("GET", r"^history$", "/v1/history"),
         ("GET", r"^files/(?P<op>list|content|search)$", "/v1/files/{op}"),
         ("GET", r"^browser/status$", "/v1/browser/status"),
@@ -85,8 +86,8 @@ ROUTES: list[tuple[str, re.Pattern[str], str]] = [
 ]
 
 STREAM_ROUTES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(rf"^sessions/(?P<sid>{UUID})/image$"), "/v1/sessions/{sid}/image"),
-    (re.compile(rf"^sessions/(?P<sid>{UUID})/read-preview$"), "/v1/sessions/{sid}/read-preview"),
+    (re.compile(rf"^sessions/(?P<sid>{SESSION_ID})/image$"), "/v1/sessions/{sid}/image"),
+    (re.compile(rf"^sessions/(?P<sid>{SESSION_ID})/read-preview$"), "/v1/sessions/{sid}/read-preview"),
     (re.compile(r"^files/raw$"), "/v1/files/raw"),
     (re.compile(r"^uploads/(?P<uid>[0-9a-f]{32})$"), "/v1/uploads/{uid}"),
 ]

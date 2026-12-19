@@ -18,8 +18,9 @@ import { toast } from "@/store/ui";
 import { handOff } from "@/lib/handoff";
 import { useSessions } from "@/store/sessions";
 import { ContextMeter } from "./ContextMeter";
+import { isSelectableEffort, modelEffortLevels } from "./effortLevels";
 import { invalidateCommands, useCommands } from "./useCommands";
-import { cycleMode, HarnessPicker, ModelPicker, ModePicker, modelEffortLevels, resolveModel } from "./SessionControls";
+import { cycleMode, HarnessPicker, ModelPicker, ModePicker, resolveModel } from "./SessionControls";
 import { NodeBindChip } from "../nodes/NodeBindChip";
 import { SuggestMenu, type Suggestion } from "./SuggestMenu";
 import { useAttachments } from "./useAttachments";
@@ -384,7 +385,7 @@ export function Composer({
 
   /** Resolves whether the level was accepted, so the slider can snap back after a failed request. */
   const changeEffort = async (next: string): Promise<boolean> => {
-    if (!effortSupported) return false;
+    if (!effortSupported || !isSelectableEffort(next)) return false;
     if (providerConfigIssue) {
       toast(providerConfigIssue, "error");
       return false;
@@ -423,7 +424,7 @@ export function Composer({
     if (!hosted) {
       if (localModel) body.model = localModel;
       if (localMode) body.permissionMode = localMode;
-      if (effortSupported && localEffort) body.effort = localEffort;
+      if (effortSupported && isSelectableEffort(localEffort)) body.effort = localEffort;
     }
     try {
       if (sessionId) {
@@ -433,7 +434,8 @@ export function Composer({
         const res = await api<{ sessionId: string }>("sessions", {
           body: {
             ...body, project: projectId, model: localModel ?? defaultModel ?? undefined,
-            permissionMode: localMode ?? defaultMode ?? undefined, effort: effortSupported ? (localEffort || undefined) : undefined,
+            permissionMode: localMode ?? defaultMode ?? undefined,
+            effort: effortSupported && isSelectableEffort(localEffort) ? localEffort : undefined,
             ...(other ? { harness } : {}),
             ...(localRoute ? { api: localRoute } : {}),
           },
