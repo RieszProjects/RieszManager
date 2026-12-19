@@ -44,6 +44,8 @@ ROUTES: list[tuple[str, re.Pattern[str], str]] = [
         ("POST", r"^notes/clear$", "/v1/notes/clear"),
         ("POST", r"^notes/(?P<id>[0-9a-f]{1,32})/(?P<action>update|delete)$", "/v1/notes/{id}/{action}"),
         ("GET", r"^commands$", "/v1/commands"),
+        ("GET", r"^tools/manage$", "/v1/tools/manage"),
+        ("POST", r"^tools/manage$", "/v1/tools/manage"),
         ("GET", r"^harnesses$", "/v1/harnesses"),
         ("GET", r"^credentials$", "/v1/credentials"),
         ("POST", r"^credentials/(?P<provider>[a-z]{1,16})/(?P<action>set|test|clear)$", "/v1/credentials/{provider}/{action}"),

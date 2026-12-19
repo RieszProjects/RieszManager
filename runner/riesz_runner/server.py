@@ -37,6 +37,7 @@ from .schedules import ScheduleError, system_timezone
 from .nodes import MAX_TRANSFER_BYTES, NodeError, build_client_zip, render_bootstrap_py
 from .notes import NoteError
 from .task_status import TaskStatusError
+from .tool_settings import ToolSettingsError
 from . import tools as tools_mod
 from .projects import ROOT_ID
 from .transcript import resolve_image
@@ -628,7 +629,41 @@ def _schedule_view(hub: Any, s: dict[str, Any]) -> dict[str, Any]:
 
 
 async def list_tools(request: web.Request) -> web.Response:
-    return _json(tools_mod.listing())
+    hub = request.app[HUB]
+    return _json(tools_mod.listing(hub.tool_settings, browser_enabled=hub.browser_mcp_active()))
+
+
+async def manage_tools_get(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    return _json(hub.tool_settings.describe(hub))
+
+
+async def manage_tools_post(request: web.Request) -> web.Response:
+    hub = request.app[HUB]
+    body = await _body(request)
+    try:
+        if body.get("reset") is True:
+            hub.tool_settings.reset()
+        elif "tool" in body:
+            enabled = body.get("enabled")
+            if not isinstance(enabled, bool):
+                return _err(400, "enabled must be a boolean")
+            hub.tool_settings.set_tool(str(body["tool"] or ""), enabled)
+        elif "group" in body:
+            enabled = body.get("enabled")
+            if not isinstance(enabled, bool):
+                return _err(400, "enabled must be a boolean")
+            hub.tool_settings.set_group(str(body["group"] or ""), enabled)
+        elif "enabled" in body:
+            enabled = body.get("enabled")
+            if not isinstance(enabled, bool):
+                return _err(400, "enabled must be a boolean")
+            hub.tool_settings.set_all(enabled)
+        else:
+            return _err(400, "expected tool, group, enabled, or reset")
+    except ToolSettingsError as exc:
+        return _err(400, str(exc))
+    return _json(hub.tool_settings.describe(hub))
 
 
 async def call_tool(request: web.Request) -> web.Response:
@@ -2005,6 +2040,8 @@ def build_app(cfg: Config) -> web.Application:
     r.add_post("/v1/sessions/{sid}/open-file", open_file)
     r.add_get("/v1/tools", list_tools)
     r.add_post("/v1/tools/call", call_tool)
+    r.add_get("/v1/tools/manage", manage_tools_get)
+    r.add_post("/v1/tools/manage", manage_tools_post)
     r.add_get("/v1/schedules", list_schedules)
     r.add_post("/v1/schedules", create_schedule)
     r.add_post(r"/v1/schedules/{id:[0-9a-f]{1,32}}/{action:update|run|delete}", schedule_action)

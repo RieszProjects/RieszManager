@@ -18,6 +18,7 @@ from .live import LiveProcess, scan_live
 from .process import ClaudeProcess, ControlError
 from .procs import active_child_commands, running_commands
 from .tools import SubagentWatcher, server as tools_server
+from .tool_settings import ToolSettings
 from .projects import ProjectResolver
 from .session_prefs import SessionPrefs
 from .auto_resume import AutoResume
@@ -110,9 +111,10 @@ class Hub:
         self.balances.credentials = self.credentials
         # Sessions of other harnesses (Codex, DeepSeek Harness): see harnesses.py.
         self.tool_server = tools_server(cfg)       # Riesz Manager's own tools, for every harness (tools.py)
+        self.tool_settings = ToolSettings(cfg.state_dir / "tool_settings.json")
         self.browser = ServerBrowser(cfg)          # persistent server-side Chrome (browser.py)
-        browser_mcp = browser_mcp_server(cfg)
-        self.extra_tools = (browser_mcp,) if browser_mcp is not None else ()
+        self._browser_mcp = browser_mcp_server(cfg)
+        self._extra_tools_override: tuple[Any, ...] | None = None
         self.harnesses = Harnesses(self)
         self.shares = Shares(cfg.state_dir)        # files agents sent to the user (shares.py)
         self.notes = Notes(self)                   # reader sticky notes shown in the web floating window (notes.py)
@@ -124,6 +126,21 @@ class Hub:
         self.auto_resume = AutoResume(self)      # retry turns that failed for quota / billing / transient errors
         self.quota_fallback = ClaudeQuotaFallback(self)  # Claude subscription -> DeepSeek API fallback & restore
         self.zombie_timeout = ZOMBIE_TURN_SECONDS
+
+    @property
+    def extra_tools(self) -> tuple[Any, ...]:
+        if self._extra_tools_override is not None:
+            return self._extra_tools_override
+        if self._browser_mcp is not None and self.tool_settings.is_browser_enabled():
+            return (self._browser_mcp,)
+        return ()
+
+    @extra_tools.setter
+    def extra_tools(self, value: tuple[Any, ...]) -> None:
+        self._extra_tools_override = tuple(value)
+
+    def browser_mcp_active(self) -> bool:
+        return bool(self.extra_tools)
 
     # ---- lifecycle ----------------------------------------------------------
 

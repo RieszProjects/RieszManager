@@ -44,14 +44,72 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SERVER_NAME = "riesz"
-INSTRUCTIONS = ("Riesz Manager 托管着这个会话。这里的工具可以定时唤醒本会话（支持每天固定时刻、固定间隔和一次性延时，保存在 runner 里，重启后也有效且不阻塞主会话）、"
-                "派发异步子代理（subagent_start，跑完自动回调、不阻塞主会话）、给别的会话发消息、开新会话、查看别的会话的状态和回复、把文件发给用户、"
-                "用 note_write 给用户写便签（持续显示在网页顶栏的浮动便签窗口里，不随上下文覆盖）、"
-                "用 task_status_set / task_status_get 管理当前会话的任务状态（working=工作中、completed=已完成、interrupted=未完成而中断，必须写理由；标记为未完成而中断超过设定时长后系统会自动发一次提醒复核），"
-                "并配合 task_checklist_list / task_checklist_add / task_checklist_update / task_checklist_remove 维护本会话的验收标准清单（是每次验收都要核对的通用标准，不是某个任务的步骤，不要每个任务另写一遍；默认含不可删改的信息真实性核对；每次把任务设为 completed 都必须通过 checklist_completions 把每一条重新说明一遍，漏答或留空会被拒绝）、"
-                "以及当用户把自己的本地电脑节点绑定到本会话时，通过 node_info/node_exec/node_push/node_pull 在该电脑上执行命令和互传文件。"
-                "需要定时提醒或异步子代理协作时，优先使用这里的 schedule_add 与 subagent_start，避免调用会占住当前回合或进程退出即失效的客户端内置定时/子代理工具。"
-                "如果同时挂载了 `browser`（chrome-devtools-mcp）服务器，它连接的就是本机常驻的已登录 Chrome 浏览器，请直接用它操作网页（若目标网站会话过期，直接点页面登录即可），不要为此通过 subagent_start 开子代理。")
+BASE_INSTRUCTION = "Riesz Manager 托管着这个会话。"
+BROWSER_INSTRUCTION = (
+    "如果同时挂载了 `browser`（chrome-devtools-mcp）服务器，它连接的就是本机常驻的已登录 Chrome 浏览器，"
+    "请直接用它操作网页（若目标网站会话过期，直接点页面登录即可），不要为此通过 subagent_start 开子代理。"
+)
+
+
+@dataclass(frozen=True)
+class ToolGroup:
+    id: str
+    label: str
+    description: str
+    instruction: str
+
+
+TOOL_GROUPS: tuple[ToolGroup, ...] = (
+    ToolGroup(
+        "subagents",
+        "子代理",
+        "跨工具派发异步子代理并继续对话，跑完后自动回调主会话",
+        "派发异步子代理（subagent_start / subagent_send，跑完自动回调、不阻塞主会话；需要异步子代理协作时优先使用，避免调用占住当前回合或进程退出即失效的客户端内置子代理工具）",
+    ),
+    ToolGroup(
+        "sessions",
+        "跨会话协作",
+        "列出其他会话、向别的会话发消息、读取回复以及开启独立新会话",
+        "给别的会话发消息（session_send）、开独立新会话（session_new）、列出与查看别的会话的状态和回复（session_list / session_reply）",
+    ),
+    ToolGroup(
+        "models",
+        "模型查询",
+        "查询各工具当前可用的模型 ID 与默认模型",
+        "用 model_list 查询各工具可用的模型 ID 与默认模型",
+    ),
+    ToolGroup(
+        "files",
+        "发送文件",
+        "把图片、PDF、表格或任意文件直接发送到用户的对话里展示或下载",
+        "用 send_file 把文件发给用户（直接显示在对话里）",
+    ),
+    ToolGroup(
+        "notes",
+        "便签",
+        "在网页顶栏浮动便签窗中新建、查看与删除持久便签",
+        "用 note_write / note_list / note_delete 给用户写便签（持续显示在网页顶栏的浮动便签窗口里，不随上下文覆盖）",
+    ),
+    ToolGroup(
+        "task_status",
+        "任务状态与验收清单",
+        "声明当前任务状态、设置中断超时提醒并维护每次验收的通用标准清单",
+        "用 task_status_set / task_status_get 管理当前会话的任务状态（working=工作中、completed=已完成、interrupted=未完成而中断，必须写理由；标记为未完成而中断超过设定时长后系统会自动发一次提醒复核），并配合 task_checklist_list / task_checklist_add / task_checklist_update / task_checklist_remove 维护本会话的验收标准清单（是每次验收都要核对的通用标准，不是某个任务的步骤，不要每个任务另写一遍；默认含不可删改的信息真实性核对；每次把任务设为 completed 都必须通过 checklist_completions 把每一条重新说明一遍，漏答或留空会被拒绝）",
+    ),
+    ToolGroup(
+        "schedules",
+        "定时唤醒",
+        "创建、查看和管理持久化定时任务，到点自动唤醒会话",
+        "用 schedule_add / schedule_list / schedule_change 定时唤醒会话（支持每天固定时刻、固定间隔和一次性延时，保存在 runner 里，重启后也有效且不阻塞主会话；需要定时提醒时优先使用）",
+    ),
+    ToolGroup(
+        "nodes",
+        "本地电脑节点",
+        "在用户临时绑定的个人电脑上受控执行命令和互传大文件",
+        "当用户把自己的本地电脑节点绑定到本会话时，通过 node_info / node_exec / node_push / node_pull 在该电脑上执行命令和互传文件",
+    ),
+)
+TOOL_GROUPS_BY_ID = {g.id: g for g in TOOL_GROUPS}
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 MIN_PREFIX = 6
@@ -168,6 +226,8 @@ class Tool:
     run: Callable[[Call, dict[str, Any]], Awaitable[str]]
     required: tuple[str, ...] = ()
     read_only: bool = False
+    group: str = ""
+    label: str = ""
 
     def spec(self) -> dict[str, Any]:
         return {"name": self.name, "description": self.description,
@@ -1395,7 +1455,7 @@ TOOLS: list[Tool] = [
          "列出各个工具（harness）当前可用的模型 ID 和默认模型，给 subagent_start / session_new 的 model 参数用。"
          "不写 harness 就列出全部。",
          {"harness": {"type": "string", "enum": list(HARNESS_IDS), "description": "只看这个工具的（可选）"}},
-         model_list, read_only=True),
+         model_list, read_only=True, group="models", label="列出可用模型"),
     Tool("subagent_start",
          "开一个子代理：用指定的工具（claude=Claude Code、codex、dsh=DeepSeek Harness、gemini=Gemini CLI、antigravity）"
          "开一个会话替你做一件事，等它这一轮做完把回复交给你。它显示在你的子代理列表里，权限和你一样宽松。"
@@ -1407,18 +1467,18 @@ TOOLS: list[Tool] = [
           "effort": _EFFORT,
           "directory": {"type": "string", "description": "工作目录（默认是你的）"},
           "wait": {"type": "boolean", "description": "是否等它做完（默认 true）"}},
-         subagent_start, required=("task",)),
+         subagent_start, required=("task",), group="subagents", label="启动子代理"),
     Tool("subagent_send", "给你用 subagent_start 开的子代理发一条消息（接着交流），等它这一轮做完把回复交给你（规则同 subagent_start）。",
          {"agent_id": {"type": "string", "description": "subagent_start 返回的 agent_id"},
           "message": {"type": "string"}, "wait": {"type": "boolean", "description": "是否等它做完（默认 true）"}},
-         subagent_send, required=("agent_id", "message")),
+         subagent_send, required=("agent_id", "message"), group="subagents", label="向子代理发消息"),
     Tool("send_file",
          "把文件发给用户：图片、PDF、文档、表格、任何文件都行，会显示在用户的对话里（图片直接显示，其他文件可以点开查看或下载）。"
          "想让用户看一个文件时用它，不要只在回复里写路径或 file:// 链接。",
          {"path": {"type": "string", "description": "文件路径（相对路径按你的工作目录算）"},
           "paths": {"type": "array", "items": {"type": "string"}, "description": "一次发多个文件时用"},
           "caption": {"type": "string", "description": "附一句说明（可选）"}},
-         send_file),
+         send_file, group="files", label="发送文件给用户"),
     Tool("note_write",
          "给用户写一条便签：持续显示在网页顶栏的浮动便签小窗口里，不会随聊天滚走或被后续上下文覆盖。"
          "适合放需要用户反复对照看的短信息（例如待选项、重要结论、操作步骤、端口/命令备忘等），可以建多条，每条建议精炼在几百字以内。"
@@ -1427,12 +1487,12 @@ TOOLS: list[Tool] = [
           "title": {"type": "string", "description": "便签标题（可选，简短概括主题）"},
           "id": {"type": "string", "description": "要更新的已有便签 ID；不传则新建一条"},
           "color": {"type": "string", "enum": list(NOTE_COLORS), "description": "色标（默认 amber；amber=重点，sage=完成/参考，slate=参数/信息，rose=注意/警告）"}},
-         note_write, required=("content",)),
+         note_write, required=("content",), group="notes", label="新建或更新便签"),
     Tool("note_list", "列出当前会话写给用户的便签（all 为真时列出所有会话的便签），含 ID、标题和内容。",
-         {"all": {"type": "boolean"}}, note_list, read_only=True),
+         {"all": {"type": "boolean"}}, note_list, read_only=True, group="notes", label="列出便签"),
     Tool("note_delete", "删除一条不再需要给用户展示的便签。",
          {"id": {"type": "string", "description": "note_write 或 note_list 返回的便签 ID"}},
-         note_delete, required=("id",)),
+         note_delete, required=("id",), group="notes", label="删除便签"),
     Tool("task_status_set",
          "设置当前会话的任务状态：working（工作中）、completed（已完成）或 interrupted（未完成而中断），必须填写理由。"
          "每次将状态设为 completed（已完成），都必须通过 checklist_completions 把验收标准清单里的每一条重新说明一遍：这一次的成果是怎样满足它的、证据是什么；"
@@ -1453,55 +1513,55 @@ TOOLS: list[Tool] = [
                   "required": ["id", "how"],
               },
           }},
-         task_status_set, required=("status", "reason")),
+         task_status_set, required=("status", "reason"), group="task_status", label="设置任务状态"),
     Tool("task_status_get",
          "查看当前会话（或指定会话）的任务状态、理由、checklist 完成说明及更新时间。",
          {"session_id": {**_SESSION_ID, "description": "查看别的会话时写它的 ID；不写就是你自己"}},
-         task_status_get, read_only=True),
+         task_status_get, read_only=True, group="task_status", label="查看任务状态"),
     Tool("task_checklist_list",
          "查看当前会话（或指定会话）的验收标准清单：每次把任务标为已完成都要逐条核对的通用标准（默认含不可删改的「信息真实性核对」）。",
          {"session_id": {**_SESSION_ID, "description": "查看别的会话时写它的 ID；不写就是你自己"}},
-         task_checklist_list, read_only=True),
+         task_checklist_list, read_only=True, group="task_status", label="查看验收清单"),
     Tool("task_checklist_add",
          "新增一条验收标准。它是通用标准：此后每一次把任务标为已完成都要核对它，所以只写值得每次都检查的要求"
          "（例如「界面改动在浏览器里实测过」），不要写只属于某个任务的步骤或待办（那些写在 reason 和工作记录里）。",
          {"title": {"type": "string", "description": "标准的名称（简短明确）"},
           "description": {"type": "string", "description": "具体要求：怎样算满足（可选）"},
           "id": {"type": "string", "description": "自定义项目 ID（可选，仅限字母数字下划线短横线；不填自动生成如 c1、c2）"}},
-         task_checklist_add, required=("title",)),
+         task_checklist_add, required=("title",), group="task_status", label="新增验收标准"),
     Tool("task_checklist_update",
          "修改一条自己加的验收标准（按 id 改名称或要求；默认标准不能修改）。",
          {"id": {"type": "string", "description": "验收标准 ID（来自 task_checklist_list）"},
           "title": {"type": "string", "description": "新的标题（可选）"},
           "description": {"type": "string", "description": "新的具体标准或要求（可选）"}},
-         task_checklist_update, required=("id",)),
+         task_checklist_update, required=("id",), group="task_status", label="修改验收标准"),
     Tool("task_checklist_remove",
          "删除一条自己加的、不再适合作为通用标准的验收标准（默认标准不能删除）。不要为了通过某一次验收而删除标准。",
          {"id": {"type": "string", "description": "验收标准 ID（来自 task_checklist_list）"}},
-         task_checklist_remove, required=("id",)),
+         task_checklist_remove, required=("id",), group="task_status", label="删除验收标准"),
     Tool("node_info",
          "查看当前会话绑定了哪些在线的本地电脑节点（OS、允许目录白名单、权限模式、备注）。"
          "本地电脑与服务器环境不同且用户可随时断开；未绑定时无法操控用户电脑。",
-         {}, node_info, read_only=True),
+         {}, node_info, read_only=True, group="nodes", label="查看本地电脑状态"),
     Tool("node_exec",
          "在当前会话绑定的本地电脑节点上执行命令（工作目录必须在节点允许的白名单目录内；受权限模式与风险检查约束，高风险或 ask 模式下会等用户审批）。",
          {"command": {"type": "string", "description": "要在本地电脑执行的命令"},
           "cwd": {"type": "string", "description": "本地电脑上的工作目录（不填默认使用节点第一个允许目录）"},
           "timeout": {"type": "integer", "description": "超时秒数（默认 120，最大 600）"},
           "node": {"type": "string", "description": "当绑定了多个节点时，指定节点名或 ID 前缀"}},
-         node_exec, required=("command",)),
+         node_exec, required=("command",), group="nodes", label="在本地电脑执行命令"),
     Tool("node_push",
          "把 Riesz Manager 服务器上的文件推送到当前会话绑定的本地电脑节点（支持大文件流式传输与 SHA-256 校验，目标路径须在节点允许目录内）。",
          {"server_path": {"type": "string", "description": "服务器上的源文件路径（相对路径按当前会话工作目录算）"},
           "node_path": {"type": "string", "description": "本地电脑上的目标路径（绝对路径，或相对于节点首个允许目录的相对路径）"},
           "node": {"type": "string", "description": "当绑定了多个节点时，指定节点名或 ID 前缀"}},
-         node_push, required=("server_path", "node_path")),
+         node_push, required=("server_path", "node_path"), group="nodes", label="推送文件到本地电脑"),
     Tool("node_pull",
          "从当前会话绑定的本地电脑节点拉取文件（如截图、日志、构建产物）到服务器，返回服务器保存路径（随后可读取或用 send_file 发给用户）。",
          {"node_path": {"type": "string", "description": "本地电脑上的源文件路径（须在节点允许目录内）"},
           "server_path": {"type": "string", "description": "保存到服务器的路径（可选，不填则保存到临时拉取目录并返回完整路径）"},
           "node": {"type": "string", "description": "当绑定了多个节点时，指定节点名或 ID 前缀"}},
-         node_pull, required=("node_path",)),
+         node_pull, required=("node_path",), group="nodes", label="从本地电脑拉取文件"),
     Tool("schedule_add",
          "定时唤醒：到点时 Riesz Manager 给会话（默认是你自己所在的会话）发一条消息，会话没在运行就先启动它。"
          "定时保存在 Riesz Manager 里，重启、空闲关闭后都有效，且不阻塞主会话。at（每天几点）、every（每隔多久）和 after（多久后触发一次并自动删除）三选一。",
@@ -1515,13 +1575,13 @@ TOOLS: list[Tool] = [
           "name": {"type": "string", "description": "给这个定时起的名字"},
           "tz": {"type": "string", "description": "时区，如 America/New_York（默认机器的时区）"},
           "session_id": {**_SESSION_ID, "description": "唤醒别的会话时写它的 ID；不写就是你自己"}},
-         schedule_add, required=("message",)),
+         schedule_add, required=("message",), group="schedules", label="创建定时唤醒"),
     Tool("schedule_list", "列出你所在会话的定时（all 为真时列出所有会话的）。",
-         {"all": {"type": "boolean"}}, schedule_list, read_only=True),
+         {"all": {"type": "boolean"}}, schedule_list, read_only=True, group="schedules", label="列出定时唤醒"),
     Tool("schedule_change", "暂停（pause）、恢复（resume）、立即触发一次（run）或删除（remove）一个定时。",
          {"id": {"type": "string", "description": "schedule_list 列出的定时 ID"},
           "action": {"type": "string", "enum": list(SCHEDULE_ACTIONS)}},
-         schedule_change, required=("id", "action")),
+         schedule_change, required=("id", "action"), group="schedules", label="修改或删除定时"),
     Tool("session_list",
          "列出正在运行或设为常驻的会话（all 为真时列出最近的所有会话），包括用的是哪个工具。"
          "传 directory 或 query 时自动在全部历史会话中过滤（不含子代理）。",
@@ -1529,11 +1589,13 @@ TOOLS: list[Tool] = [
           "directory": {"type": "string", "description": "按工作目录过滤（支持绝对路径或目录子串，匹配该目录及子目录）"},
           "query": {"type": "string", "description": "按标题、目录、工具名或会话 ID 关键词过滤（不区分大小写）"},
           "limit": {"type": "integer", "description": "最多返回条数（默认 50，上限 200）"}},
-         session_list, read_only=True),
+         session_list, read_only=True, group="sessions", label="列出会话"),
     Tool("session_send", "给另一个会话发一条消息（它没在运行会先启动）。不等回复；之后用 session_reply 查看。",
-         {"session_id": _SESSION_ID, "message": {"type": "string"}}, session_send, required=("session_id", "message")),
+         {"session_id": _SESSION_ID, "message": {"type": "string"}}, session_send, required=("session_id", "message"),
+         group="sessions", label="向其他会话发消息"),
     Tool("session_reply", "查看另一个会话的状态和它最后一条回复。",
-         {"session_id": _SESSION_ID}, session_reply, required=("session_id",), read_only=True),
+         {"session_id": _SESSION_ID}, session_reply, required=("session_id",), read_only=True,
+         group="sessions", label="查看其他会话回复"),
     Tool("session_new", "开一个独立的新会话（和用户在网页上开的一样，显示在会话列表里，不是你的子代理），发给它第一条消息。"
                         "要别的工具替你做事并把结果交回来，用 subagent_start。",
          {"message": {"type": "string", "description": "第一条消息"},
@@ -1543,13 +1605,33 @@ TOOLS: list[Tool] = [
           "model": {"type": "string", "description": "模型 ID，用 model_list 查；不确定就不写（用默认模型），不要猜"},
           "effort": _EFFORT,
           "keep_running": {"type": "boolean", "description": "设为常驻（空闲时不关闭）"}},
-         session_new, required=("message",)),
+         session_new, required=("message",), group="sessions", label="开启独立新会话"),
 ]
 BY_NAME = {t.name: t for t in TOOLS}
 
 
-def listing() -> dict[str, Any]:
-    return {"name": SERVER_NAME, "instructions": INSTRUCTIONS, "tools": [t.spec() for t in TOOLS]}
+def build_instructions(enabled_tools: list[Tool], *, browser_enabled: bool = True) -> str:
+    """Assemble MCP instructions mentioning only currently enabled tool groups."""
+    active_groups = {t.group for t in enabled_tools}
+    parts = [g.instruction for g in TOOL_GROUPS if g.id in active_groups]
+    body = BASE_INSTRUCTION
+    if parts:
+        body += "这里的工具可以：" + "；".join(parts) + "。"
+    if browser_enabled:
+        body += BROWSER_INSTRUCTION
+    return body
+
+
+INSTRUCTIONS = build_instructions(TOOLS, browser_enabled=True)
+
+
+def listing(tool_settings: Any = None, *, browser_enabled: bool = True) -> dict[str, Any]:
+    enabled = [t for t in TOOLS if tool_settings is None or tool_settings.is_tool_enabled(t.name)]
+    return {
+        "name": SERVER_NAME,
+        "instructions": build_instructions(enabled, browser_enabled=browser_enabled),
+        "tools": [t.spec() for t in enabled],
+    }
 
 
 async def run(hub: Hub, session_id: str, name: str, args: Any, *,
@@ -1559,6 +1641,9 @@ async def run(hub: Hub, session_id: str, name: str, args: Any, *,
     try:
         if tool is None:
             raise ToolError(f"没有这个工具：{name}")
+        settings = getattr(hub, "tool_settings", None)
+        if settings is not None and not settings.is_tool_enabled(name):
+            raise ToolError(f"工具 {name} 已在 Riesz Manager 设置中被关闭")
         if not isinstance(args, dict):
             raise ToolError("参数要是一个对象")
         missing = [k for k in tool.required if args.get(k) in (None, "")]

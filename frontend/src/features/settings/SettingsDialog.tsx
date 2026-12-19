@@ -12,6 +12,7 @@ import { ApiKeysSection } from "./ApiKeys";
 import { DshProvidersPage } from "./DshProviders";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PushSetting } from "./PushSetting";
+import { ToolsSettings } from "./ToolsSettings";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
@@ -322,7 +323,7 @@ export function SettingsDialog() {
   }, [open, forced, reload]);
 
   const visible = open || forced;
-  const activeTab = forced ? 2 : tab;
+  const activeTab = forced ? 3 : tab;
   const dshOpen = showDshProviders && activeTab === 1 && !forced;
   const dshBusy = dshOpen && apiBackBlocked;
   useEffect(() => {
@@ -381,9 +382,10 @@ export function SettingsDialog() {
           : <IconButton size="small" onClick={requestCloseSettings} aria-label="关闭" disabled={dshBusy}><X size={18} /></IconButton>}
       </div>
       {!forced && !dshOpen && (
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: "1px solid var(--line)" }}>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" sx={{ px: 2, borderBottom: "1px solid var(--line)" }}>
           <Tab label="通用" />
           <Tab label="模型 API" />
+          <Tab label="工具" />
           <Tab label="安全" />
           <Tab label="设备" />
         </Tabs>
@@ -393,9 +395,10 @@ export function SettingsDialog() {
         {activeTab === 1 && (dshOpen
           ? <DshProvidersPage onBackBlockedChange={setApiBackBlocked} onDirtyChange={setApiDirty} />
           : <ApiKeysSection onOpenDshProviders={() => setShowDshProviders(true)} />)}
-        {activeTab === 2 && data && <TotpSection data={data} reload={reload} />}
-        {activeTab === 3 && data && <DevicesSection data={data} reload={reload} />}
-        {(activeTab === 2 || activeTab === 3) && !data && (
+        {activeTab === 2 && <ToolsSettings />}
+        {activeTab === 3 && data && <TotpSection data={data} reload={reload} />}
+        {activeTab === 4 && data && <DevicesSection data={data} reload={reload} />}
+        {(activeTab === 3 || activeTab === 4) && !data && (
           <div className="rz-center">
             {loadFailed ? <Button variant="outlined" size="small" onClick={reload}>重试</Button> : <LoaderCircle size={20} className="spin" />}
           </div>
