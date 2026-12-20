@@ -223,10 +223,10 @@ class Hub:
         return {sid for sid, p in self.hosted.items() if p.alive and p.working} | set(self.harnesses.working_ids(include_crons=False))
 
     async def close(self) -> None:
-        if not self.reload_ready.is_set():
-            # Refresh working.json right before stopping so sessions that finished within the
-            # last snapshot interval are not falsely marked interrupted on next startup.
-            self._save_working(self._current_working())
+        # Refresh working.json right before stopping. During a graceful reload this is normally empty,
+        # but re-checking here also catches any session that started working in the narrow window
+        # between reload_ready.set() and close(), so it still auto-resumes after exec.
+        self._save_working(self._current_working())
         self.closing = True
         for task in self._tasks:
             task.cancel()

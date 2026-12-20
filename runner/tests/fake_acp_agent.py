@@ -289,6 +289,30 @@ def prompt(rid, p):
         update(sid, {"sessionUpdate": "usage_update", "used": 1200, "size": 1000000})
         send({"id": rid, "result": {"stopReason": "end_turn"}})
         return
+    elif text == "held_bg_long_think":
+        # Background command finishes and triggers a reactive wake-up whose tool-call generation stays silent
+        # longer than `autonomous_quiet` while `session/prompt` stays open.
+        update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 1000000})
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "hb1", "title": "dotnet build", "kind": "execute",
+                     "status": "in_progress"})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "bg started"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1100, "size": 1000000})
+        cancelled.wait(0.4)
+        if cancelled.is_set():
+            cancelled.clear()
+            send({"id": rid, "result": {"stopReason": "cancelled"}})
+            return
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "hb1", "status": "completed"})
+        update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "planning large edit"}})
+        cancelled.wait(0.7)
+        if cancelled.is_set():
+            cancelled.clear()
+            send({"id": rid, "result": {"stopReason": "cancelled"}})
+            return
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "large edit done"}})
+        update(sid, {"sessionUpdate": "usage_update", "used": 1500, "size": 1000000})
+        send({"id": rid, "result": {"stopReason": "end_turn"}})
+        return
     elif text == "held_cron":
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": "hc1", "title": "Run schedule", "kind": "other",
                      "status": "in_progress", "rawInput": {"CronExpression": "*/30 * * * *", "Prompt": "poll"}})

@@ -262,7 +262,11 @@ class AcpDriver(Driver):
     default_modes: list[Mode] = []
     # Work the agent starts by itself (a background task finished, its own timer fired) counts as a turn of
     # its own until its updates have stopped for this long.
-    autonomous_quiet = 30.0
+    autonomous_quiet = 90.0
+    # When a background `session/prompt` RPC is still open (Antigravity holds it open through the entire
+    # reactive wake-up turn, including long thinking or large tool-call argument generation with no interim
+    # ACP chunks), keep the autonomous turn alive up to this longer silence cap until the RPC finishes or settles.
+    autonomous_bg_quiet = 600.0
     # Some ACP agents (e.g. Antigravity) keep `session/prompt` open while background tasks/timers/subagents
     # are still running, even after the foreground reply has finished and the agent is ready for new prompts.
     # When set, a quiet `usage_update` with open background tasks settles the foreground turn after this delay.
@@ -723,8 +727,10 @@ class AcpDriver(Driver):
             # Waiting for a user permission/question response is synchronous: never time out the turn while open.
             if self.permissions:
                 self._last_update = time.monotonic()
-            elif time.monotonic() - self._last_update >= self.autonomous_quiet:
-                break
+            else:
+                quiet_limit = self.autonomous_bg_quiet if self._bg_prompts else self.autonomous_quiet
+                if time.monotonic() - self._last_update >= quiet_limit:
+                    break
             wait_s = min(2.0, self.autonomous_quiet / 2)
             waiters = [asyncio.create_task(ev.wait()) for ev in (cancel_ev, done_ev) if ev is not None]
             if waiters:

@@ -41,7 +41,9 @@ BG_TASK_START_RE = re.compile(
 BG_TASK_DESC_RE = re.compile(r"^Task Description:\s*(.+)$", re.M)
 BG_TASK_DONE_RE = re.compile(r'Task id "([^"]+)" (?:finished|was canceled|stopped)')
 BG_TASK_RESET_MARKER = "All your subagents and background tasks have been stopped"
-WAKEUP_GRACE_SECONDS = 30.0
+# Protect reactive wake-up turns (after a background command, timer, or subagent message) while the model
+# thinks and generates tool-call arguments before the first ACP update or PLANNER_RESPONSE lands on disk.
+WAKEUP_GRACE_SECONDS = 180.0
 BG_SCHEDULE_DESC_RE = re.compile(r"Task Description:\s*(Timer|Cron):\s*([^\n]+)")
 # The description's own words: "Timer: 3m 35s, Prompt: ..." / "Cron: */5 * * * *, Prompt: ...".
 SCHEDULE_DESC_PARTS_RE = re.compile(r"^(?P<when>.*?)(?:,\s*Prompt:\s*(?P<prompt>[\s\S]*))?$")
@@ -429,6 +431,9 @@ class AgySubagentStore:
                         woke = True
                     idx.open_bg_descs.pop(sender, None)
                     idx.open_schedules.pop(sender, None)
+                elif sender in idx.children:
+                    # A built-in subagent replied to the parent session and is waking it up.
+                    woke = True
             if BG_TASK_RESET_MARKER in content:
                 idx.open_bg_tasks.clear()
                 idx.open_bg_descs.clear()

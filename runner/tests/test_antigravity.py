@@ -446,6 +446,41 @@ class QueueAndInterruptTest(unittest.IsolatedAsyncioTestCase):
         notices = [it["text"] for it in driver.items.items if it.get("kind") == "notice"]
         self.assertTrue(any("取消了 2 条" in n for n in notices), notices)
 
+    async def test_autonomous_wakeup_with_open_bg_prompt_survives_long_silent_generation(self):
+        env = {**os.environ, "FAKE_ACP_MODES": "agy"}
+        driver = AntigravityDriver(agy=AGENT, cwd=tempfile.mkdtemp(), sink=Events(), env=env, mode="rz-bypass")
+        driver.background_prompt_settle = 0.15
+        driver.autonomous_quiet = 0.2
+        driver.autonomous_bg_quiet = 5.0
+        self.addAsyncCleanup(driver.stop)
+        await driver.start()
+
+        await driver.send("held_bg_long_think", uuid="u-bg-1")
+        deadline = time.time() + 10
+        # Wait for foreground turn to settle while bg prompt remains open.
+        while len(driver.sink.of("result")) < 1:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        self.assertFalse(driver.busy)
+        self.assertTrue(driver._bg_prompts)
+
+        # Wait for reactive wake-up to enter autonomous mode.
+        while not driver._autonomous:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        # Sleep past autonomous_quiet (0.2s): open _bg_prompts must keep the turn busy.
+        await asyncio.sleep(0.45)
+        self.assertTrue(driver.busy)
+        self.assertTrue(driver._autonomous)
+        self.assertEqual(len(driver.sink.of("result")), 1)
+
+        # Once the RPC completes, the autonomous turn finishes cleanly with the final text.
+        while len(driver.sink.of("result")) < 2:
+            self.assertLess(time.time(), deadline)
+            await asyncio.sleep(0.02)
+        self.assertFalse(driver.busy)
+        self.assertEqual(driver.last_assistant_text(), "large edit done")
+
 
 class SteerTest(unittest.IsolatedAsyncioTestCase):
     async def test_mid_turn_steer_and_double_steer_do_not_finish_early(self):

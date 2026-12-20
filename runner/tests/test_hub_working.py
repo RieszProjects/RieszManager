@@ -67,7 +67,18 @@ class HubWorkingSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(json.loads(hub._working_file.read_text())["sessions"], ["sess-2"])
 
-    async def test_close_during_graceful_reload_keeps_working_empty(self) -> None:
+    async def test_close_during_graceful_reload_keeps_working_empty_when_idle(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            hub = _make_stub_hub(tmp, [])
+            hub._save_working(set())
+            hub.reload_ready.set()
+
+            await hub.close()
+
+            self.assertEqual(json.loads(hub._working_file.read_text())["sessions"], [])
+
+    async def test_close_during_graceful_reload_saves_session_that_started_in_race_window(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             hub = _make_stub_hub(tmp, ["sess-3"])
@@ -76,7 +87,7 @@ class HubWorkingSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
             await hub.close()
 
-            self.assertEqual(json.loads(hub._working_file.read_text())["sessions"], [])
+            self.assertEqual(json.loads(hub._working_file.read_text())["sessions"], ["sess-3"])
 
     def test_mark_interrupted_notifies_idle_parent_of_interrupted_subagent(self) -> None:
         from riesz_runner.session_prefs import SessionPrefs

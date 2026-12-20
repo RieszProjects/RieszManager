@@ -448,6 +448,54 @@ class AgyTimerBookkeepingTest(unittest.TestCase):
             self.assertTrue(store.has_active_work(self.PARENT, parent_alive=True, started_at=now - 60, include_crons=True))
             self.assertFalse(store.has_active_work(self.PARENT, parent_alive=True, started_at=now - 60, include_crons=False))
 
+    def test_bg_completion_and_subagent_reply_arm_extended_wakeup_grace(self) -> None:
+        from riesz_runner.agy_subagents import WAKEUP_GRACE_SECONDS
+
+        self.assertGreaterEqual(WAKEUP_GRACE_SECONDS, 180.0)
+        with tempfile.TemporaryDirectory() as td:
+            brain = Path(td)
+            parent = "11111111-1111-4111-8111-111111111111"
+            child = "22222222-2222-4222-8222-222222222222"
+            p_log = brain / parent / ".system_generated" / "logs" / "transcript.jsonl"
+            c_log = brain / child / ".system_generated" / "logs" / "transcript.jsonl"
+            now = time.time()
+            # 1) Background command finished 60s ago (> old 30s grace, < 180s grace) and parent is still generating.
+            _write_jsonl(p_log, [
+                {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso(now - 120),
+                 "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"dotnet build"'}}]},
+                {"type": "GENERIC", "status": "RUNNING", "created_at": _iso(now - 119),
+                 "content": f"Tool is running as a background task with task id: {parent}/task-1\n"
+                            "Task Description: dotnet build\n"},
+                {"type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": _iso(now - 60),
+                 "content": f'<SYSTEM_MESSAGE>\n[Message] sender={parent}/task-1 content=Task id "{parent}/task-1" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>'},
+            ])
+            store = AgySubagentStore(brain)
+            self.assertTrue(store.has_active_work(parent, parent_alive=True, started_at=now - 200, include_crons=False))
+            self.assertEqual(store._parents[parent].open_bg_tasks, {})
+
+            # 2) Parent finishes that response, spawns a subagent that replies and completes -> grace arms again.
+            _write_jsonl(c_log, [
+                {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso(now - 30), "content": "done"},
+            ])
+            with p_log.open("a", encoding="utf-8") as fh:
+                for row in [
+                    {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso(now - 50),
+                     "tool_calls": [{"name": "invoke_subagent", "args": {"Role": '"Reviewer"', "Prompt": '"check"'}}]},
+                    {"type": "GENERIC", "status": "DONE", "created_at": _iso(now - 49),
+                     "content": "Created the following subagent:\n"
+                                + json.dumps({"conversationId": child, "logAbsoluteUri": f"file://{c_log}"})},
+                    {"type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": _iso(now - 25),
+                     "content": f"<SYSTEM_MESSAGE>\n[Message] timestamp={_iso(now - 25)} sender={child} priority=MESSAGE_PRIORITY_HIGH content=Subagent finished\n</SYSTEM_MESSAGE>"},
+                ]:
+                    fh.write(json.dumps(row) + "\n")
+            self.assertFalse(store.list(parent, parent_alive=True)[0]["running"])
+            self.assertTrue(store.has_active_work(parent, parent_alive=True, started_at=now - 200, include_crons=False))
+
+            # 3) Once parent's PLANNER_RESPONSE lands, grace clears.
+            with p_log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": _iso(now - 5), "content": "all set"}) + "\n")
+            self.assertFalse(store.has_active_work(parent, parent_alive=True, started_at=now - 200, include_crons=False))
+
     def test_hydrate_user_images_and_serve_isolation(self) -> None:
         from types import SimpleNamespace
         from riesz_runner.server import _allowed_image_file
