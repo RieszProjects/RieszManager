@@ -101,6 +101,31 @@ class GeminiDriverTest(unittest.IsolatedAsyncioTestCase):
         tool = next(b for i in self.driver.items.items for b in i.get("blocks") or () if b["type"] == "tool")
         self.assertTrue(tool["result"]["isError"])
 
+    async def test_ephemeral_permission_id_is_not_promoted_to_background_task(self):
+        self.events.on_permission = lambda driver, req: driver.answer_permission(req["requestId"], allow=True)
+        await self.driver.send("perm_separate_id")
+        await self.results(1)
+        self.assertEqual(self.texts(), ["separate proceed_once"])
+        self.assertEqual(self.driver.tasks, {})
+        self.assertEqual(self.driver.snapshot()["tasks"], [])
+        self.assertEqual(self.driver._open, {})
+        self.assertEqual(self.driver._permission_calls, {})
+        tools = [b for i in self.driver.items.items for b in i.get("blocks") or () if b["type"] == "tool"]
+        self.assertEqual([t["id"] for t in tools], ["real_call_1"])
+        self.assertEqual(tools[0]["result"]["text"], "hi")
+
+    async def test_permission_metadata_merges_into_later_same_id_update(self):
+        self.events.on_permission = lambda driver, req: driver.answer_permission(req["requestId"], allow=True)
+        await self.driver.send("perm_before_update")
+        await self.results(1)
+        self.assertEqual(self.texts(), ["later proceed_once"])
+        self.assertEqual(self.driver.tasks, {})
+        tools = [b for i in self.driver.items.items for b in i.get("blocks") or () if b["type"] == "tool"]
+        self.assertEqual([t["id"] for t in tools], ["t_later"])
+        self.assertEqual(tools[0]["name"], "Edit")
+        self.assertEqual(tools[0]["input"]["new_string"], "new\n")
+        self.assertEqual(tools[0]["result"]["text"], "saved")
+
     async def test_interrupt_and_queue(self):
         await self.driver.send("wait")
         await asyncio.sleep(0.3)

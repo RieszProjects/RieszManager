@@ -297,6 +297,7 @@ class AcpDriver(Driver):
         self._autonomous_cancel: asyncio.Event | None = None
         self._autonomous_done: asyncio.Event | None = None
         self._elicitation_answers: dict[str, dict[str, str]] = {}  # toolCallId -> {question: formatted answer}
+        self._permission_calls: dict[str, dict[str, Any]] = {}     # toolCallId from request_permission awaiting a real tool_call
         self._seeded_user_images: list[tuple[str, list[dict[str, Any]]]] = []
 
     def seed_user_images(self, entries: list[tuple[str, list[dict[str, Any]]]]) -> None:
@@ -459,6 +460,7 @@ class AcpDriver(Driver):
         self.exit_code = code
         had_work = bool(self._queue or self.tasks)
         self._open.clear()
+        self._permission_calls.clear()
         self.tasks.clear()                              # background calls end with the process
         self._autonomous = False
         if self._autonomous_done is not None:
@@ -632,6 +634,7 @@ class AcpDriver(Driver):
             return
         self._active_turn_token = None
         self._close_current()
+        self._prune_permission_calls()
         cancelled = stop_reason == "cancelled"
         if cancelled:
             self._open.clear()
@@ -747,6 +750,7 @@ class AcpDriver(Driver):
         self._autonomous_done = None
         self._cancel_settle()
         self._close_current()
+        self._prune_permission_calls()
         if interrupted:
             self._open.clear()
             self.mark_unfinished_tools("interrupted")
@@ -844,8 +848,17 @@ class AcpDriver(Driver):
         blocks[-1]["text"] += text
         self.items.touch(item["key"])
 
-    def _tool(self, call: dict[str, Any]) -> None:
+    def _prune_permission_calls(self) -> None:
+        """Drop stashed permission metadata not tied to a still-pending permission prompt."""
+        active = {str(p.entry.get("toolUseId")) for p in self.permissions.values() if p.entry.get("toolUseId")}
+        for tid in [k for k in self._permission_calls if k not in active]:
+            self._permission_calls.pop(tid, None)
+
+    def _tool(self, call: dict[str, Any], *, track_open: bool = True) -> None:
         tid = str(call.get("toolCallId") or uuidlib.uuid4().hex)
+        stashed = self._permission_calls.pop(tid, None)
+        if stashed is not None and self.items.tool_block(tid) is None:
+            self._tool({**stashed, "status": None}, track_open=False)
         found = self.items.tool_block(tid)
         if found is None:
             name, inp = tool_input(call)
@@ -868,7 +881,7 @@ class AcpDriver(Driver):
             if self.tasks.pop(tid, None) is not None:
                 self.last_task_event = time.monotonic()
                 asyncio.get_running_loop().create_task(self.emit_state())    # a background call finished
-        elif not self._loading and block.get("result") is None:
+        elif track_open and not self._loading and block.get("result") is None:
             self._open.setdefault(tid, time.time())
         self.items.touch(item["key"])
 
@@ -997,7 +1010,14 @@ class AcpDriver(Driver):
             return {"action": "accept", "content": content}
         if method == "session/request_permission":
             call = p.get("toolCall") or {}
-            self._tool({**call, "status": None})
+            tid = str(call.get("toolCallId") or "")
+            if tid and self.items.tool_block(tid) is not None:
+                # Enrich an already-announced tool call without marking a permission prompt as open.
+                self._tool({**call, "status": None}, track_open=False)
+            elif tid:
+                # Hold permission metadata until a real tool_call/tool_call_update arrives for this ID:
+                # agents that use an ephemeral permission ID never send a completion update for it.
+                self._permission_calls[tid] = dict(call)
             name, inp = tool_input(call)
             options = [o for o in p.get("options") or () if isinstance(o, dict)]
             request_id = f"acp-{uuidlib.uuid4().hex[:12]}"

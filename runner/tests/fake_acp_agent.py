@@ -172,6 +172,36 @@ def prompt(rid, p):
                      "status": "completed" if chosen.startswith("proceed") else "failed",
                      "content": [{"type": "content", "content": {"type": "text", "text": f"chose {chosen}"}}]})
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"done {chosen}"}})
+    elif text == "perm_separate_id":
+        # Some ACP agents use an ephemeral permission ID (e.g. perm_<hex>) in
+        # session/request_permission and a separate toolCallId for the actual tool_call.
+        perm_call = {"toolCallId": "perm_deadbeef", "title": "Bash echo hi", "kind": "execute",
+                     "rawInput": {"command": "echo hi"}}
+        answer = ask({"sessionId": sid, "toolCall": perm_call, "options": [
+            {"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "cancel", "name": "Reject", "kind": "reject_once"}]})
+        outcome = answer["outcome"]
+        chosen = outcome.get("optionId", outcome["outcome"])
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "real_call_1", "title": "echo hi",
+                     "kind": "execute", "status": "in_progress", "rawInput": {"command": "echo hi"}})
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "real_call_1",
+                     "status": "completed" if chosen.startswith("proceed") else "failed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "hi"}}]})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"separate {chosen}"}})
+    elif text == "perm_before_update":
+        # Agent sends rich tool details only in request_permission, then completes the same ID via tool_call_update.
+        perm_call = {"toolCallId": "t_later", "title": "WriteFile later.txt", "kind": "edit",
+                     "content": [{"type": "diff", "path": "/w/later.txt", "oldText": "old\n", "newText": "new\n"}],
+                     "locations": [{"path": "/w/later.txt"}]}
+        answer = ask({"sessionId": sid, "toolCall": perm_call, "options": [
+            {"optionId": "proceed_once", "name": "Allow", "kind": "allow_once"},
+            {"optionId": "cancel", "name": "Reject", "kind": "reject_once"}]})
+        outcome = answer["outcome"]
+        chosen = outcome.get("optionId", outcome["outcome"])
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t_later",
+                     "status": "completed" if chosen.startswith("proceed") else "failed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "saved"}}]})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"later {chosen}"}})
     elif text == "question":
         call = {"toolCallId": "tq1", "name": "ask_question", "title": "Run ask_question", "kind": "other", "status": "in_progress",
                 "args": {"questions": [
