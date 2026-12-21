@@ -210,7 +210,7 @@ export interface CompactItem extends ItemBase {
   postTokens?: number | null;
 }
 export interface InterruptedItem extends ItemBase { kind: "interrupted"; forTool?: boolean }
-export interface TaskItem extends ItemBase { kind: "task"; taskId: string; status: string; summary: string }
+export interface TaskItem extends ItemBase { kind: "task"; taskId: string; status: string; summary: string; text?: string }
 
 export type Item =
   | UserItem

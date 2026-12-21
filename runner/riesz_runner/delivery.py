@@ -68,15 +68,18 @@ class Delivery:
         model: str | None = None,
         permission_mode: str | None = None,
         effort: str | None = None,
+        system: bool = True,
         _bypass_handoff: bool = False,
     ) -> dict[str, Any]:
         """Deliver a prompt. Returns {"uuid", "held": bool}."""
         options = {"model": model, "permission_mode": permission_mode, "effort": effort}
         if not _bypass_handoff:
             if session_id in self.hub._handing_off:
-                await self.hub.hold_during_handoff(session_id, message_uuid, text, attachments, options)
+                await self.hub.hold_during_handoff(session_id, message_uuid, text, attachments, {**options, "system": system})
                 return {"uuid": message_uuid, "held": True}
             session_id = self.hub.final_handoff_target(session_id)
+        if system:
+            self.hub.system_messages.prompt(session_id, message_uuid)
         await self.hub.clear_interrupted(session_id)  # the user has taken it up again
         if self.hub.harnesses.has(session_id):
             result = await self.hub.harnesses.send(session_id, text, attachments, message_uuid,
@@ -98,7 +101,10 @@ class Delivery:
         await self._write(proc, text, attachments, message_uuid)
         return {"uuid": message_uuid, "held": False}
 
-    async def send_new(self, proc: ClaudeProcess, text: str, attachments: list[dict[str, Any]], message_uuid: str) -> None:
+    async def send_new(self, proc: ClaudeProcess, text: str, attachments: list[dict[str, Any]], message_uuid: str,
+                       *, system: bool = True) -> None:
+        if system:
+            self.hub.system_messages.prompt(proc.session_id, message_uuid)
         await self._write(proc, text, attachments, message_uuid)
 
     async def takeover(self, session_id: str, **options: Any) -> ClaudeProcess:

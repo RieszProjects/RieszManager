@@ -421,6 +421,7 @@ class TranscriptView:
         origin_kind = origin.get("kind") if isinstance(origin, dict) else None
         if "<task-notification>" in text:
             item = self._base(rec, "task")
+            item["text"] = text
             item["taskId"] = (_tag(text, "task-id") or "").strip()
             item["status"] = (_tag(text, "status") or "").strip()
             item["summary"] = (_tag(text, "summary") or "").strip()

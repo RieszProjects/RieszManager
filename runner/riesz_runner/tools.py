@@ -174,7 +174,7 @@ class Api:
         async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(cfg.socket_path)),
                                          timeout=aiohttp.ClientTimeout(total=180)) as http:
             async with http.request(method, "http://runner" + path, json=body,
-                                    headers={"Authorization": f"Bearer {cfg.token}"}) as res:
+                                    headers={"Authorization": f"Bearer {cfg.token}", "X-Riesz-From": "mcp"}) as res:
                 data = await res.json(content_type=None)
                 if res.status >= 400:
                     raise ToolError((data or {}).get("error") or f"HTTP {res.status}")

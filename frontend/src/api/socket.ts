@@ -20,6 +20,7 @@ class EventSocket {
   private listeners = new Set<Listener>();
   private stateListeners = new Set<(state: "connecting" | "open" | "closed") => void>();
   private sessionRefs = new Map<string, number>();
+  private snapshots = new Map<string, number>();
   private wantGlobal = false;
   private retry = 0;
   private timer: number | null = null;
@@ -36,12 +37,14 @@ class EventSocket {
     this.connect();
     document.addEventListener("visibilitychange", this.onVisible);
     window.addEventListener("online", this.onVisible);
+    window.addEventListener("pageshow", this.onPageShow);
   }
 
   stop(): void {
     this.stopped = true;
     document.removeEventListener("visibilitychange", this.onVisible);
     window.removeEventListener("online", this.onVisible);
+    window.removeEventListener("pageshow", this.onPageShow);
     if (this.timer) window.clearTimeout(this.timer);
     this.clearTimers();
     this.ws?.close();
@@ -51,9 +54,15 @@ class EventSocket {
   private clearTimers(): void {
     if (this.pingTimer) window.clearInterval(this.pingTimer);
     if (this.probeTimer) window.clearTimeout(this.probeTimer);
+    for (const timer of this.snapshots.values()) window.clearTimeout(timer);
+    this.snapshots.clear();
     this.pingTimer = null;
     this.probeTimer = null;
   }
+
+  private onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) this.onVisible();
+  };
 
   private onVisible = () => {
     if (document.visibilityState !== "visible") return;
@@ -62,7 +71,11 @@ class EventSocket {
       this.retry = 0;
       if (this.timer) window.clearTimeout(this.timer);
       this.connect();
-    } else if (ws.readyState === WebSocket.OPEN && Date.now() - this.lastSeen > PROBE_AFTER_MS) {
+      return;
+    }
+    if (ws.readyState !== WebSocket.OPEN) return;
+    // A pong or a global event says nothing about the transcript missed while asleep.
+    if (Date.now() - this.lastSeen > PROBE_AFTER_MS) {
       // After the phone slept or the network changed the socket can stay OPEN without delivering anything.
       this.send({ op: "ping", t: Date.now() });
       if (this.probeTimer) window.clearTimeout(this.probeTimer);
@@ -74,6 +87,9 @@ class EventSocket {
           this.drop(ws);
         }
       }, PROBE_WAIT_MS);
+    }
+    for (const sid of this.sessionRefs.keys()) {
+      if (!this.snapshots.has(sid)) this.resubscribe(sid);
     }
   };
 
@@ -114,12 +130,13 @@ class EventSocket {
       if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) this.drop(ws);
     }, CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.clearTimers();
       this.retry = 0;
       this.lastSeen = Date.now();
       this.emitState("open");
       if (this.wantGlobal) this.send({ op: "sub_global" });
-      for (const sid of this.sessionRefs.keys()) this.send({ op: "sub", sessionId: sid });
+      for (const sid of this.sessionRefs.keys()) this.resubscribe(sid);
       if (this.presence) this.send({ op: "presence", ...this.presence });
       this.pingTimer = window.setInterval(() => {
         if (Date.now() - this.lastSeen > STALE_MS) this.drop(ws);
@@ -127,6 +144,7 @@ class EventSocket {
       }, PING_MS);
     };
     ws.onmessage = (msg) => {
+      if (this.ws !== ws) return;
       this.lastSeen = Date.now();
       let event: ServerEvent;
       try {
@@ -134,6 +152,7 @@ class EventSocket {
       } catch {
         return;
       }
+      if (event.ev === "snapshot") this.clearSnapshot(event.sessionId);
       for (const l of this.listeners) l(event);
     };
     ws.onclose = (ev) => this.closed(ws, ev.code);
@@ -173,11 +192,12 @@ class EventSocket {
     const count = this.sessionRefs.get(sessionId) ?? 0;
     this.sessionRefs.set(sessionId, count + 1);
     // Always ask for a snapshot: the caller may have lost its local copy.
-    this.send({ op: "sub", sessionId });
+    this.resubscribe(sessionId);
     return () => {
       const c = (this.sessionRefs.get(sessionId) ?? 1) - 1;
       if (c <= 0) {
         this.sessionRefs.delete(sessionId);
+        this.clearSnapshot(sessionId);
         this.send({ op: "unsub", sessionId });
       } else {
         this.sessionRefs.set(sessionId, c);
@@ -185,9 +205,25 @@ class EventSocket {
     };
   }
 
+  private clearSnapshot(sessionId: string): void {
+    window.clearTimeout(this.snapshots.get(sessionId));
+    this.snapshots.delete(sessionId);
+  }
+
   /** Force a fresh snapshot for a session (e.g. after a fork or a takeover). */
   resubscribe(sessionId: string): void {
-    if (this.sessionRefs.has(sessionId)) this.send({ op: "sub", sessionId });
+    const ws = this.ws;
+    if (!this.sessionRefs.has(sessionId) || ws?.readyState !== WebSocket.OPEN) return;
+    this.clearSnapshot(sessionId);
+    this.send({ op: "sub", sessionId });
+    // A subscription can stall even while unrelated events keep the heartbeat alive.
+    // Retry on the same connection first so a large snapshot can still finish.
+    this.snapshots.set(sessionId, window.setTimeout(() => {
+      this.send({ op: "sub", sessionId });
+      this.snapshots.set(sessionId, window.setTimeout(() => {
+        if (this.ws === ws) this.drop(ws);
+      }, STALE_MS));
+    }, CONNECT_TIMEOUT_MS));
   }
 }
 

@@ -340,7 +340,9 @@ async def session_items(request: web.Request) -> web.Response:
         b = int(before)
         items = [it for it in items if it["seq"] < b]
     page = items[-limit:]
-    return _json({"items": page, "hasMore": len(items) > len(page), "total": len(every)})
+    more = len(items) > len(page)
+    page = hub.system_messages.page(sid, page, more=more, before=int(before) if before is not None else None)
+    return _json({"items": page, "hasMore": more, "total": len(every)})
 
 
 def _allowed_image_file(hub: Hub, sid: str, path: Path) -> bool:
@@ -529,7 +531,7 @@ def _prompt(request: web.Request, body: dict[str, Any]) -> tuple[str, list[dict[
 
 async def _deliver_new(request: web.Request, proc: Any, body: dict[str, Any]) -> str:
     text, attachments, message_uuid = _prompt(request, body)
-    await request.app[DELIVERY].send_new(proc, text, attachments, message_uuid)
+    await request.app[DELIVERY].send_new(proc, text, attachments, message_uuid, system=request.headers.get("X-Riesz-From") == "mcp")
     return message_uuid
 
 
@@ -594,7 +596,7 @@ async def _create_harness_session(request: web.Request, cwd: str, harness: str, 
     message_uuid = None
     if body.get("text") or body.get("attachments"):
         text, attachments, message_uuid = _prompt(request, body)
-        await request.app[DELIVERY].send(sid, text, attachments, message_uuid)
+        await request.app[DELIVERY].send(sid, text, attachments, message_uuid, system=request.headers.get("X-Riesz-From") == "mcp")
     if body.get("keepAlive"):
         await hub.harnesses.set_keep_alive(sid, True)
     return _json({"sessionId": sid, "uuid": message_uuid, "state": hub.harnesses.state(sid)})
@@ -617,7 +619,7 @@ async def send_message(request: web.Request) -> web.Response:
         await hub.quota_fallback.taken_over(sid)
         await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(
-        sid, text, attachments, message_uuid,
+        sid, text, attachments, message_uuid, system=request.headers.get("X-Riesz-From") == "mcp",
         model=body.get("model") or None, permission_mode=mode, effort=_validate_effort(body.get("effort")),
     )
     return _json({**result, "state": hub.session_state(sid)})
@@ -1350,9 +1352,18 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
     subscriptions: dict[str, Any] = {}
 
+    overloaded = False
+
     async def sub(event: dict[str, Any]) -> None:
-        if queue.qsize() > WS_QUEUE_LIMIT:
-            raise RuntimeError("client too slow")
+        nonlocal overloaded
+        if overloaded:
+            return
+        if queue.qsize() >= WS_QUEUE_LIMIT:
+            # Raising here silently unregisters only this subscription while ping/pong
+            # keeps working. Close instead so the client reconnects and gets a snapshot.
+            overloaded = True
+            asyncio.create_task(ws.close(code=1013, message=b"event backlog"))
+            return
         queue.put_nowait(event)
 
     async def writer() -> None:
@@ -1385,7 +1396,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 # A repeated "sub" just asks for a fresh snapshot.
                 if hub.harnesses.has(sid):
                     items = hub.harnesses.items(sid)
-                    queue.put_nowait({"ev": "snapshot", "sessionId": sid, "items": items[-SNAPSHOT_ITEMS:],
+                    page = hub.system_messages.page(sid, items[-SNAPSHOT_ITEMS:], more=len(items) > SNAPSHOT_ITEMS)
+                    queue.put_nowait({"ev": "snapshot", "sessionId": sid, "items": page,
                                       "hasMore": len(items) > SNAPSHOT_ITEMS, "state": hub.harnesses.state(sid),
                                       "session": hub.harnesses.summary(sid)})
                     if sid not in subscriptions:
@@ -1396,7 +1408,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                 every = hub.display_items(sid, view.items) if view else []
                 items = every[-SNAPSHOT_ITEMS:]
                 queue.put_nowait({
-                    "ev": "snapshot", "sessionId": sid, "items": items,
+                    "ev": "snapshot", "sessionId": sid,
+                    "items": hub.system_messages.page(sid, items, more=len(every) > len(items)),
                     "hasMore": len(every) > len(items),
                     "state": hub.session_state(sid),
                     "session": hub.session_summary(sid) if hub.store.entries.get(sid) else None,
@@ -1458,7 +1471,9 @@ async def h_items(request: web.Request, hub: Hub, sid: str) -> web.Response:
     limit = min(int(request.query.get("limit", str(PAGE_ITEMS))), 1000)
     items = [it for it in all_items if it["seq"] < int(before)] if before is not None else all_items
     page = items[-limit:]
-    return _json({"items": page, "hasMore": len(items) > len(page), "total": len(all_items)})
+    more = len(items) > len(page)
+    page = hub.system_messages.page(sid, page, more=more, before=int(before) if before is not None else None)
+    return _json({"items": page, "hasMore": more, "total": len(all_items)})
 
 
 async def h_image(request: web.Request, hub: Hub, sid: str) -> web.StreamResponse:
@@ -1501,6 +1516,7 @@ async def h_send(request: web.Request, hub: Hub, sid: str) -> web.Response:
         await hub.auto_resume.taken_over(sid)
         await hub.task_status.on_user_message(sid)
     result = await request.app[DELIVERY].send(sid, text, attachments, message_uuid, model=model,
+                                              system=request.headers.get("X-Riesz-From") == "mcp",
                                               permission_mode=_harness_mode(hub, sid, body.get("permissionMode")),
                                               effort=_harness_effort(body.get("effort")))
     return _json({**result, "state": hub.harnesses.state(sid)})

@@ -246,6 +246,58 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({"items", "state", "result"} <= kinds, kinds)
         await ws.close()
 
+    async def test_system_messages_live_snapshot_and_pagination(self):
+        from riesz_runner.server import HUB
+        from riesz_runner.system_messages import SystemMessages
+
+        sid = await self.new_session()
+        await self.until(lambda: self._has_text(sid, "echo: hi"), "first reply")
+        hub = self.client.server.app[HUB]
+        ws = await self.client.ws_connect("/v1/ws", headers={"Authorization": f"Bearer {TOKEN}"})
+        await ws.send_json({"op": "sub", "sessionId": sid})
+        snap = await ws.receive_json(timeout=5)
+        self.assertNotEqual(snap["items"][0].get("origin"), "system")
+        await hub.broadcast_session(sid, {"ev": "notice", "text": "retry", "level": "warning"})
+        self.assertEqual((await ws.receive_json(timeout=5))["items"][0]["text"], "retry")
+        text = "自动提醒" * 500
+        await hub.delivery.send(sid, text, [], str(uuidlib.uuid4()))
+        while True:
+            event = await ws.receive_json(timeout=5)
+            if event["ev"] == "items":
+                break
+        self.assertEqual(event["items"][0]["origin"], "system")
+        await self.until(lambda: self._has_text(sid, "echo: " + text), "reply")
+        hub.system_messages = SystemMessages(self.cfg.state_dir)
+        await ws.send_json({"op": "sub", "sessionId": sid})
+        while (snap := await ws.receive_json(timeout=5))["ev"] != "snapshot":
+            pass
+        self.assertEqual([i["kind"] for i in snap["items"]], ["user", "assistant", "notice", "user", "assistant"])
+        self.assertEqual(snap["items"][3]["text"], text)
+        self.assertEqual(snap["items"][3]["origin"], "system")
+        replay = {**snap["items"][3], "uuid": None, "origin": "user"}
+        repeated = {**replay, "seq": replay["seq"] + 2}
+        self.assertEqual([it["origin"] for it in hub.system_messages.annotate(sid, [replay, repeated])],
+                         ["system", "user"])
+        last = await self.call("GET", f"sessions/{sid}/items?limit=2")
+        older = await self.call("GET", f"sessions/{sid}/items?limit=2&before={last['items'][0]['seq']}")
+        self.assertEqual(older["items"] + last["items"], snap["items"])
+        await ws.close()
+
+    async def test_overflow_closes_socket_instead_of_losing_subscription(self):
+        from unittest.mock import patch
+        from riesz_runner.server import HUB
+
+        sid = await self.new_session()
+        await self.until(lambda: self._has_text(sid, "echo: hi"), "first reply")
+        ws = await self.client.ws_connect("/v1/ws", headers={"Authorization": f"Bearer {TOKEN}"})
+        await ws.send_json({"op": "sub", "sessionId": sid})
+        await ws.receive_json(timeout=5)
+        with patch("riesz_runner.server.WS_QUEUE_LIMIT", 0):
+            await self.client.server.app[HUB].broadcast_session(sid, {"ev": "state"})
+            await ws.receive(timeout=5)
+            self.assertTrue(ws.closed)
+        await ws.close()
+
     async def test_records_survive_a_restart(self):
         sid = await self.new_session()
         await self.until(lambda: self._has_text(sid, "echo: hi"), "first reply")

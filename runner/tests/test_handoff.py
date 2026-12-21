@@ -229,6 +229,8 @@ class HandoffImageAndHoldTest(unittest.IsolatedAsyncioTestCase):
                 self._handoff_held.setdefault(sid, []).append({"uuid": uid, "text": text, "attachments": att, "preview": text, "options": opts, "ts": 0})
 
         hub = FakeHub()
+        from unittest.mock import Mock
+        hub.system_messages = Mock()
         history = SimpleNamespace(record=lambda *a, **kw: None)
         delivery = Delivery(hub, history)
 
@@ -242,6 +244,7 @@ class HandoffImageAndHoldTest(unittest.IsolatedAsyncioTestCase):
         res2 = await delivery.send("src_done", "补发", [], "u-2")
         self.assertFalse(res2["held"])
         self.assertEqual(forwarded[0][:2], ("dst", "补发"))
+        hub.system_messages.prompt.assert_called_once_with("dst", "u-2")
 
 
 class WorkspaceContextHandoffTest(unittest.TestCase):

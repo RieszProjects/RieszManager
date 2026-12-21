@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from .config import Config
+from .system_messages import SystemMessages
 from .live import LiveProcess, scan_live
 from .process import ClaudeProcess, ControlError
 from .procs import active_child_commands, running_commands
@@ -77,6 +78,7 @@ def _model_compatible(route: str, model: Any) -> bool:
 class Hub:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
+        self.system_messages = SystemMessages(cfg.state_dir)
         self.store = SessionStore(cfg.projects_dir)
         self.subagents = SubagentStore(self.store)
         self.agy_subagents = AgySubagentStore()
@@ -269,6 +271,16 @@ class Hub:
             subs.discard(sub)
 
     async def broadcast_session(self, session_id: str, event: dict[str, Any]) -> None:
+        if event.get("ev") == "notice":
+            driver = self.harnesses.drivers.get(session_id)
+            view = self.store.views.get(session_id)
+            items = driver.items.items if driver else view.view.items if view else []
+            notice = self.system_messages.notice(session_id, event, items[-1]["seq"] if items else 0)
+            event = {"ev": "items", "items": [notice]}
+        elif event.get("ev") == "items":
+            event = {**event, "items": self.system_messages.annotate(session_id, event["items"])}
+        elif event.get("ev") == "reset":
+            event = {**event, "items": self.system_messages.page(session_id, event["items"], more=event.get("hasMore", False))}
         await self._send(self._session_subs.get(session_id), {**event, "sessionId": session_id})
 
     async def broadcast_global(self, event: dict[str, Any]) -> None:
@@ -1327,7 +1339,8 @@ class Hub:
                 if held and self.delivery is not None:
                     for h in held:
                         try:
-                            await self.delivery.send(dest, h["text"], h["attachments"], h["uuid"])
+                            await self.delivery.send(dest, h["text"], h["attachments"], h["uuid"],
+                                                     system=h["options"].get("system", True))
                         except Exception:  # noqa: BLE001
                             log.exception("failed to forward message held during handoff to %s", dest[:8])
         assert new_id is not None

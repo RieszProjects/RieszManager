@@ -318,6 +318,9 @@ class TaskStatusManager:
                     "nextRetryAt": float(item["nextRetryAt"]) if item.get("nextRetryAt") is not None else None,
                     "checklistCompletions": completions,
                 }
+                # Recover existing reminder IDs from before message origins were recorded.
+                if self._items[target]["nudgeMessageUuid"] and hasattr(self.hub, "system_messages"):
+                    self.hub.system_messages.ids[target].add(self._items[target]["nudgeMessageUuid"])
         raw_checklists = raw.get("checklists")
         if isinstance(raw_checklists, dict):
             for sid, cl in raw_checklists.items():

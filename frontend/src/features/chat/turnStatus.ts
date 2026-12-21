@@ -17,7 +17,7 @@ export interface TurnStatus {
   terminated: boolean;
 }
 
-const isPrompt = (it: Item) => (it.kind === "user" && (!it.origin || it.origin === "human")) || it.kind === "command" || it.kind === "bash";
+const isPrompt = (it: Item) => (it.kind === "user" && (!it.origin || it.origin === "human" || it.origin === "system")) || it.kind === "command" || it.kind === "bash";
 
 export function turnStatus(items: Item[], state: SessionState | null): TurnStatus {
   const alive = Boolean(state?.alive);
@@ -47,7 +47,7 @@ export function turnStatus(items: Item[], state: SessionState | null): TurnStatu
           unresolved.length = 0;
         }
       }
-    } else if (it.kind === "output" || it.kind === "notice" || it.kind === "compact") {
+    } else if (it.kind === "output" || (it.kind === "notice" && it.subtype !== "system") || it.kind === "compact") {
       answered = true;
     }
   }

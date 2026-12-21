@@ -42,6 +42,7 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
   const openGallery = useUi((s) => s.openGallery);
   const long = item.text.length > 1600;
   const text = long && !expanded ? `${item.text.slice(0, 1600)}…` : item.text;
+  const system = item.origin === "system";
   if (item.origin === "peer") {
     return (
       <div className="rz-peer">
@@ -51,8 +52,9 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
     );
   }
   return (
-    <div className="rz-user">
-      <div className="rz-user-bubble">
+    <div className={system ? "rz-peer rz-system-message" : "rz-user"}>
+      {system && <div className="rz-peer-head"><Radio size={13} /> 系统消息</div>}
+      <div className={system ? undefined : "rz-user-bubble"}>
         {item.images.length > 0 && (
           <div className="rz-user-images">
             {item.images.map((img, i) => (
@@ -68,8 +70,8 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
             ))}
           </div>
         )}
-        {text && <UserText text={text} />}
-        {long && (
+        {system ? <div className="rz-user-text">{item.text}</div> : text && <UserText text={text} />}
+        {!system && long && (
           <button type="button" className="rz-linklike" onClick={() => setExpanded(!expanded)}>
             {expanded ? "收起" : "展开全部"}
           </button>
@@ -150,6 +152,14 @@ function BashBlock({ item }: { item: BashItem }) {
 }
 
 function NoticeLine({ item }: { item: NoticeItem }) {
+  if (item.subtype === "system") {
+    return (
+      <div className="rz-peer rz-system-message">
+        <div className="rz-peer-head"><Radio size={13} /> 系统通知 <span>{clockTime(item.ts)}</span></div>
+        <div className={`rz-user-text level-${item.level}`}>{item.text}</div>
+      </div>
+    );
+  }
   return <div className={`rz-notice level-${item.level}`}>{item.text}</div>;
 }
 
@@ -174,7 +184,7 @@ function TaskNotice({ item }: { item: TaskItem }) {
   return (
     <div className={`rz-task status-${item.status}`}>
       <Radio size={13} />
-      <span>{item.summary || `后台任务${TASK_STATUS[item.status] ?? ""}`}</span>
+      <span>{item.text || item.summary || `后台任务${TASK_STATUS[item.status] ?? ""}`}</span>
     </div>
   );
 }
