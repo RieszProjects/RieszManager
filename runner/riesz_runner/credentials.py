@@ -279,7 +279,8 @@ class Credentials:
             elif provider == "gemini" and bins.get("agy"):
                 # Antigravity's Google sign-in: `agy models` lists models when signed in, else asks to sign in.
                 from .drivers.antigravity import agy_env
-                models = agy_models(await _output([bins["agy"], "models"], env=agy_env(_child_env())))
+                env = agy_env(_child_env(), file_login=self.cfg.agy_file_login)
+                models = agy_models(await _output([bins["agy"], "models"], env=env))
                 if models:
                     found = {"plan": None, "models": models}
             elif provider == "minimax" and bins.get("mcode"):

@@ -139,7 +139,8 @@ class Limits:
             agy = self.hub.harnesses.bin("antigravity")
             if not agy:
                 raise RuntimeError("agy is not installed")
-            entry["windows"] = agy_windows(await _output([agy, "-p", "/quota"], env=agy_env(_child_env())))
+            env = agy_env(_child_env(), file_login=self.hub.cfg.agy_file_login)
+            entry["windows"] = agy_windows(await _output([agy, "-p", "/quota"], env=env))
             if not entry["windows"]:
                 raise RuntimeError("agy /quota printed no quota")
             entry["limited"] = any(w["percent"] >= 100 for w in entry["windows"])

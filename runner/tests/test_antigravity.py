@@ -556,33 +556,29 @@ class ModelsTest(unittest.TestCase):
         old = agy_models("  gemini-4-argon  Gemini 4 Argon (default)\n")[0]
         self.assertEqual((old["displayName"], old.get("isDefault")), ("Gemini 4 Argon", True))
 
-    def test_agy_env_prefers_newer_file_token_over_stale_keyring(self):
-        from pathlib import Path
-        from riesz_runner.drivers.antigravity import agy_env, prefer_file_token
+    def test_file_login_does_not_fall_back_to_desktop_when_missing(self):
+        from riesz_runner.drivers.antigravity import agy_env
 
         with tempfile.TemporaryDirectory() as td:
-            tok = Path(td) / "antigravity-oauth-token"
-            kr = Path(td) / "Default_keyring.keyring"
-            # Neither exists -> no SSH_CONNECTION injected
-            self.assertFalse(prefer_file_token(tok, kr))
-            self.assertNotIn("SSH_CONNECTION", agy_env({"HOME": td}, token_path=tok, keyring_path=kr))
+            env = {"HOME": td, "SSH_CONNECTION": ""}
+            self.assertTrue(agy_env(env)["SSH_CONNECTION"])
+            self.assertEqual(env["SSH_CONNECTION"], "")
+            self.assertEqual(agy_env({"SSH_CONNECTION": "original"})["SSH_CONNECTION"], "original")
+            self.assertEqual(agy_env(env, file_login=False), env)
 
-            # File token exists with no keyring -> prefers file token
-            tok.write_text("oauth-json", encoding="utf-8")
-            self.assertTrue(prefer_file_token(tok, kr))
-            self.assertIn("SSH_CONNECTION", agy_env({"HOME": td}, token_path=tok, keyring_path=kr))
+    def test_runner_uses_file_login_unless_explicitly_disabled(self):
+        from unittest.mock import patch
+        from riesz_runner.config import load_config
 
-            # Newer keyring than file token -> keeps keyring
-            kr.write_text("keyring", encoding="utf-8")
-            os.utime(tok, (1000, 1000))
-            os.utime(kr, (2000, 2000))
-            self.assertFalse(prefer_file_token(tok, kr))
-            self.assertNotIn("SSH_CONNECTION", agy_env({"HOME": td}, token_path=tok, keyring_path=kr))
-
-            # Newer file token than keyring -> prefers file token
-            os.utime(tok, (3000, 3000))
-            self.assertTrue(prefer_file_token(tok, kr))
-            self.assertIn("SSH_CONNECTION", agy_env({"HOME": td}, token_path=tok, keyring_path=kr))
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"HOME": td, "RUNNER_TOKEN": "t" * 32}):
+            os.environ.pop("RUNNER_AGY_FILE_LOGIN", None)
+            cfg = load_config()
+            driver = AntigravityDriver(cwd=td, env={"HOME": td}, sink=Events(), file_login=cfg.agy_file_login)
+            self.assertTrue(driver._env()["SSH_CONNECTION"])
+            os.environ["RUNNER_AGY_FILE_LOGIN"] = "false"
+            cfg = load_config()
+            desktop = AntigravityDriver(cwd=td, env={"HOME": td}, sink=Events(), file_login=cfg.agy_file_login)
+            self.assertNotIn("SSH_CONNECTION", desktop._env())
 
 
 if __name__ == "__main__":

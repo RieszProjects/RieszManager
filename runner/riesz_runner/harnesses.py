@@ -630,6 +630,8 @@ class Harnesses:
         model = model or await self._default_model(harness, route)
         if harness in ("codex", "antigravity"):
             extra["api"] = route
+            if harness == "antigravity":
+                extra["file_login"] = self.cfg.agy_file_login
         elif harness == "dsh":
             if managed_dsh_route(route) is not None and not model:
                 raise ControlError("the managed DSH provider has no configured models")
