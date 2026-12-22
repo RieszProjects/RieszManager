@@ -1,6 +1,6 @@
 /** Renderers for each transcript item kind. */
 import { Brain, ChevronRight, CircleSlash, Command, Copy, Radio, ScrollText, SquareTerminal, Users } from "lucide-react";
-import { memo, useState } from "react";
+import { createContext, memo, useContext, useState } from "react";
 import { imageUrl } from "@/api/client";
 import type { AssistantBlock, AssistantItem, BashItem, CommandItem, CompactItem, Item, NoticeItem, OutputItem, TaskItem, UserItem } from "@/api/types";
 import { Collapsible } from "@/components/Collapsible";
@@ -9,6 +9,7 @@ import { copyText } from "@/lib/clipboard";
 import { clockTime, duration, modelLabel } from "@/lib/format";
 import { toast, useUi } from "@/store/ui";
 import { useSessionContext } from "./SessionContext";
+import { messageFold } from "./messageFold";
 import { ToolBlock } from "./tools/ToolBlock";
 
 const MENTION_RE = /(^|\s)(@[^\s]+)/g;
@@ -36,14 +37,14 @@ function UserText({ text }: { text: string }) {
   );
 }
 
-const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
+const UserBubble = memo(function UserBubble({ item, inFold }: { item: UserItem; inFold?: boolean }) {
   const { sessionId } = useSessionContext();
   const [expanded, setExpanded] = useState(false);
   const openGallery = useUi((s) => s.openGallery);
-  const long = item.text.length > 1600;
+  const long = !inFold && item.text.length > 1600;
   const text = long && !expanded ? `${item.text.slice(0, 1600)}…` : item.text;
-  const system = item.origin === "system";
-  if (item.origin === "peer") {
+  const system = inFold || item.origin === "system";
+  if (item.origin === "peer" && !inFold) {
     return (
       <div className="rz-peer">
         <div className="rz-peer-head"><Users size={13} /> 来自会话 {item.peerName || "其他会话"}</div>
@@ -52,8 +53,8 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
     );
   }
   return (
-    <div className={system ? "rz-peer rz-system-message" : "rz-user"}>
-      {system && <div className="rz-peer-head"><Radio size={13} /> 系统消息</div>}
+    <div className={inFold ? undefined : system ? "rz-peer rz-system-message" : "rz-user"}>
+      {system && !inFold && <div className="rz-peer-head"><Radio size={13} /> 系统消息</div>}
       <div className={system ? undefined : "rz-user-bubble"}>
         {item.images.length > 0 && (
           <div className="rz-user-images">
@@ -70,7 +71,11 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
             ))}
           </div>
         )}
-        {system ? <div className="rz-user-text">{item.text}</div> : text && <UserText text={text} />}
+        {item.origin === "peer" ? (
+          <Markdown text={item.text} sans />
+        ) : system ? (
+          <div className="rz-user-text">{item.text}</div>
+        ) : text && <UserText text={text} />}
         {!system && long && (
           <button type="button" className="rz-linklike" onClick={() => setExpanded(!expanded)}>
             {expanded ? "收起" : "展开全部"}
@@ -79,7 +84,7 @@ const UserBubble = memo(function UserBubble({ item }: { item: UserItem }) {
       </div>
       <div className="rz-user-meta">
         {item.queued && <span className="rz-tag">运行中插入</span>}
-        <span>{clockTime(item.ts)}</span>
+        {!inFold && <span>{clockTime(item.ts)}</span>}
         <button type="button" aria-label="复制" onClick={async () => (await copyText(item.text)) && toast("已复制", "success")}>
           <Copy size={12} />
         </button>
@@ -189,7 +194,40 @@ function TaskNotice({ item }: { item: TaskItem }) {
   );
 }
 
+// Keep disclosure choices above virtualized rows, scoped to the open conversation.
+export const MessageFoldContext = createContext<{
+  opened: Set<string>;
+  toggle: (key: string, open: boolean) => void;
+} | null>(null);
+
 export const ItemView = memo(function ItemView({ item }: { item: Item }) {
+  const folds = useContext(MessageFoldContext);
+  const fold = messageFold(item);
+  if (fold) {
+    return (
+      <Collapsible
+        className={`rz-tool rz-system-message rz-message-fold${fold.warning ? " error" : ""}`}
+        defaultOpen={folds?.opened.has(item.key)}
+        onOpenChange={(open) => folds?.toggle(item.key, open)}
+        summary={<>
+          <span className="rz-tool-icon"><Radio size={14} /></span>
+          <span className="rz-tool-label">{fold.label}</span>
+          <span className="rz-tool-summary">{fold.preview}</span>
+          <span className="rz-tool-stats">{clockTime(item.ts)}</span>
+        </>}
+      >
+        {() => {
+          if (item.kind === "user") return <UserBubble item={item} inFold />;
+          if (item.kind === "notice") return <div className={`rz-user-text level-${item.level}`}>{item.text}</div>;
+          return renderItem(item);
+        }}
+      </Collapsible>
+    );
+  }
+  return renderItem(item);
+});
+
+function renderItem(item: Item) {
   switch (item.kind) {
     case "user":
       return <UserBubble item={item} />;
@@ -212,7 +250,7 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
     default:
       return null;
   }
-});
+}
 
 export function modelBadge(model: string | null | undefined): string {
   return modelLabel(model);

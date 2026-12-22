@@ -2,7 +2,7 @@ import { ArrowDown, LoaderCircle } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import type { Item } from "@/api/types";
-import { ItemView } from "./MessageItems";
+import { ItemView, MessageFoldContext } from "./MessageItems";
 
 /** Large starting index so prepending older items (even across negative handoff seqs) never hits 0. */
 const START_INDEX = 1_000_000;
@@ -96,7 +96,7 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
   const ref = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(true);
   const tracker = useRef<IndexTracker>({ sessionKey, itemsRef: null, keys: [], firstIndex: START_INDEX });
-  const firstIndex = nextFirstIndex(tracker.current, sessionKey, items);
+  const layoutEpoch = useRef(0);
 
   const scrollToBottom = useCallback(() => {
     ref.current?.scrollToIndex({ index: "LAST", align: "end", behavior: "smooth" });
@@ -123,6 +123,20 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
     handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + ms);
   };
 
+  const folds = useMemo(() => {
+    const opened = new Set<string>();
+    return {
+      opened,
+      toggle(key: string, open: boolean) {
+        if (open) opened.add(key);
+        else opened.delete(key);
+        // Let a manually expanded row grow downwards instead of following its tail.
+        pinnedUntil.current = 0;
+        handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + 350);
+      },
+    };
+  }, [sessionKey]);
+
   // Capture whether we were at the bottom *before* Virtuoso commits a server-driven reset
   // (e.g. an idle Antigravity/Codex/dsh driver waking up and replaying history with new keys).
   const prevResetSeq = useRef(resetSeq);
@@ -130,10 +144,17 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
   if (resetSeq !== prevResetSeq.current) {
     prevResetSeq.current = resetSeq;
     if (ready.current && atBottomRef.current && !userScrolling()) {
+      // A replacement can remove the head and append rows in the same commit.
+      // Virtuoso's prepend compensation would then leave blank space below the last row.
+      // Discard stale measurements only when following the tail, never while reading history.
+      if (tracker.current.keys[0] !== items[0]?.key) layoutEpoch.current++;
       pinAfterReset.current = true;
       pinnedUntil.current = Math.max(pinnedUntil.current, Date.now() + 1200);
     }
   }
+
+  const listKey = `${sessionKey}:${layoutEpoch.current}`;
+  const firstIndex = nextFirstIndex(tracker.current, listKey, items);
 
   useEffect(() => {
     ready.current = false;
@@ -213,7 +234,7 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
       onScrollCapture={() => Date.now() < handsOffUntil.current && handsOff(150)}
     >
       <Virtuoso
-        key={sessionKey}
+        key={listKey}
         ref={ref}
         className="rz-msg-scroller"
         data={items}
@@ -221,7 +242,9 @@ export function MessageList({ sessionKey, items, hasMore, loadingOlder, resetSeq
         computeItemKey={(_, item) => item.key}
         itemContent={(_, item) => (
           <div className="rz-msg-row">
-            <ItemView item={item} />
+            <MessageFoldContext.Provider value={folds}>
+              <ItemView item={item} />
+            </MessageFoldContext.Provider>
           </div>
         )}
         followOutput={(bottom) => (bottom && !userScrolling() ? "auto" : false)}

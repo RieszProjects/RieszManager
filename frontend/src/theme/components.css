@@ -284,6 +284,14 @@
 .rz-system-message .level-error, .rz-system-message .level-warning { color: var(--warn); }
 .rz-task > span, .rz-notice { overflow-wrap: anywhere; white-space: pre-wrap; }
 
+/* Long system messages share the tool card's compact, single-line layout. */
+.rz-message-fold { margin: 6px 0; }
+.rz-message-fold > .rz-collapsible-head { min-height: 34px; padding: 0 10px; }
+.rz-message-fold .rz-collapsible-summary { flex: 1; min-width: 0; gap: 8px; }
+.rz-message-fold > .rz-collapsible-body { padding: 10px; border-top: 1px solid var(--line-soft); }
+.rz-message-fold .rz-user-meta { justify-content: flex-end; }
+.rz-message-fold .rz-user-text { font-size: 13.5px; }
+
 /* Assistant message */
 .rz-assistant { padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .rz-assistant > .md { padding: 2px 0; }
