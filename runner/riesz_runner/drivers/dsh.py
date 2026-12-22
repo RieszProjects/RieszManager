@@ -229,12 +229,13 @@ class DshDriver(Driver):
                                 api_switch=True)
 
     def __init__(self, *, dsh: str = "dsh", provider: str = PROVIDER, patch: str | None = None,
-                 default_model: str | None = None, **kwargs: Any) -> None:
+                 default_model: str | None = None, compact_patch: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.dsh = dsh
         self.provider = provider
         # An overlay (`--patch`) for providers dsh does not mount by default (routes.dsh_patch).
         self.patch = patch
+        self.compact_patch = compact_patch
         self.default_model = default_model or DEFAULT_MODEL
         self.model = self.model or self.default_model
         self.mode = self.mode or DEFAULT_MODE
@@ -314,6 +315,8 @@ class DshDriver(Driver):
 
     async def _spawn(self, *, resume: bool) -> None:
         argv = [self.dsh, "--profile", "sdk", *(["--patch", self.patch] if self.patch else [])]
+        if self.compact_patch:
+            argv += ["--patch", self.compact_patch]
         for server in self.all_tools:
             argv += ["--patch", self._tools_patch(server)]
         self.peer = JsonRpcPeer(argv, cwd=self.cwd, env=self._env(), version=True,

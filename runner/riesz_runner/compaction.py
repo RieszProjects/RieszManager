@@ -1,0 +1,71 @@
+"""Per-harness native auto-compaction overrides, read only when starting a CLI."""
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+# A bare integer denotes tokens. Percentages always carry the suffix, including on disk.
+UNITS = {"claude": ("tokens",), "codex": ("tokens",), "antigravity": ("%", "tokens"),
+         "gemini": ("%",), "dsh": ("%",)}
+
+
+def validate(harness: str, value: str) -> None:
+    if not isinstance(harness, str) or harness not in UNITS or not isinstance(value, str):
+        raise ValueError("无效的工具或阈值")
+    if not value:
+        return
+    unit = "%" if value.endswith("%") else "tokens"
+    digits = value.removesuffix("%")
+    if (unit not in UNITS[harness] or not digits.isascii() or not digits.isdecimal()
+            or len(digits) > 10 or digits.startswith("0")
+            or int(digits) > (100 if unit == "%" else 2**31 - 1)):
+        raise ValueError("请输入正整数，百分比范围为 1–100")
+
+
+def read(folder: Path) -> dict[str, str]:
+    path = folder / "compaction.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("invalid compaction settings")
+        for key, value in data.items():
+            validate(key, value)
+        return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        logging.getLogger(__name__).exception("Cannot read compaction settings")
+        return {}
+
+
+def update(folder: Path, changes: dict[str, str]) -> dict[str, str]:
+    values = read(folder)
+    for key, value in changes.items():
+        validate(key, value)
+        if value:
+            values[key] = value
+        else:
+            values.pop(key, None)
+    path = folder / "compaction.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(values), encoding="utf-8")
+    tmp.replace(path)
+    return values
+
+
+def threshold(value: str, window: int) -> int:
+    return max(1, window * int(value[:-1]) // 100) if value.endswith("%") else int(value)
+
+
+def claude_window(value: str, limits: dict[str, int]) -> int:
+    # Claude reserves part of its configured auto-compact window for output and compaction.
+    return min(limits["maxTokens"], int(value) + limits["autocompactBuffer"])
+
+
+def dsh_patch(folder: Path, value: str) -> str:
+    path = folder / f"dsh-compact-{int(value[:-1])}.yml"
+    text = json.dumps([{"id": "compaction-basic", "config": {"thresholdRatio": int(value[:-1]) / 100}}])
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    return str(path)

@@ -33,10 +33,14 @@ SETTINGS = {
 }
 
 
-def settings_file(state_dir: Path) -> str:
-    path = state_dir / "gemini" / "system-settings.json"
+def settings_file(state_dir: Path, limit: str | None = None) -> str:
+    name = f"system-settings-{int(limit[:-1])}.json" if limit else "system-settings.json"
+    path = state_dir / "gemini" / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(SETTINGS, indent=1)
+    settings = dict(SETTINGS)
+    if limit:
+        settings["model"] = {"compressionThreshold": int(limit[:-1]) / 100}
+    text = json.dumps(settings, indent=1)
     if not path.is_file() or path.read_text(encoding="utf-8") != text:
         path.write_text(text, encoding="utf-8")
     return str(path)

@@ -109,6 +109,27 @@ class ToolSettingsApiTest(unittest.IsolatedAsyncioTestCase):
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
+    async def test_compaction_settings_and_idle_context_meter(self) -> None:
+        url = "/v1/compaction"
+        self.assertEqual((await self.client.get(url)).status, 401)
+        response = await self.client.post(url, json={"claude": "120000"}, headers=AUTH)
+        self.assertEqual(response.status, 200)
+        self.assertEqual((await self.client.post(url, json={"claude": "84%"}, headers=AUTH)).status, 400)
+        saved = await self.client.get(url, headers=AUTH)
+        self.assertEqual((await saved.json())["values"], {"claude": "120000"})
+        limits = {"maxTokens": 200000, "autocompactBuffer": 33000}
+
+        async def probe(model):
+            return limits
+
+        self.app[HUB].context_limits.get = probe
+        meter = "/v1/sessions/00000000-0000-4000-8000-000000000001/context-limits?model=test"
+        result = await self.client.get(meter, headers=AUTH)
+        self.assertEqual((await result.json())["maxTokens"], 153000)
+        await self.client.post(url, json={"claude": ""}, headers=AUTH)
+        result = await self.client.get(meter, headers=AUTH)
+        self.assertEqual((await result.json())["maxTokens"], 200000)
+
     async def test_manage_endpoints_require_auth_and_update_live_tools(self) -> None:
         unauth = await self.client.get("/v1/tools/manage")
         self.assertEqual(unauth.status, 401)

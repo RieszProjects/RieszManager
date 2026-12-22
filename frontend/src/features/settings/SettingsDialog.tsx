@@ -13,6 +13,7 @@ import { DshProvidersPage } from "./DshProviders";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PushSetting } from "./PushSetting";
 import { ToolsSettings } from "./ToolsSettings";
+import { CompactionSettings } from "./CompactionSettings";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useApp } from "@/store/app";
 import { useAuth } from "@/store/auth";
@@ -276,6 +277,7 @@ function GeneralSection() {
         <Switch checked={foldTurns} onChange={(e) => setFoldTurns(e.target.checked)} />
       </div>
       {config?.transcription && Boolean(navigator.mediaDevices?.enumerateDevices) && <MicrophoneSetting />}
+      <CompactionSettings />
       <DollSettings />
       {installEvent && (
         <div className="rz-settings-row">

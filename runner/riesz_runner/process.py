@@ -80,6 +80,7 @@ class ClaudeProcess:
         self.resume_from = resume_from
         self.fork = fork
         self.requested_model = model
+        self.compact_window: int | None = None
         self.requested_permission_mode = permission_mode or cfg.default_permission_mode
         self.effort = effort
         self.sink = sink
@@ -182,6 +183,9 @@ class ClaudeProcess:
     async def start(self) -> None:
         self.cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
         cmd = self._command()
+        env = self.api.apply(self._child_env()) if self.api else self._child_env()
+        if self.compact_window:
+            env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(self.compact_window)
         log.info("spawning claude for %s in %s", self.session_id, self.cwd)
         self.proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -189,7 +193,7 @@ class ClaudeProcess:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=self.api.apply(self._child_env()) if self.api else self._child_env(),
+            env=env,
             limit=256 * 1024 * 1024,
             start_new_session=True,
         )

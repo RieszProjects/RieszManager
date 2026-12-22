@@ -640,6 +640,8 @@
 .rz-settings-head-title .MuiIconButton-root { margin-left: -8px; color: var(--text2); }
 .rz-settings-block { display: flex; flex-direction: column; gap: 12px; }
 .rz-settings-block p { margin: 0; font-size: 13.5px; line-height: 1.65; }
+.rz-compact-field { display: flex; align-items: flex-start; gap: 10px; padding-top: 6px; }
+.rz-compact-field > :nth-child(2) { flex: 0 0 104px; }
 .rz-settings-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text); }
 .rz-settings-title .ok { color: var(--sage); }
 .rz-settings-title .warn { color: var(--amber); }

@@ -61,7 +61,10 @@ class AntigravityDriver(AcpDriver):
         self.mode = self.mode or "default"
 
     def _env(self) -> dict[str, str]:
-        return agy_env(super()._env(), file_login=self.file_login)
+        env = agy_env(super()._env(), file_login=self.file_login)
+        if self.compact_limit:
+            env["AGY_CLI_AUTO_COMPACT_OVERRIDE"] = self.compact_limit
+        return env
 
     # agy modes whose commands run in its terminal sandbox: no network, a read-only home (~/.bashrc unreadable,
     # so variables a login shell sets are missing), a read-only .git. A session asked to run with full access

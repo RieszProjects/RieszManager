@@ -87,6 +87,10 @@ class DshProviderProxyRouteTests(unittest.TestCase):
         self.assertEqual(views._match("POST", "dsh/providers/my-provider/key"), "/v1/dsh/providers/my-provider/key")
         self.assertIsNone(views._match("POST", "dsh/providers/my-provider/unknown"))
 
+    def test_compaction_routes(self) -> None:
+        for method in ("GET", "POST"):
+            self.assertEqual(views._match(method, "compaction"), "/v1/compaction")
+
     def test_tools_management_routes_are_forwarded(self) -> None:
         self.assertEqual(views._match("GET", "tools/manage"), "/v1/tools/manage")
         self.assertEqual(views._match("POST", "tools/manage"), "/v1/tools/manage")

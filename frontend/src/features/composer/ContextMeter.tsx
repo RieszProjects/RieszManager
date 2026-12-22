@@ -57,7 +57,15 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
   const items = useSessions((s) => s.data[sessionId]?.items ?? EMPTY);
   const size = useMemo(() => contextSize(items), [items]);
   const usedModel = model || size.model;
-  const key = `${sessionId}|${usedModel ?? ""}|${hosted ? `h${size.compactions}` : ""}`;
+  const started = useSessions((s) => s.data[sessionId]?.state?.startedAt);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (hosted || live !== undefined) return;
+    const refresh = () => setRevision((n) => n + 1);
+    window.addEventListener("rz-compaction-change", refresh);
+    return () => window.removeEventListener("rz-compaction-change", refresh);
+  }, [hosted, live]);
+  const key = `${sessionId}|${usedModel ?? ""}|${hosted ? `h${started}:${size.compactions}` : ""}`;
   const [limits, setLimits] = useState<Limits | null>(() => cache.get(key) ?? null);
   const [open, setOpen] = useState(false);
   const touch = useRef(noHover());
@@ -66,7 +74,7 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
   useEffect(() => {
     if (reported) return;
     const hit = cache.get(key);
-    if (hit) {
+    if (hosted && hit) {
       setLimits(hit);
       return;
     }
@@ -74,7 +82,7 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
     api<Limits>(`sessions/${sessionId}/context-limits`, { query: { model: size.model ?? undefined } })
       .then((res) => {
         if (!res.maxTokens) return;
-        cache.set(key, res);
+        if (hosted) cache.set(key, res);
         if (!cancelled) setLimits(res);
       })
       .catch(() => undefined);
@@ -82,7 +90,7 @@ export function ContextMeter({ sessionId, model, hosted, live }: Props) {
       cancelled = true;
     };
     // size.model only matters for the first fetch of a key, so it is not a dependency.
-  }, [key, sessionId, reported]);
+  }, [key, sessionId, reported, revision, hosted]);
 
   const shown = live !== undefined
     ? (live?.window

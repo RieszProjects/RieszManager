@@ -22,6 +22,7 @@ from . import files as files_mod
 from . import shares as shares_mod
 from .claude_settings import user_defaults
 from .config import Config
+from . import compaction
 from .context_limits import ContextLimits, limits_from_usage
 from .delivery import Delivery
 from . import routes
@@ -485,6 +486,13 @@ async def context_limits(request: web.Request) -> web.Response:
         limits = await request.app[LIMITS].get(model)
     except Exception as exc:  # probe failed: the meter simply stays hidden
         return _err(503, f"context window unknown: {exc}")
+    if proc is not None and proc.alive:
+        window = proc.compact_window
+    else:
+        value = compaction.read(hub.cfg.state_dir).get("claude")
+        window = compaction.claude_window(value, limits) if value else None
+    if window:
+        limits = {**limits, "maxTokens": min(window, limits["maxTokens"])}
     return _json({**limits, "model": model, "source": "model"})
 
 
@@ -635,6 +643,18 @@ def _schedule_view(hub: Any, s: dict[str, Any]) -> dict[str, Any]:
 async def list_tools(request: web.Request) -> web.Response:
     hub = request.app[HUB]
     return _json(tools_mod.listing(hub.tool_settings, browser_enabled=hub.browser_mcp_active()))
+
+
+async def compaction_settings(request: web.Request) -> web.Response:
+    folder = request.app[CFG].state_dir
+    if request.method == "GET":
+        values = compaction.read(folder)
+    else:
+        try:
+            values = compaction.update(folder, await _body(request))
+        except ValueError as exc:
+            return _err(400, str(exc))
+    return _json({"values": values, "units": compaction.UNITS})
 
 
 async def manage_tools_get(request: web.Request) -> web.Response:
@@ -1503,7 +1523,8 @@ async def h_context_limits(request: web.Request, hub: Hub, sid: str) -> web.Resp
     context = hub.harnesses.state(sid).get("context") or {}
     if not context.get("window"):
         return _err(503, "context window unknown")
-    return _json({"maxTokens": context["window"], "autocompactBuffer": 0, "liveTokens": context.get("used"),
+    buffer = max(0, context["window"] - (context.get("compactAt") or context["window"]))
+    return _json({"maxTokens": context["window"], "autocompactBuffer": buffer, "liveTokens": context.get("used"),
                   "model": hub.harnesses.summary(sid).get("model"), "source": "live"})
 
 
@@ -2023,7 +2044,7 @@ def build_app(cfg: Config) -> web.Application:
     app[HISTORY] = PromptHistory(cfg.history_file, cfg.own_history_file)
     app[PROBE] = CapabilityProbe(cfg)
     app[DELIVERY] = Delivery(hub, app[HISTORY])
-    app[LIMITS] = ContextLimits(cfg)
+    app[LIMITS] = hub.context_limits
     hub.delivery = app[DELIVERY]
 
     async def on_startup(app: web.Application) -> None:
@@ -2068,6 +2089,8 @@ def build_app(cfg: Config) -> web.Application:
     r.add_post("/v1/sessions/{sid}/open-file", open_file)
     r.add_get("/v1/tools", list_tools)
     r.add_post("/v1/tools/call", call_tool)
+    r.add_get("/v1/compaction", compaction_settings)
+    r.add_post("/v1/compaction", compaction_settings)
     r.add_get("/v1/tools/manage", manage_tools_get)
     r.add_post("/v1/tools/manage", manage_tools_post)
     r.add_get("/v1/schedules", list_schedules)

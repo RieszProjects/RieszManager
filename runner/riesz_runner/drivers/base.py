@@ -259,7 +259,8 @@ class Driver:
     def __init__(self, *, cwd: str, sink: Sink, session_id: str | None = None, model: str | None = None,
                  effort: str | None = None, mode: str | None = None, env: dict[str, str] | None = None,
                  tools: ToolServer | None = None, extra_tools: tuple[ToolServer, ...] = (),
-                 permission_timeout: float = 900.0) -> None:
+                 compact_limit: str | None = None, permission_timeout: float = 900.0) -> None:
+        self.compact_limit = compact_limit
         self.cwd = cwd
         self.tools = tools              # Riesz Manager's tools, mounted in start() through mount_tools()
         self.extra_tools = tuple(extra_tools)

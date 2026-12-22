@@ -39,7 +39,7 @@ from . import dsh_version
 from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
 from .drivers.mcode import McodeDriver
-from . import handoff, login_env, routes
+from . import compaction, handoff, login_env, routes
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
 from .process import _PARENT_ENV_NAMES, _PARENT_ENV_PREFIXES, ClaudeProcess, ControlError
@@ -627,6 +627,11 @@ class Harnesses:
                     effort: str | None, mode: str | None) -> Driver:
         spec = HARNESSES[harness]
         extra: dict[str, Any] = {spec.arg: self.bin(harness)}
+        value = compaction.read(self.cfg.state_dir).get(harness)
+        if value:
+            extra["compact_limit"] = value
+            if harness == "dsh":
+                extra["compact_patch"] = compaction.dsh_patch(self.cfg.state_dir, value)
         model = model or await self._default_model(harness, route)
         if harness in ("codex", "antigravity"):
             extra["api"] = route
@@ -649,7 +654,7 @@ class Harnesses:
             extra["patch"] = await self._patch(harness, session_id, route)
             extra["default_model"] = model
         elif harness == "gemini":
-            extra["settings"] = settings_file(self.cfg.state_dir)
+            extra["settings"] = settings_file(self.cfg.state_dir, value)
         if spec.tools == "mcp":
             extra["tools"] = self.hub.tool_server
             if self.hub.extra_tools:

@@ -233,6 +233,8 @@ class CodexDriver(Driver):
         env.pop("RUNNER_TOKEN", None)
         provider, extra = codex_provider(self.api)
         extra = [*extra, *context_window_args(self.model)]
+        if self.compact_limit:
+            extra += ["-c", f"model_auto_compact_token_limit={int(self.compact_limit)}"]
         for server in self.all_tools:
             extra = [*extra, *self.mount_tools(server)]
         self.peer = JsonRpcPeer([self.codex, "app-server", *extra], cwd=self.cwd, env=env, version=False,
@@ -445,8 +447,11 @@ class CodexDriver(Driver):
             usage = p.get("tokenUsage") or {}
             last = usage.get("last") or {}
             window = usage.get("modelContextWindow")
+            limit = codex_compact_at(window)
+            if self.compact_limit and limit:
+                limit = min(limit, int(self.compact_limit))
             self.context = {"used": (last.get("inputTokens") or 0) + (last.get("outputTokens") or 0),
-                            "window": window, "compactAt": codex_compact_at(window)}
+                            "window": window, "compactAt": limit}
         elif method == "account/rateLimits/updated":
             self.rate_limits = p.get("rateLimits")
             await self.emit({"ev": "rate_limit", "info": self.rate_limits})

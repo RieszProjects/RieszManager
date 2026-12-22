@@ -27,6 +27,7 @@ from typing import Any
 from .base import BYPASS, Capabilities, Driver, Mode, ToolServer, most_permissive, assistant_item, command, interrupted_item, notice_item, tool_block, tool_result, user_item
 from .jsonrpc import JsonRpcError, JsonRpcPeer, PeerClosed
 from ..auto_resume import failure_from_text
+from ..compaction import threshold
 
 log = logging.getLogger(__name__)
 
@@ -952,6 +953,11 @@ class AcpDriver(Driver):
             self._plan(u.get("entries") or [])
         elif kind == "usage_update":
             self.context = {"used": u.get("used"), "window": u.get("size")}
+            window = u.get("size")
+            if self.compact_limit and isinstance(window, int) and window > 0:
+                limit = threshold(self.compact_limit, window)
+                if limit <= window:
+                    self.context["compactAt"] = limit
             if not self._loading:
                 self._schedule_settle()
                 await self.emit_state()

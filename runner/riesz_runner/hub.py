@@ -14,6 +14,8 @@ from typing import Any, Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from .config import Config
+from .context_limits import ContextLimits
+from . import compaction
 from .system_messages import SystemMessages
 from .live import LiveProcess, scan_live
 from .process import ClaudeProcess, ControlError
@@ -78,6 +80,7 @@ def _model_compatible(route: str, model: Any) -> bool:
 class Hub:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
+        self.context_limits = ContextLimits(cfg)
         self.system_messages = SystemMessages(cfg.state_dir)
         self.store = SessionStore(cfg.projects_dir)
         self.subagents = SubagentStore(self.store)
@@ -145,6 +148,16 @@ class Hub:
         return bool(self.extra_tools)
 
     # ---- lifecycle ----------------------------------------------------------
+
+    async def _start_claude(self, proc: ClaudeProcess) -> None:
+        value = compaction.read(self.cfg.state_dir).get("claude")
+        if value:
+            try:
+                limits = await self.context_limits.get(proc.requested_model)
+                proc.compact_window = compaction.claude_window(value, limits)
+            except Exception:
+                log.warning("Cannot probe Claude compaction reserve, using CLI default", exc_info=True)
+        await proc.start()
 
     async def start(self) -> None:
         self.store.refresh()
@@ -803,7 +816,7 @@ class Hub:
             )
             self.hosted[session_id] = proc
             try:
-                await proc.start()
+                await self._start_claude(proc)
             except Exception:
                 self.hosted.pop(session_id, None)
                 raise
@@ -843,7 +856,7 @@ class Hub:
         )
         self.hosted[session_id] = proc
         try:
-            await proc.start()
+            await self._start_claude(proc)
         except Exception:
             self.hosted.pop(session_id, None)
             raise
@@ -877,7 +890,7 @@ class Hub:
         )
         self.hosted[new_id] = proc
         try:
-            await proc.start()
+            await self._start_claude(proc)
         except Exception:
             self.hosted.pop(new_id, None)
             raise
