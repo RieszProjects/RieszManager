@@ -262,12 +262,14 @@ export const useSessions = create<SessionsStore>((set, get) => {
           });
           break;
         case "reset":
-          update(sid, (d) => ({
-            items: event.items,
-            hasMore: event.hasMore,
-            loaded: true,
-            resetSeq: d.resetSeq + 1,
-          }));
+          update(sid, (d) => {
+            // Claude sends only the last page on a transcript rebuild. Keep already loaded
+            // pages only if the boundary still belongs to the same history at the same position.
+            const first = event.items[0];
+            const contiguous = event.hasMore && first && d.items.some((it) => it.key === first.key && it.seq === first.seq);
+            const page = contiguous ? mergeSnapshot(d.items, event.items, d.hasMore, true) : event;
+            return { items: page.items, hasMore: page.hasMore, loaded: true, resetSeq: d.resetSeq + 1 };
+          });
           break;
         case "items":
           update(sid, (d) => {
