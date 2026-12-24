@@ -447,6 +447,8 @@ class CodexDriver(Driver):
             usage = p.get("tokenUsage") or {}
             last = usage.get("last") or {}
             window = usage.get("modelContextWindow")
+            if self.context and (last.get("inputTokens") or 0) < (self.context.get("used") or 0) // 2:
+                self.memory_revision = None
             limit = codex_compact_at(window)
             if self.compact_limit and limit:
                 limit = min(limit, int(self.compact_limit))

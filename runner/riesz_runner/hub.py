@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from .config import Config
 from .context_limits import ContextLimits
-from . import compaction
+from . import compaction, portable
 from .system_messages import SystemMessages
 from .live import LiveProcess, scan_live
 from .process import ClaudeProcess, ControlError
@@ -32,6 +32,7 @@ from .browser import ServerBrowser, mcp_server as browser_mcp_server
 from .limits import Limits
 from .nodes import NodeManager
 from .notes import Notes
+from .memory import CONTEXT_CHARS, Memory
 from .task_status import TaskStatusManager
 from .shares import Shares
 from .schedules import Scheduler
@@ -77,6 +78,18 @@ def _model_compatible(route: str, model: Any) -> bool:
     return not model.startswith("deepseek")
 
 
+def _resume_model(route: str, meta: Any, preferred: str | None = None) -> str | None:
+    """Omit --model for normal native resumes, never for a transcript from another provider."""
+    if _model_compatible(route, preferred):
+        return preferred
+    last = getattr(meta, "model", None)
+    if not last or _model_compatible(route, last):
+        return None
+    if route == "deepseek:key":
+        return getattr(meta, "deepseek_model", None) or "deepseek-flash"
+    return getattr(meta, "anthropic_model", None) or "opus"
+
+
 class Hub:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -86,6 +99,8 @@ class Hub:
         self.subagents = SubagentStore(self.store)
         self.agy_subagents = AgySubagentStore()
         self.projects = ProjectResolver(cfg)
+        self.memory = Memory(self)
+        self.compact = portable.CompactService(self)
         self.hosted: dict[str, ClaudeProcess] = {}
         self.live: dict[str, LiveProcess] = {}
         self._session_subs: dict[str, set[Subscriber]] = {}
@@ -199,6 +214,8 @@ class Hub:
         return {"ev": "reload", "pending": True, "since": self.reload_since, "waitingFor": self._reload_waiting_for()}
 
     def _all_idle(self) -> bool:
+        if self._handing_off or self.compact.pending:
+            return False
         if self.delivery is not None and self.delivery.held:
             return False
         if (
@@ -577,7 +594,12 @@ class Hub:
         data["subagentsActive"] = (data["subagentsActive"] or 0) + sum(1 for c in children if c["running"])
         data["subagentOf"] = (self.prefs.get(session_id) or {}).get("subagentOf")
         data["api"] = (self.prefs.get(session_id) or {}).get("api")
-        data["handoffFrom"] = (self.prefs.get(session_id) or {}).get("handoffFrom")
+        pref = self.prefs.get(session_id) or {}
+        override = _resume_model(data["api"] or "anthropic:subscription", entry.scanner.meta if entry else None,
+                                 pref.get("restoreModel"))
+        if override:
+            data["model"] = override
+        data["handoffFrom"] = pref.get("handoffFrom")
         data["handedOffTo"] = (self.prefs.get(session_id) or {}).get("handedOffTo")
         data["autoResume"] = self.auto_resume.view(session_id)
         data["quotaFallback"] = self.quota_fallback.view(session_id)
@@ -644,7 +666,7 @@ class Hub:
         route = state.get("api") or "anthropic:subscription"
         if not _model_compatible(route, state.get("model")):
             saved = (self.prefs.get(session_id) or {}).get("restoreModel")
-            state["model"] = saved if _model_compatible(route, saved) else None
+            state["model"] = _resume_model(route, entry.scanner.meta if entry else None, saved)
         return state
 
     def session_state(self, session_id: str) -> dict[str, Any]:
@@ -796,10 +818,9 @@ class Hub:
             # Sessions from before routes existed, and terminal sessions, use the subscription.
             pref = self.prefs.get(session_id) or {}
             route = pref.get("api") or "anthropic:subscription"
-            if model and not _model_compatible(route, model):
-                model = None
-            if model is None and _model_compatible(route, pref.get("restoreModel")):
+            if not _model_compatible(route, model):
                 model = pref.get("restoreModel")
+            model = _resume_model(route, meta, model)
             proc = ClaudeProcess(
                 self.cfg,
                 session_id=session_id,
@@ -880,7 +901,7 @@ class Hub:
             cwd=entry.scanner.meta.cwd,
             resume_from=session_id,
             fork=True,
-            model=model,
+            model=_resume_model(route, entry.scanner.meta, model or (self.prefs.get(session_id) or {}).get("restoreModel")),
             permission_mode=permission_mode or self.resume_settings(session_id)[1],
             effort=self.resume_effort(session_id),
             sink=self._sink,
@@ -1120,7 +1141,7 @@ class Hub:
         If the Claude subscription quota is exhausted (known ahead of time or hit by `/compact`)
         and DeepSeek API is configured, switches this Claude session to DeepSeek (`deepseek-flash`)
         so compaction can finish cleanly. Returns False if compaction fails or times out so handoff
-        can still proceed via `handoff.fit()`.
+        can still proceed via `portable.pack()`.
         """
         from .quota_fallback import FALLBACK_MODEL, FALLBACK_ROUTE, SOURCE_ROUTE
 
@@ -1226,7 +1247,7 @@ class Hub:
             log.exception("failed to clean up aborted handoff target %s", new_id[:8])
 
     async def handoff(self, session_id: str, target: str, *, api: str | None = None, model: str | None = None,
-                      mode: str | None = None, fork: bool = False) -> str:
+                      mode: str | None = None, fork: bool = False, compact: bool = False) -> str:
         """Continue a session in another harness (handoff.py); returns the session that now carries it on.
         `fork`: a copy in the same harness instead, the source going on as it was."""
         from . import handoff
@@ -1234,7 +1255,7 @@ class Hub:
             raise ControlError(f"a conversation cannot be moved to {target}")
         summary = self.session_summary(session_id)
         source = summary.get("harness") or "claude"
-        if source == target and not fork:
+        if source == target and not fork and not compact:
             raise ControlError("the session already runs there")
         if mode is None:                                  # the nearest to the mode it had (modes.py tables)
             mode = self._closest_mode(target, self._mode_tier(session_id, summary))
@@ -1250,15 +1271,11 @@ class Hub:
         try:
             items = await self._source_items(session_id)
             msgs = handoff.conversation(handoff.since_last_compaction(items))
-            if handoff.size(msgs) > handoff.BUDGET_CHARS and source == "claude" and not self.harnesses.has(session_id):
-                if await self._compact_claude(session_id):            # the usual way out of a long conversation
-                    items = await self._source_items(session_id)
-                    msgs = handoff.conversation(handoff.since_last_compaction(items))
             if not msgs:
                 raise ControlError("the session has no conversation to move")
             record_dir = self.cfg.state_dir / "handoff"
             record_dir.mkdir(parents=True, exist_ok=True)
-            record = record_dir / f"{session_id}-{int(time.time())}.md"
+            record = record_dir / f"{session_id}-{time.time_ns()}.md"
             ws_context = "" if fork else await asyncio.to_thread(
                 handoff.collect_workspace_context,
                 cwd,
@@ -1270,14 +1287,35 @@ class Hub:
                 claude_home=getattr(self.cfg, "claude_home", None),
             )
             full_record = (ws_context + "\n\n" if ws_context else "") + handoff.record_text(handoff.conversation(items))
+            record.touch(mode=0o600, exist_ok=False)
             record.write_text(full_record, encoding="utf-8")
-            msgs = handoff.fit(msgs, handoff.BUDGET_CHARS, str(record))
             head = handoff.preface(source, summary.get("model"), workspace_context=ws_context)
-            title = summary.get("customTitle") or summary.get("title") or summary.get("firstPrompt")
-            shown = handoff.display_items(items, session_id, target, fork=fork)
-
             if target == "claude":
                 setup = await self.claude_setup(api)
+                api = setup.route
+            elif hasattr(self.harnesses, "_route"):
+                api = await self.harnesses._route(target, api)
+                model = model or await self.harnesses._default_model(target, api)
+            window, ceiling = await portable.capacity(self, target, api, model)
+            shared = 0
+            if hasattr(self, "memory"):
+                memories = self.memory.rows(session_id, cwd)
+                shared = min(CONTEXT_CHARS * 2, sum(portable.estimate(r["content"]) + 200 for r in memories))
+            budget = portable.allowance(window, ceiling, head, shared)
+            if portable.cost(msgs) > budget and source == "claude" and not fork:
+                if await self._compact_claude(session_id):
+                    items = await self._source_items(session_id)
+                    msgs = handoff.conversation(handoff.since_last_compaction(items)) or msgs
+            msgs = await portable.pack(self, session_id, msgs, budget, record, force=compact,
+                                       summary=self.compact.checkpoints.get(session_id, "") if compact else "")
+            log.info("handoff %s -> %s: window=%s budget=%s estimated=%s", session_id[:8], target,
+                     window, budget, portable.cost(msgs))
+            title = summary.get("customTitle") or summary.get("title") or summary.get("firstPrompt")
+            shown = handoff.display_items(items, session_id, target, fork=fork)
+            if compact:
+                shown[-1]["text"] = "已压缩上下文，在同一工具的新会话中继续"
+
+            if target == "claude":
                 new_id = str(uuidlib.uuid4())
                 msgs[0] = {**msgs[0], "text": head + "\n\n" + msgs[0]["text"]}
                 records = handoff.claude_records(msgs, new_id, cwd, summary.get("model"), title)
@@ -1294,10 +1332,19 @@ class Hub:
                                           timeout=120)
                 await self.harnesses.set_imported(new_id, shown, session_id, title)
             else:
-                # Nothing to write into: the history goes in front of the first message sent there.
-                driver = await self.harnesses.create(target, cwd, model=model, mode=mode, api=api)
+                driver = None
+                if HARNESSES[target].handoff == "dsh-seed":
+                    seed = [{**msgs[0], "text": head + "\n\n" + msgs[0]["text"]}, *msgs[1:]]
+                    try:
+                        driver = await self.harnesses.create(target, cwd, model=model, mode=mode, api=api, seed=seed)
+                    except (ControlError, OSError, ValueError):
+                        log.warning("DSH native import failed; using first-message handoff", exc_info=True)
+                pending = None
+                if driver is None:
+                    driver = await self.harnesses.create(target, cwd, model=model, mode=mode, api=api)
+                    pending = handoff.history_text(msgs, head)
                 new_id = str(driver.session_id)
-                await self.harnesses.set_imported(new_id, shown, session_id, title, pending=handoff.history_text(msgs, head))
+                await self.harnesses.set_imported(new_id, shown, session_id, title, pending=pending)
 
             # One session for the user: the source steps aside, stops running, and points to the new one.
             if not fork:
@@ -1322,6 +1369,8 @@ class Hub:
                     else:
                         self.prefs.set_keep_alive(new_id, True)
                 self.prefs.reassign_parent(session_id, new_id)
+                if hasattr(self, "memory"):
+                    self.memory.move(session_id, new_id)
                 src = self.prefs.get(session_id) or {}
                 if src.get("subagentOf"):
                     # A subagent moved to another harness stays its parent's subagent: replies are still

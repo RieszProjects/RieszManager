@@ -8,9 +8,9 @@ That conversation is written the way the target harness keeps history:
 
 - Claude Code: a transcript file under ~/.claude/projects, resumed with --resume;
 - Codex: a new thread, the history added with thread/inject_items (Responses API items);
-- DeepSeek Harness, Gemini CLI, Antigravity: the history goes in front of the
-  first message the user sends there. (A hand-written dsh log is read once but
-  breaks later: dsh needs its own system message as the first entry of a log.)
+- DSH: create a fresh native event log through its installed persistence plugin;
+- Gemini CLI, Antigravity, MiniMax and incompatible DSH installations: put history
+  in front of the first ordinary message.
 
 For the user it stays one session: the source is hidden and points to the new
 one, which shows the source's items first (with a divider) and keeps the
@@ -29,6 +29,8 @@ import uuid as uuidlib
 from pathlib import Path
 from typing import Any
 
+from .memory import split_context
+
 TOOL_INPUT_CHARS = 400
 TOOL_OUTPUT_CHARS = 1500
 HARNESS_NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "gemini": "Gemini CLI",
@@ -36,12 +38,12 @@ HARNESS_NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Har
 TARGETS = ("claude", "codex", "dsh", "gemini", "antigravity", "mcode")
 # How a conversation is given to a harness (HarnessSpec.handoff; Claude Code always gets a transcript):
 STRATEGIES = {
+    "dsh-seed": "fresh DSH session via its persistence plugin, with first-message fallback",
     "inject-responses": "a new thread, the history added as Responses API items (Codex's thread/inject_items)",
     "first-message": "the history in front of the first message sent there (nothing to write into)",
 }
 PREFACE_START = "[以下是从 "
 HISTORY_END = "[以上是之前的对话记录]"
-BUDGET_CHARS = 240_000          # about 60–80k tokens of history; more is cut (or compacted first)
 # Budget for workspace instructions and harness auto-memory carried over on cross-harness handoff.
 WORKSPACE_CONTEXT_BUDGET = 32_000
 WORKSPACE_FILE_CHARS = 8_000
@@ -106,7 +108,7 @@ def conversation(items: list[dict[str, Any]]) -> list[dict[str, str]]:
     for it in items:
         kind = it.get("kind")
         if kind == "user":
-            text = str(it.get("text") or "")
+            text, _ = split_context(str(it.get("text") or ""))
             if it.get("images"):
                 text += f"\n[附图 {len(it['images'])} 张，没有转过来]"
             add("user", text)
@@ -135,7 +137,7 @@ def conversation(items: list[dict[str, Any]]) -> list[dict[str, str]]:
 def since_last_compaction(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The items from the last compaction on (its summary stands for what came before)."""
     for i in range(len(items) - 1, -1, -1):
-        if items[i].get("kind") == "compact":
+        if items[i].get("kind") == "compact" and str(items[i].get("summary") or "").strip():
             return items[i:]
     return items
 
@@ -355,12 +357,13 @@ def _collect_claude_memory(ancestors: list[Path], projects_dir: Path | None) -> 
     return entries
 
 
-def _collect_codex_memory(codex_home: Path | None) -> list[tuple[str, Path, str]]:
-    """Collect Codex persistent memory files or non-empty SQLite memory summaries if present."""
+def _collect_codex_memory(codex_home: Path | None, ancestors: list[Path]) -> list[tuple[str, Path, str]]:
+    """Only transfer summaries whose originating directory belongs to this project."""
     if codex_home is None or not codex_home.is_dir():
         return []
     entries: list[tuple[str, Path, str]] = []
-    mem_dir = codex_home / "memories"
+    dirs = tuple(str(p) for p in ancestors)
+    mem_dir = codex_home / "memories" / "rollout_summaries"
     if mem_dir.is_dir():
         files: list[tuple[float, Path]] = []
         try:
@@ -372,7 +375,8 @@ def _collect_codex_memory(codex_home: Path | None) -> list[tuple[str, Path, str]
         files.sort(key=lambda pair: pair[0], reverse=True)
         for _, rp in files:
             text = _read_text_safe(rp)
-            if text:
+            cwd = next((line[4:].strip() for line in text.splitlines()[:8] if line.startswith("cwd:")), None)
+            if cwd in dirs:
                 entries.append(("Codex 记忆", rp, text))
     db_path = codex_home / "memories_1.sqlite"
     if db_path.is_file():
@@ -381,8 +385,14 @@ def _collect_codex_memory(codex_home: Path | None) -> list[tuple[str, Path, str]
             try:
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(stage1_outputs)")]
                 text_col = next((c for c in ("rollout_summary", "raw_memory", "summary", "content") if c in cols), None)
-                if text_col:
-                    rows = conn.execute(f'SELECT "{text_col}" FROM stage1_outputs ORDER BY rowid DESC LIMIT 10').fetchall()
+                states = [p for p in codex_home.glob("state_*.sqlite") if p.stem[6:].isdigit()]
+                if text_col and "thread_id" in cols and states and dirs:
+                    state = max(states, key=lambda p: int(p.stem[6:]))
+                    conn.execute("ATTACH DATABASE ? AS src", (state.resolve().as_uri() + "?mode=ro",))
+                    params = ",".join("?" for _ in dirs)
+                    rows = conn.execute(
+                        f'SELECT m."{text_col}" FROM stage1_outputs m JOIN src.threads t ON t.id=m.thread_id '
+                        f'WHERE t.cwd IN ({params}) ORDER BY m.rowid DESC LIMIT 10', dirs).fetchall()
                     snippets = [str(r[0]).strip() for r in rows if r and r[0] and str(r[0]).strip()]
                     if snippets:
                         entries.append(("Codex 记忆摘要", db_path, "\n\n---\n\n".join(snippets)))
@@ -510,7 +520,7 @@ def collect_workspace_context(
                 seen_paths.add(rp)
                 collected.append((label, rp, text))
     if target != "codex":
-        for label, rp, text in _collect_codex_memory(home / ".codex"):
+        for label, rp, text in _collect_codex_memory(home / ".codex", ancestors):
             if rp not in seen_paths:
                 seen_paths.add(rp)
                 collected.append((label, rp, text))

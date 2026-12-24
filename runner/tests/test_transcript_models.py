@@ -69,3 +69,18 @@ class ModelNoteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RouteResumeTest(unittest.TestCase):
+    def test_idle_restart_after_quota_restore(self):
+        from riesz_runner.hub import _resume_model
+        from riesz_runner.transcript import MetaScanner
+        scan = MetaScanner()
+        scan.feed(reply("a", "claude-sonnet-4-6"))
+        scan.feed(reply("b", "deepseek-flash"))
+        scan.feed(reply("c", "<synthetic>"))
+        self.assertEqual(_resume_model("anthropic:subscription", scan.meta), "claude-sonnet-4-6")
+        self.assertEqual(_resume_model("anthropic:subscription", scan.meta, "opus"), "opus")
+        self.assertIsNone(_resume_model("deepseek:key", scan.meta))
+        scan.feed(reply("d", "claude-opus-5-5"))
+        self.assertEqual(_resume_model("deepseek:key", scan.meta), "deepseek-flash")
+        self.assertIsNone(_resume_model("anthropic:subscription", scan.meta))

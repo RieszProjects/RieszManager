@@ -27,6 +27,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .memory import split_context
+
 MAX_RESULT_CHARS = 60_000
 MAX_TEXT_CHARS = 200_000
 MAX_INPUT_CHARS = 60_000
@@ -107,6 +109,9 @@ class TranscriptMeta:
     updated_at: str | None = None
     prompt_count: int = 0
     model: str | None = None
+    # Last native reply per provider; --resume otherwise revives the other provider's model.
+    anthropic_model: str | None = None
+    deepseek_model: str | None = None
     permission_mode: str | None = None
     effort: str | None = None
     version: str | None = None
@@ -136,6 +141,7 @@ class TranscriptMeta:
 
 
 def _prompt_preview(text: str) -> str:
+    text, _ = split_context(text)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:200]
 
@@ -177,6 +183,11 @@ class MetaScanner:
             model = (rec.get("message") or {}).get("model")
             if model and model != "<synthetic>":
                 meta.model = model
+                if isinstance(model, str) and not rec.get("rzHandoff"):
+                    if model.startswith("deepseek"):
+                        meta.deepseek_model = model
+                    elif model.startswith("claude-"):
+                        meta.anthropic_model = model
                 if isinstance(rec.get("effort"), str):
                     meta.effort = rec["effort"]
         elif rtype == "user" and not rec.get("isMeta") and not rec.get("isSidechain"):

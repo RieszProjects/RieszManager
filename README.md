@@ -7,7 +7,7 @@
 **把一台 Linux 主机上的全部 AI 编程代理收进浏览器**
 
 统一管理 Claude Code、Codex、DeepSeek Harness、Gemini CLI 与 Antigravity 会话。<br>
-支持桌面与手机 PWA、跨工具无缝交接、多代理协作，以及长周期无人值守自动运行。
+支持桌面与手机 PWA、跨工具交接、多代理协作，以及长周期无人值守自动运行。
 
 [中文文档](https://rieszprojects.github.io/RieszManager/) · [English Docs](https://rieszprojects.github.io/RieszManager/en/) · [快速上手](https://rieszprojects.github.io/RieszManager/quickstart.html) · [使用指南](https://rieszprojects.github.io/RieszManager/guide.html) · [部署教程](https://rieszprojects.github.io/RieszManager/deploy.html)
 
@@ -34,7 +34,17 @@
 | **Antigravity (`agy`)** | `agy acp` | Google AI 订阅 · Gemini API | 内置子代理实时追踪、多条排队消息自动合并 |
 | **MiniMax Code (`mcode`)** | `mcode acp` | MiniMax 订阅 | 原生权限模式、模型与思考强度切换、ACP 工具与会话恢复 |
 
-> **跨工具无缝交接**：任意会话都可以一键「转到其他工具继续」，历史记录自动整理接续，界面上保持为同一个会话。
+**跨工具交接**
+
+选择「转到其他工具继续」后，原对话仍能在网页里查看。Claude、Codex 和支持导入的 DSH 可以直接接收历史消息。AGY 等工具会在首条消息中收到整理后的历史。交接时会按目标模型的上下文窗口和压缩阈值估算可用空间，优先保留最近的原文。较早的内容如果放不下，会改用摘要或摘录，并附上文本记录路径。工具调用只保留文字摘录。
+
+**共享记忆**
+
+代理可用 `memory_write` 保存长期约定，用 `memory_search`、`memory_read` 和 `memory_delete` 查询和维护。默认只在当前项目共享，`session` 随会话交接，`user` 对所有项目可见。恢复会话、更新记忆或压缩后，下一条普通消息会带上适用的记忆，超长内容可按 ID 读取。共享库不会批量同步各工具的私有记忆。不要写入密钥和密码。
+
+**压缩上下文**
+
+用户可输入 `/compact`，代理可调用 `compact` 并附上进展摘要。代理发起的请求会等当前会话空闲后执行。优先使用工具的原生压缩能力。工具未提供该能力时，管理器会在同一工具里创建新会话并接续历史。生成摘要可能消耗原线路的额度，无法生成时使用本地摘录。
 
 ---
 

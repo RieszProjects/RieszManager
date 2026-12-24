@@ -178,8 +178,12 @@ class Delivery:
                     log.exception("failed to deliver held prompt to %s", session_id)
 
     async def _write(self, proc: ClaudeProcess, text: str, attachments: list[dict[str, Any]], message_uuid: str) -> None:
-        content, preview = await asyncio.to_thread(compose_content, text, attachments)
+        memory = getattr(self.hub, "memory", None)
+        prompt, revision = memory.prompt(proc, text) if memory else (text, None)
+        content, preview = await asyncio.to_thread(compose_content, prompt, attachments)
         await proc.send_user(content, message_uuid, preview)
+        if revision:
+            proc.memory_revision = revision
         self.history.record(text, proc.cwd, proc.session_id)
 
     async def _announce(self, session_id: str) -> None:

@@ -553,6 +553,8 @@ class ClaudeProcess:
         elif subtype == "api_retry":
             await self.sink(self, {"ev": "notice", "level": "warning", "text": _retry_text(msg)})
         elif subtype in ("compact_boundary", "local_command_output", "informational"):
+            if subtype == "compact_boundary":
+                self.memory_revision = None
             await self.sink(self, {"ev": "transcript"})
         elif subtype == "task_progress":
             # Frequent (every tool a subagent runs): pass it on at most every PROGRESS_EMIT_SECONDS.

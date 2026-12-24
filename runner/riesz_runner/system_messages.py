@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .drivers.base import notice_item
+from .memory import split_context
 
 log = logging.getLogger(__name__)
 
@@ -64,11 +65,17 @@ class SystemMessages:
 
     def annotate(self, sid: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ids = self.ids.get(sid)
-        if not ids:
-            return items
         out = []
         for item in items:
             if item.get("kind") == "user":
+                body, shared = split_context(item.get("text") or "")
+                if shared:
+                    notice = notice_item("memory:" + item["key"], "共享记忆\n" + shared, subtype="system", level="info")
+                    out.append({**notice, "seq": item["seq"], "ts": item.get("ts")})
+                    item = {**item, "text": body}
+                if not ids:
+                    out.append(item)
+                    continue
                 uid = item.get("uuid")
                 # ACP session/load replays the prompt text but drops the original client UUID.
                 # Match the position too: a user may have sent exactly the same text.

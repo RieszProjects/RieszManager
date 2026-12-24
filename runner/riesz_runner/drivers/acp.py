@@ -952,6 +952,8 @@ class AcpDriver(Driver):
         elif kind == "plan":
             self._plan(u.get("entries") or [])
         elif kind == "usage_update":
+            if self.context and (u.get("used") or 0) < (self.context.get("used") or 0) // 2:
+                self.memory_revision = None
             self.context = {"used": u.get("used"), "window": u.get("size")}
             window = u.get("size")
             if self.compact_limit and isinstance(window, int) and window > 0:

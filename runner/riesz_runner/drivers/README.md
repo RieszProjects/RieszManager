@@ -50,7 +50,7 @@ Riesz Manager 用同一个网页界面驱动多种编程 agent（Claude Code、C
   - `"/<命令>"`：它自己的斜杠命令，原样发过去；
   - `"offered:/<命令>"`：同上，但只在它报告的命令列表里有这条时才发（ACP 这类会报命令列表的 agent）；
   - `"method:<方法名>"`：调用驱动的这个方法（必须存在）；
-  - `"none:<原因>"`：它没有对应功能，原因会显示给用户。
+  - `"none:<原因>"`：工具没有原生支持。对于 `compact`，此项或未提供的 `offered:` 命令会触发同工具接续。
 - **填之前必须实测或查官方文档确认行为**（比如 Gemini CLI 的 `/compress` 只在终端界面里有，ACP 模式下没有，
   所以它填的是 `none:`）。在登记项旁边用注释写明依据。
 - 它自己的其他命令由 `native_commands()` 列出，会和通用命令一起出现在输入框的命令提示里。
@@ -65,9 +65,8 @@ Riesz Manager 用同一个网页界面驱动多种编程 agent（Claude Code、C
 
 ### 6. 交接（换工具继续）和分叉
 - `handoff`：别的会话转到它这里时，历史怎么交给它，取 `handoff.STRATEGIES` 中的一种：
-  `inject-responses`（Codex 式注入）、`first-message`（写不进去时，附在第一条消息前）。
-  写入它的记录文件之前，要确认写进去的记录在它**之后继续追加**时仍然有效（dsh 就是反例：手写的日志第一次能读，
-  它追加系统消息后就读不了了，所以 dsh 用 `first-message`）。
+  `inject-responses`（Codex 式注入）、`dsh-seed`（使用当前 CLI 自带的持久化插件创建新会话）、`first-message`（附在第一条消息前）。
+  DSH 需要预留系统消息位置并保留助手消息的 stream 字段。导入测试应覆盖追加消息、重新打开、权限和历史去重，插件不可用时退回首条消息。
   新的写法：在 `handoff.py` 加写入函数、在 `STRATEGIES` 加一项、在 `hub.handoff()` 加一个分支。
 - `fork`：`native`（它自己能分叉，在 `Harnesses.fork()` 里实现）或 `copy`（复制历史开新会话，走交接的流程）。
 - `resume_command`：终端里按会话 ID 接着用的命令（`{id}` 代表会话 ID），没有就填 `None`。
@@ -104,6 +103,6 @@ runner 把它们做成一个 stdio MCP 服务器（`tool_server.py`，只做转�
 |---|---|---|---|---|---|
 | claude | stream-json（process.py） | 写 Claude Code 会话记录 | 原生 | 原生 /compact | `--mcp-config` |
 | codex | `codex app-server`（JSON-RPC） | `thread/inject_items` | 原生 `thread/fork`（在临时进程里分叉） | `thread/compact/start` | `-c mcp_servers.riesz.*` |
-| dsh | `dsh --profile sdk`（SDK 协议） | 第一条消息前 | 复制 | SDK 原生 /compact | `--patch`（`insert` 一条 dsh-mcp-client） |
-| gemini | `gemini --acp`（ACP） | 第一条消息前 | 复制 | 不支持（ACP 模式没有） | `session/new` 的 `mcpServers` |
+| dsh | `dsh --profile sdk`（SDK 协议） | 原生写入，失败退回首条消息 | 复制 | SDK 原生 /compact | `--patch`（`insert` 一条 dsh-mcp-client） |
+| gemini | `gemini --acp`（ACP） | 第一条消息前 | 复制 | 同工具接续 | `session/new` 的 `mcpServers` |
 | antigravity | `agy acp`（ACP） | 第一条消息前 | 复制 | `/compact`（它报告了才用） | `session/new` 的 `mcpServers` |

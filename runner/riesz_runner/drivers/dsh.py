@@ -25,6 +25,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import tempfile
 import time
 import urllib.request
@@ -110,6 +111,11 @@ class DshEvents:
         data = ev.get("data") or {}
         ts = iso(ev["time"] / 1000) if isinstance(ev.get("time"), (int, float)) else None
         items = self.d.items
+        # The original rich rows already precede our own messages in the imported transcript.
+        if not live and kind in ("assistant/message", "user/message"):
+            message = data if kind == "user/message" else data.get("message") or {}
+            if str(message.get("id", "")).startswith("rz-import-"):
+                return
         if kind == "user/message":
             if (data.get("source") or {}).get("kind") != "user":
                 return                                       # runtime/time context and other injected text
@@ -180,6 +186,8 @@ class DshEvents:
             mapped_usage = {"input_tokens": usage.get("inputTokens"), "output_tokens": usage.get("outputTokens"),
                             "cache_read_input_tokens": usage.get("cacheReadTokens"),
                             "cache_creation_input_tokens": usage.get("cacheWriteTokens")}
+            if self.d.context and (usage.get("inputTokens") or 0) + (usage.get("cacheReadTokens") or 0) < (self.d.context.get("used") or 0) // 2:
+                self.d.memory_revision = None
             self.d.context = {"used": (usage.get("inputTokens") or 0) + (usage.get("cacheReadTokens") or 0)
                               + (usage.get("cacheWriteTokens") or 0) + (usage.get("outputTokens") or 0),
                               "window": (self.d.context or {}).get("window")}
@@ -302,13 +310,46 @@ class DshDriver(Driver):
             tmp.replace(path)
         return str(path)
 
+    async def seed_history(self, messages: list[dict[str, str]]) -> bool:
+        """Import into a fresh session using DSH's own log writer, before starting the SDK."""
+        env = self._env()
+        node = shutil.which("node", path=env.get("PATH"))
+        binary = shutil.which(self.dsh, path=env.get("PATH"))
+        if not node or not binary or not self.session_id or self.log_path():
+            return False
+        helper = Path(__file__).with_name("dsh_seed.cjs")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                node, str(helper), binary, str(dsh_home(env) / "sessions"), self.session_id, self.cwd,
+                self.provider, self.model, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL, env={"PATH": env.get("PATH", os.defpath)})
+            try:
+                await asyncio.wait_for(proc.communicate(json.dumps(messages, ensure_ascii=False).encode()), 25)
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+            return proc.returncode == 0 and self.log_path() is not None
+        except (OSError, TimeoutError):
+            return False
+
     async def start(self) -> None:
         resume = bool(self.session_id) and self.log_path() is not None
         self.session_id = self.session_id or f"rz-{uuidlib.uuid4()}"
         if resume:
             await self.load_history()
-            self._mode_sent = True
+        # A newly imported log has no permission event. DSH announces its default
+        # during resume; apply the requested tier before the first real prompt.
+        requested = self.mode
         await self._spawn(resume=resume)
+        if resume and not self._mode_sent and requested != DEFAULT_MODE:
+            try:
+                await self._query(f"/permission {requested}")
+                self.mode = requested
+                self._mode_sent = True
+            except Exception:
+                await self.stop()
+                raise
         self.started_at = time.time()
         self.ready = True
         await self.emit_state()
@@ -517,6 +558,8 @@ class DshDriver(Driver):
         self.events = DshEvents(self)
         if path is not None:
             for ev in await read_log(path):
+                if ev.get("type") == "permission/preset":
+                    self._mode_sent = True
                 if ev.get("type") != "session":
                     self.events.apply(ev, live=False)
         self._restore_seeded_user_images()

@@ -125,7 +125,7 @@ HARNESSES: dict[str, HarnessSpec] = {s.id: s for s in (
     ),
     HarnessSpec(
         id="dsh", name="DeepSeek Harness", label="DeepSeek", bin="dsh", driver=DshDriver, arg="dsh", native_provider="deepseek",
-        resume_command="dsh tui --resume {id}", handoff="first-message", fork="copy",
+        resume_command="dsh tui --resume {id}", handoff="dsh-seed", fork="copy",
         commands={"compact": "/compact"},                                   # its SDK runs bare /compact natively
         modes={"readonly": "read-only", "ask": "read-only", "edits": "workspace-write", "auto": "workspace-write",
                "full": "danger-full-access"},
@@ -217,8 +217,8 @@ class Harnesses:
         out = []
         for cmd in universal_commands():
             how = spec.commands[cmd["name"]]
-            if how.startswith("none:") or (how.startswith("offered:") and driver is not None and driver.alive
-                                           and how.split("/", 1)[1] not in offered):
+            if cmd["name"] != "compact" and (how.startswith("none:") or (how.startswith("offered:") and driver is not None and driver.alive
+                                           and how.split("/", 1)[1] not in offered)):
                 continue
             out.append(cmd)
         return out + [c for c in own if c["name"] not in UNIVERSAL_COMMANDS]
@@ -229,14 +229,20 @@ class Harnesses:
         spec = HARNESSES[rec["harness"]]
         how = spec.commands[name]
         if how.startswith("none:"):
+            if name == "compact":
+                return await self.hub.compact.rollover(session_id)
             raise ControlError(how[5:])
         driver = await self.ensure(session_id)
+        if name == "compact":
+            driver.memory_revision = None
         try:
             if how.startswith("method:"):
                 await getattr(driver, how[7:])(args)
                 return
             native = how.split(":", 1)[1] if how.startswith("offered:") else how
             if how.startswith("offered:") and native[1:] not in {c["name"] for c in driver.native_commands()}:
+                if name == "compact":
+                    return await self.hub.compact.rollover(session_id)
                 raise ControlError(f"{spec.name} does not offer {native} in this session")
             await driver.send(native + (f" {args}" if args else ""), [], message_uuid)
         except (ValueError, JsonRpcError) as exc:
@@ -663,7 +669,8 @@ class Harnesses:
                               env=await self._env(harness, route), permission_timeout=self.cfg.permission_timeout, **extra)
 
     async def create(self, harness: str, cwd: str, *, model: str | None = None, effort: str | None = None,
-                     mode: str | None = None, api: str | None = None, session_id: str | None = None) -> Driver:
+                     mode: str | None = None, api: str | None = None, session_id: str | None = None,
+                     seed: list[dict[str, str]] | None = None) -> Driver:
         if harness not in HARNESSES:
             raise ControlError(f"unknown harness {harness}")
         if self.hub.reload_ready.is_set():
@@ -680,6 +687,9 @@ class Harnesses:
                 binding = self._current_dsh_binding(route, driver.model)
             except DshProviderError as exc:
                 raise ControlError(str(exc)) from None
+        if seed and isinstance(driver, DshDriver):
+            if not await driver.seed_history(seed):
+                raise ControlError("DSH session import unavailable")
         try:
             await driver.start()
         except JsonRpcError as exc:                 # the harness refused (not signed in, ...): say why
@@ -786,6 +796,8 @@ class Harnesses:
         rec["promptCount"] = (rec.get("promptCount") or 0) + 1
         rec["firstPrompt"] = rec.get("firstPrompt") or text[:200]
         rec["lastPrompt"] = text[:200]
+        memory = getattr(self.hub, "memory", None)
+        text, revision = memory.prompt(driver, text) if memory else (text, None)
         pending_history = None
         if rec.get("pendingHandoff") and not stripped.startswith("/"):
             # The conversation moved here from another harness, put in front of the first message
@@ -804,6 +816,8 @@ class Harnesses:
         self._save()
         try:
             await driver.send(text, images, message_uuid)
+            if revision:
+                driver.memory_revision = revision
         except Exception:
             if pending_history is not None:
                 rec["pendingHandoff"] = pending_history
@@ -1191,6 +1205,9 @@ class Harnesses:
             self._active[sid] = time.time()
         if ev == "result" and rec is not None:
             rec["updatedAt"] = time.time()
+            if driver.model and driver.context and driver.context.get("window"):
+                rec["observedWindow"] = {"model": driver.model, "api": rec.get("api"),
+                                         "tokens": driver.context["window"]}
             if event.get("result"):
                 rec["lastResult"] = event["result"]
             self._save()

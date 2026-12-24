@@ -86,6 +86,15 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
         "用 send_file 把文件发给用户（直接显示在对话里）",
     ),
     ToolGroup(
+        "compact", "压缩上下文", "空闲后压缩当前会话",
+        "用 compact 请求在回合结束后压缩上下文，可附上目标、进展和未完成事项的摘要",
+    ),
+    ToolGroup(
+        "memory", "共享记忆", "跨工具保存用户、项目和会话记忆",
+        "用 memory_search、memory_read 查询共享记忆，用 memory_write 保存长期约定，memory_delete 删除过时条目。"
+        "user 跨项目，project 仅当前项目，session 随会话交接。不要记录密钥或密码",
+    ),
+    ToolGroup(
         "notes",
         "便签",
         "在网页顶栏浮动便签窗中新建、查看与删除持久便签",
@@ -1452,7 +1461,58 @@ _EFFORT = {
                    "dsh 支持 off/low/high/max；mcode 的可用档位见 model_list；antigravity/gemini 思考档位含在 model 名里",
 }
 
+
+async def _memory(call: Call, args: dict[str, Any], op: str) -> str:
+    memory = call.hub.memory
+    sid, cwd = call.session_id, call.cwd()
+    scope, ident = args.get("scope"), args.get("id")
+    try:
+        if op == "write":
+            return memory.write(sid, cwd, scope or "project", args["title"], args["content"])
+        if op == "delete":
+            if not isinstance(ident, str) or not memory.delete(sid, cwd, ident):
+                raise ToolError("找不到这条记忆")
+            return "已删除"
+        rows = memory.rows(sid, cwd, scope)
+        if op == "read":
+            for row in rows:
+                if row["id"] == ident:
+                    return json.dumps(row, ensure_ascii=False)
+            raise ToolError("找不到这条记忆")
+        query = str(args.get("query", "")).casefold()
+        offset = max(0, int(args.get("offset", 0)))
+        found = [r for r in rows if query in (r["title"] + "\n" + r["content"]).casefold()]
+        return json.dumps({"total": len(found), "items": [{**r, "content": r["content"][:240]}
+                          for r in found[offset:offset+20]]}, ensure_ascii=False)
+    except (ValueError, TypeError) as exc:
+        raise ToolError(str(exc)) from None
+
+
+_SCOPE = {"type": "string", "enum": ["user", "project", "session"]}
+_MEMORY_ID = {"id": {"type": "string"}}
+
+
+async def compact(call: Call, args: dict[str, Any]) -> str:
+    summary = args.get("summary", "")
+    if not isinstance(summary, str) or len(summary) > 32000:
+        raise ToolError("摘要应为不超过 32000 字的文本")
+    return call.hub.compact.enqueue(call.session_id, summary.strip())
+
+
 TOOLS: list[Tool] = [
+    Tool("compact", "请求在本轮结束后压缩上下文。优先使用原生命令，未提供时用摘要在同一工具接续。"
+         "建议提供摘要，保留用户目标、约束、进展、文件和待办。不要重复请求。",
+         {"summary": {"type": "string"}}, compact, group="compact", label="压缩当前会话"),
+    Tool("memory_search", "在可见记忆中搜索标题和正文，省略关键词列出全部，每页 20 条。",
+         {"scope": _SCOPE, "query": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}},
+         lambda c, a: _memory(c, a, "search"), read_only=True, group="memory", label="搜索记忆"),
+    Tool("memory_read", "按 ID 读取完整共享记忆。", _MEMORY_ID,
+         lambda c, a: _memory(c, a, "read"), required=("id",), read_only=True, group="memory", label="读取记忆"),
+    Tool("memory_write", "按范围和标题新建或更新共享记忆，默认 project。user 对所有项目可见。",
+         {"scope": _SCOPE, "title": {"type": "string"}, "content": {"type": "string"}},
+         lambda c, a: _memory(c, a, "write"), required=("title", "content"), group="memory", label="写入记忆"),
+    Tool("memory_delete", "按 ID 删除一条共享记忆。", _MEMORY_ID,
+         lambda c, a: _memory(c, a, "delete"), required=("id",), group="memory", label="删除记忆"),
     Tool("model_list",
          "列出各个工具（harness）当前可用的模型 ID 和默认模型，给 subagent_start / session_new 的 model 参数用。"
          "不写 harness 就列出全部。",
