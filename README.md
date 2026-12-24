@@ -83,11 +83,26 @@
 | 类别 | 工具名 | 用途 |
 | :--- | :--- | :--- |
 | **子代理** | `subagent_start` · `subagent_send` | 启动跨工具子代理并持续对话，完成后自动回调 |
+| **共享记忆** | `memory_write` · `memory_search` · `memory_read` · `memory_delete` | 跨工具保存、检索和维护记忆 |
+| **压缩上下文** | `compact` | 在会话空闲后压缩，可附带进展摘要 |
 | **跨会话** | `session_list` · `session_new` · `session_send` · `session_reply` | 查看在线会话、新开托管会话、互发消息并取回回复 |
 | **定时唤醒** | `schedule_add` · `schedule_list` · `schedule_change` | 创建、查看、暂停、立即触发或删除持久化定时 |
 | **文件与便签** | `send_file` · `note_write` · `note_list` · `note_delete` | 向对话发送文件快照；在会话顶栏读写浮动便签 |
 | **个人电脑节点** | `node_info` · `node_exec` · `node_push` · `node_pull` | 查看已绑定的本地电脑，受控执行命令与收发大文件 |
 | **服务器浏览器** | `chrome-devtools-mcp`（全局挂载） | 操作宿主机常驻 Chrome 浏览网页、截图与交互 |
+
+### 关闭重复的内置工具
+
+在「设置 → 工具 → Harness 内置工具」可按功能关闭，也可用总开关一次关闭下表中的全部功能。默认沿用各 CLI 的设置。变更在托管进程下次启动时生效，包括恢复旧会话。独立运行的终端和 Riesz 的 MCP 工具开关不受影响。
+
+| 功能 | 适用范围 |
+| :--- | :--- |
+| 内置子代理 | Claude Code、Codex、DSH、Gemini CLI。包含 Claude 的 `SendMessage` 和 Claude、DSH 的子代理工作流 |
+| 内置定时唤醒 | Claude Code、DSH |
+| 内置自动记忆 | Claude Code、Codex、Gemini CLI。关闭后交接也会跳过 Claude 和 Codex 的私有记忆，保留项目规则和共享记忆 |
+| Claude in Chrome | Claude Code |
+
+关闭开关不会清除历史、私有记忆或已有定时任务。统一压缩仍会调用原生压缩。Antigravity 和 MiniMax Code 的 ACP 主会话暂未接入这些开关。
 
 ---
 

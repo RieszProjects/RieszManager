@@ -112,7 +112,7 @@ async def model_summary(hub: Any, sid: str, messages: list[dict]) -> str:
     folder.mkdir(exist_ok=True, parents=True)
     p = await asyncio.create_subprocess_exec(
         hub.cfg.claude_bin, "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
-        "--settings", '{"disableAllHooks":true}', "--max-turns", "1", "--output-format", "json",
+        "--settings", '{"disableAllHooks":true,"autoMemoryEnabled":false}', "--max-turns", "1", "--output-format", "json",
         cwd=folder, env=ClaudeSetup("anthropic:subscription").apply(ClaudeProcess._child_env()),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:

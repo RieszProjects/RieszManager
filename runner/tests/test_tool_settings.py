@@ -14,6 +14,8 @@ from aiohttp.test_utils import TestClient, TestServer
 from riesz_runner import tools as tools_mod
 from riesz_runner.config import Config
 from riesz_runner.drivers.base import ToolServer
+from riesz_runner.drivers.dsh import native_patch
+from riesz_runner.process import ClaudeProcess
 from riesz_runner.server import HUB, build_app
 from riesz_runner.tool_settings import ToolSettings, ToolSettingsError
 
@@ -39,6 +41,44 @@ class ToolSettingsUnitTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="rz-tool-settings-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.path = self.tmp / "tool_settings.json"
+
+    def test_native_overrides_are_scoped_and_do_not_replace_mcp(self):
+        settings = ToolSettings(self.path)
+        settings.set_native("all", False)
+        settings = ToolSettings(self.path)
+        self.assertEqual(settings.native_off("dsh"), {"subagents", "schedules"})
+        self.assertEqual(settings.native_off("codex"), {"subagents", "memory"})
+        self.assertEqual(settings.native_off("gemini"), {"subagents", "memory"})
+        self.assertFalse(settings.native_off("antigravity"))
+        self.assertFalse(settings.native_off("mcode"))
+        self.assertFalse(settings.private_memory_enabled())
+        self.assertTrue(settings.is_browser_enabled())
+        self.assertTrue(all(settings.is_tool_enabled(t.name) for t in tools_mod.TOOLS))
+        cfg = _config(self.tmp)
+        cfg.chrome = "on"
+        proc = ClaudeProcess(cfg, session_id="s", cwd=str(self.tmp), resume_from="s",
+                             tools=tools_mod.server(cfg), sink=None)
+        self.assertIn("--chrome", proc._command())
+        self.assertNotIn("--disallowedTools", proc._command())
+        proc.native_off = settings.native_off("claude")
+        cmd = proc._command()
+        self.assertIn("--no-chrome", cmd)
+        self.assertNotIn("--chrome", cmd)
+        self.assertIn("--mcp-config", cmd)
+        self.assertFalse(proc.flag_settings()["autoMemoryEnabled"])
+        denied = set(cmd[cmd.index("--disallowedTools")+1].split(","))
+        self.assertEqual(denied, {"Agent", "Task", "ListAgents", "SendMessage", "Workflow", "CronCreate", "CronList", "CronDelete", "ScheduleWakeup"})
+        settings.reset()
+        self.assertFalse(ToolSettings(self.path).native_off("claude"))
+        self.assertTrue(settings.private_memory_enabled())
+
+    def test_dsh_native_patch_only_disables_tool_plugins(self):
+        self.assertIsNone(native_patch(self.tmp, frozenset()))
+        def read(name):
+            patch = Path(native_patch(self.tmp, frozenset([name])))
+            return {row["id"] for row in json.loads(patch.read_text()) if row["disabled"]}
+        self.assertEqual(read("schedules"), {"tool-schedule"})
+        self.assertEqual(read("subagents"), {"tool-subagent", "tool-subagent-fork", "tool-subagent-control", "tool-workflow"})
 
     def test_every_builtin_tool_has_valid_group_and_label(self) -> None:
         self.assertGreater(len(tools_mod.TOOLS), 0)
@@ -173,6 +213,22 @@ class ToolSettingsApiTest(unittest.IsolatedAsyncioTestCase):
         reset = await (await self.client.post("/v1/tools/manage", json={"reset": True}, headers=AUTH)).json()
         self.assertEqual(reset["summary"]["enabledBuiltin"], len(tools_mod.TOOLS))
         self.assertFalse(reset["summary"]["hasDisabled"])
+
+    async def test_native_controls_do_not_change_riesz_switches(self):
+        url = "/v1/tools/manage"
+        for change in ({"native": "unknown", "enabled": False}, {"native": "memory", "enabled": "yes"}):
+            self.assertEqual((await self.client.post(url, json=change, headers=AUTH)).status, 400)
+        async def change(body):
+            return await (await self.client.post(url, json=body, headers=AUTH)).json()
+        result = await change({"native": "memory", "enabled": False})
+        self.assertTrue(result["nativeGroup"]["partial"])
+        self.assertTrue(result["summary"]["hasDisabled"])
+        self.assertTrue(next(g for g in result["groups"] if g["id"] == "memory")["enabled"])
+        result = await change({"native": "all", "enabled": False})
+        self.assertEqual(result["nativeGroup"]["enabledCount"], 0)
+        result = await change({"reset": True})
+        self.assertTrue(result["nativeGroup"]["enabled"])
+        self.assertFalse(result["summary"]["hasDisabled"])
 
     async def test_browser_toggle_controls_hub_extra_tools(self) -> None:
         hub = self.app[HUB]

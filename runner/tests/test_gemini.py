@@ -154,6 +154,30 @@ class GeminiDriverTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(events.of("reset"))
         self.assertEqual(again.mode, "yolo")
 
+    async def test_managed_profile_preserves_user_rules_and_history(self):
+        root = Path(self.tmp)
+        original = root / ".gemini"
+        original.mkdir()
+        source = original / "settings.json"
+        content = '// local settings\n{"tools":{"exclude":["other"]},"experimental":{"autoMemory":true}}'
+        source.write_text(content)
+        driver = GeminiDriver(cwd=self.tmp, sink=self.events, env={"HOME": self.tmp},
+                              settings=settings_file(root, "65%"), gemini=AGENT,
+                              native_off=frozenset({"subagents", "memory"}))
+        await driver.start()
+        profile = Path(driver.peer.env["GEMINI_CLI_HOME"]) / ".gemini"
+        data = json.loads((profile / "settings.json").read_text())
+        self.assertEqual(data["tools"]["exclude"], ["other", "invoke_agent"])
+        self.assertFalse(data["experimental"]["autoMemory"])
+        self.assertEqual(data["model"]["compressionThreshold"], .65)
+        self.assertTrue(data["security"]["environmentVariableRedaction"]["enabled"])
+        self.assertEqual(driver.peer.env["HOME"], self.tmp)
+        (profile / "tmp" / "session").write_text("saved")
+        await driver.stop()
+        self.assertEqual((original / "tmp" / "session").read_text(), "saved")
+        self.assertEqual(source.read_text(), content)
+        self.assertFalse(profile.exists())
+
     def test_settings_file(self):
         path = settings_file(Path(self.tmp))
         data = json.loads(Path(path).read_text())

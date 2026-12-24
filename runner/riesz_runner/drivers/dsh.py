@@ -70,6 +70,26 @@ MODES = [
 DEFAULT_MODE = "workspace-write"
 QUIET_COMMANDS = {"permission"}
 
+
+def native_patch(folder: Path, disabled: frozenset[str]) -> str | None:
+    """Disable only model-facing plugins. Preserve the scheduler, jobs and compaction."""
+    ids = []
+    if "subagents" in disabled:
+        ids.extend(("tool-subagent", "tool-subagent-fork", "tool-subagent-control", "tool-workflow"))
+    if "schedules" in disabled:
+        ids.append("tool-schedule")
+    if not ids:
+        return None
+    path = folder / ("dsh-disable-" + "-".join(sorted(disabled)) + ".yml")
+    text = json.dumps([{"id": name, "disabled": True} for name in ids])
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+    return str(path)
+
+
 TOOL_NAMES = {
     "bash": "Bash", "edit": "Edit", "read": "Read", "read_image": "Read", "write": "Write", "glob": "Glob", "grep": "Grep",
     "web_fetch": "WebFetch", "web_search": "WebSearch", "todo_write": "TodoWrite", "ask_user_question": "AskUserQuestion",
@@ -237,13 +257,15 @@ class DshDriver(Driver):
                                 api_switch=True)
 
     def __init__(self, *, dsh: str = "dsh", provider: str = PROVIDER, patch: str | None = None,
-                 default_model: str | None = None, compact_patch: str | None = None, **kwargs: Any) -> None:
+                 default_model: str | None = None, compact_patch: str | None = None,
+                 tools_patch: str | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.dsh = dsh
         self.provider = provider
         # An overlay (`--patch`) for providers dsh does not mount by default (routes.dsh_patch).
         self.patch = patch
         self.compact_patch = compact_patch
+        self.tools_patch = tools_patch
         self.default_model = default_model or DEFAULT_MODEL
         self.model = self.model or self.default_model
         self.mode = self.mode or DEFAULT_MODE
@@ -358,6 +380,8 @@ class DshDriver(Driver):
         argv = [self.dsh, "--profile", "sdk", *(["--patch", self.patch] if self.patch else [])]
         if self.compact_patch:
             argv += ["--patch", self.compact_patch]
+        if self.tools_patch:
+            argv += ["--patch", self.tools_patch]
         for server in self.all_tools:
             argv += ["--patch", self._tools_patch(server)]
         self.peer = JsonRpcPeer(argv, cwd=self.cwd, env=self._env(), version=True,

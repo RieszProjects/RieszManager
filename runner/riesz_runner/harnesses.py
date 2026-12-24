@@ -33,7 +33,7 @@ from .drivers.antigravity import AntigravityDriver
 from .drivers.base import UNIVERSAL_COMMANDS, Driver, universal_commands
 from .modes import TIERS
 from .drivers.codex import CodexDriver, fork_thread, probe_models
-from .drivers.dsh import DSH_EFFORTS, EFFORTS, PROVIDER as DSH_DEEPSEEK_PROVIDER, DshDriver
+from .drivers.dsh import DSH_EFFORTS, EFFORTS, PROVIDER as DSH_DEEPSEEK_PROVIDER, DshDriver, native_patch
 from .dsh_providers import DshProviderError, managed_connection as managed_dsh_route
 from . import dsh_version
 from .drivers.gemini import GeminiDriver, settings_file
@@ -633,6 +633,12 @@ class Harnesses:
                     effort: str | None, mode: str | None) -> Driver:
         spec = HARNESSES[harness]
         extra: dict[str, Any] = {spec.arg: self.bin(harness)}
+        settings = getattr(self.hub, "tool_settings", None)
+        disabled = settings.native_off(harness) if settings else frozenset()
+        if harness in ("codex", "gemini"):
+            extra["native_off"] = disabled
+        elif harness == "dsh":
+            extra["tools_patch"] = native_patch(self.cfg.state_dir, disabled)
         value = compaction.read(self.cfg.state_dir).get(harness)
         if value:
             extra["compact_limit"] = value

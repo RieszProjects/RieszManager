@@ -201,8 +201,10 @@ class CodexDriver(Driver):
     harness = "codex"
     capabilities = Capabilities(steer=True, approve_for_session=True, user_questions=True, rate_limits=True)
 
-    def __init__(self, *, codex: str = "codex", api: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *, codex: str = "codex", api: str | None = None,
+                 native_off: frozenset[str] = frozenset(), **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.native_off = native_off
         self.codex = codex
         # The model API (routes.py): None or "openai:subscription" is Codex's own login.
         self.api = api
@@ -233,6 +235,12 @@ class CodexDriver(Driver):
         env.pop("RUNNER_TOKEN", None)
         provider, extra = codex_provider(self.api)
         extra = [*extra, *context_window_args(self.model)]
+        if "subagents" in self.native_off:
+            # features.multi_agent alone leaves the collaboration namespace in 0.177.
+            extra += ["-c", "agents.enabled=false", "-c", "features.multi_agent=false"]
+        if "memory" in self.native_off:
+            extra += ["-c", "features.memories=false", "-c", "memories.use_memories=false",
+                      "-c", "memories.generate_memories=false"]
         if self.compact_limit:
             extra += ["-c", f"model_auto_compact_token_limit={int(self.compact_limit)}"]
         for server in self.all_tools:

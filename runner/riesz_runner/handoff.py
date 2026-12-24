@@ -436,6 +436,7 @@ def collect_workspace_context(
     workspace_root: Path | None = None,
     claude_home: Path | None = None,
     home_dir: Path | None = None,
+    private_memory: bool = True,
     budget: int = WORKSPACE_CONTEXT_BUDGET,
     file_limit: int = WORKSPACE_FILE_CHARS,
 ) -> str:
@@ -514,12 +515,12 @@ def collect_workspace_context(
         add_file("全局规则", gpath)
 
     # 3. Harness-private auto-memory and session artifacts that `target` cannot read automatically.
-    if target != "claude":
+    if private_memory and target != "claude":
         for label, rp, text in _collect_claude_memory(ancestors, projects_dir):
             if rp not in seen_paths:
                 seen_paths.add(rp)
                 collected.append((label, rp, text))
-    if target != "codex":
+    if private_memory and target != "codex":
         for label, rp, text in _collect_codex_memory(home / ".codex", ancestors):
             if rp not in seen_paths:
                 seen_paths.add(rp)

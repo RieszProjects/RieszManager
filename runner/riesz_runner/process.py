@@ -81,6 +81,7 @@ class ClaudeProcess:
         self.fork = fork
         self.requested_model = model
         self.compact_window: int | None = None
+        self.native_off: frozenset[str] = frozenset()
         self.requested_permission_mode = permission_mode or cfg.default_permission_mode
         self.effort = effort
         self.sink = sink
@@ -142,12 +143,23 @@ class ClaudeProcess:
         if self.cfg.allow_bypass:
             args.append("--allow-dangerously-skip-permissions")
         chrome = self.cfg.chrome
-        if self.browser:
+        if "browser" in self.native_off:
+            args.append("--no-chrome")
+        elif self.browser:
             args += ["--chrome", "--allowedTools", "mcp__claude-in-chrome"]
         elif chrome == "on" or (chrome == "auto" and chrome_enabled_by_default(self.cfg.claude_home)):
             args.append("--chrome")
         elif chrome == "off":
             args.append("--no-chrome")
+        denied = []
+        if "subagents" in self.native_off:
+            # Task is the legacy Agent name. Workflow can also dispatch agents.
+            # Keep TaskStop available for background shell jobs.
+            denied.extend(("Agent", "Task", "ListAgents", "SendMessage", "Workflow"))
+        if "schedules" in self.native_off:
+            denied.extend(("CronCreate", "CronList", "CronDelete", "ScheduleWakeup"))
+        if denied:
+            args += ["--disallowedTools", ",".join(denied)]
         if self.resume_from:
             args += ["--resume", self.resume_from]
             if self.fork:
@@ -246,6 +258,8 @@ class ClaudeProcess:
     def flag_settings(self) -> dict[str, Any]:
         """Settings the runner imposes on hosted sessions (on top of the user's own)."""
         flags: dict[str, Any] = dict(self.api.settings) if self.api else {}
+        if "memory" in self.native_off:
+            flags["autoMemoryEnabled"] = False
         if self.cfg.cross_session_inbound:
             # Headless sessions cannot ask anyone to approve a held cross-session message,
             # so "hold" would drop messages between sessions in different permission modes.

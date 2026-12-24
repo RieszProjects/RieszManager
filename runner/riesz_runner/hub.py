@@ -165,6 +165,7 @@ class Hub:
     # ---- lifecycle ----------------------------------------------------------
 
     async def _start_claude(self, proc: ClaudeProcess) -> None:
+        proc.native_off = self.tool_settings.native_off("claude")
         value = compaction.read(self.cfg.state_dir).get("claude")
         if value:
             try:
@@ -1285,6 +1286,7 @@ class Hub:
                 projects_dir=getattr(self.cfg, "projects_dir", None),
                 workspace_root=getattr(self.cfg, "workspace_root", None),
                 claude_home=getattr(self.cfg, "claude_home", None),
+                private_memory=not hasattr(self, "tool_settings") or self.tool_settings.private_memory_enabled(),
             )
             full_record = (ws_context + "\n\n" if ws_context else "") + handoff.record_text(handoff.conversation(items))
             record.touch(mode=0o600, exist_ok=False)

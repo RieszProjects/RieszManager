@@ -19,6 +19,14 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 BROWSER_GROUP_ID = "browser"
+# These switches remove native entry points at process start. Enabling a switch
+# leaves the CLI's own settings alone. In particular, don't turn auto-memory on.
+NATIVE = {
+    "subagents": ("内置子代理", ("claude", "codex", "dsh", "gemini")),
+    "schedules": ("内置定时唤醒", ("claude", "dsh")),
+    "memory": ("内置自动记忆", ("claude", "codex", "gemini")),
+    "browser": ("Claude in Chrome", ("claude",)),
+}
 
 
 class ToolSettingsError(Exception):
@@ -31,6 +39,7 @@ class ToolSettings:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._disabled: set[str] = set()
+        self._native_off: set[str] = set()
         self._browser_enabled: bool = True
         self._load()
 
@@ -49,11 +58,15 @@ class ToolSettings:
             self._disabled = {str(item) for item in disabled if isinstance(item, str) and item}
         if isinstance(raw.get("browserEnabled"), bool):
             self._browser_enabled = raw["browserEnabled"]
+        native = raw.get("disabledNative")
+        if isinstance(native, list):
+            self._native_off = {name for name in NATIVE if name in native}
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "disabledTools": sorted(self._disabled),
+            "disabledNative": sorted(self._native_off),
             "browserEnabled": self._browser_enabled,
         }
         tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")
@@ -65,6 +78,23 @@ class ToolSettings:
 
     def is_browser_enabled(self) -> bool:
         return self._browser_enabled
+
+    def native_off(self, harness: str) -> frozenset[str]:
+        return frozenset(name for name in self._native_off if harness in NATIVE[name][1])
+
+    def private_memory_enabled(self) -> bool:
+        return "memory" not in self._native_off
+
+    def set_native(self, name: str, enabled: bool) -> None:
+        if name == "all":
+            self._native_off = set() if enabled else set(NATIVE)
+        elif name not in NATIVE:
+            raise ToolSettingsError(f"未知的内置工具：{name}")
+        elif enabled:
+            self._native_off.discard(name)
+        else:
+            self._native_off.add(name)
+        self._save()
 
     def set_tool(self, name: str, enabled: bool) -> None:
         from .tools import BY_NAME
@@ -102,6 +132,7 @@ class ToolSettings:
         self._save()
 
     def reset(self) -> None:
+        self._native_off.clear()
         self.set_all(True)
 
     def _browser_status(self, hub: Hub) -> tuple[bool, str | None]:
@@ -118,6 +149,7 @@ class ToolSettings:
 
     def describe(self, hub: Hub) -> dict[str, Any]:
         """Structured view of all tool groups and their current toggle state for Settings."""
+        from .harnesses import CLAUDE_META, HARNESSES
         from .tools import TOOL_GROUPS, TOOLS
 
         by_group: dict[str, list[dict[str, Any]]] = {g.id: [] for g in TOOL_GROUPS}
@@ -168,9 +200,20 @@ class ToolSettings:
             "tools": [],
         })
 
-        has_disabled = bool(self._disabled) or (browser_available and not self._browser_enabled)
+        labels = {"claude": CLAUDE_META["name"], **{k: v.name for k, v in HARNESSES.items()}}
+        native = [{"name": name, "label": label, "enabled": name not in self._native_off,
+                   "description": "、".join(labels[h] for h in harnesses)}
+                  for name, (label, harnesses) in NATIVE.items()]
+        has_disabled = bool(self._disabled or self._native_off) or (browser_available and not self._browser_enabled)
         return {
             "groups": groups,
+            "nativeGroup": {
+                "id": "native", "kind": "native", "label": "Harness 内置工具",
+                "description": "开启时沿用各自设置，关闭后在下次启动时禁用对应功能。",
+                "available": True, "enabled": not self._native_off,
+                "partial": 0 < len(self._native_off) < len(native),
+                "enabledCount": len(native) - len(self._native_off), "totalCount": len(native), "tools": native,
+            },
             "summary": {
                 "enabledBuiltin": enabled_tools,
                 "totalBuiltin": total_tools,

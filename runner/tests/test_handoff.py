@@ -280,6 +280,14 @@ class WorkspaceContextHandoffTest(unittest.TestCase):
             self.assertIn("不要修改数据库迁移文件。", ctx)
             self.assertNotIn("Antigravity 原生规则", ctx)
 
+            no_memory = handoff.collect_workspace_context(
+                str(sub), "antigravity", source="claude", private_memory=False,
+                projects_dir=projects, workspace_root=ws_root, claude_home=home / ".claude", home_dir=home,
+            )
+            self.assertIn("始终运行 pytest。", no_memory)
+            self.assertNotIn("核心偏好", no_memory)
+            self.assertNotIn("不要修改数据库迁移文件。", no_memory)
+
             # Embedded in preface -> still hidden from web UI bubbles and not repeated across split chunks.
             head = handoff.preface("claude", "opus", workspace_context=ctx)
             msgs = [{"role": "user", "text": "a" * 90_000}, {"role": "assistant", "text": "b" * 90_000}]

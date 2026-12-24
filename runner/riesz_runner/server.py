@@ -668,6 +668,11 @@ async def manage_tools_post(request: web.Request) -> web.Response:
     try:
         if body.get("reset") is True:
             hub.tool_settings.reset()
+        elif "native" in body:
+            enabled = body.get("enabled")
+            if not isinstance(enabled, bool):
+                return _err(400, "enabled must be a boolean")
+            hub.tool_settings.set_native(str(body["native"] or ""), enabled)
         elif "tool" in body:
             enabled = body.get("enabled")
             if not isinstance(enabled, bool):
@@ -684,7 +689,7 @@ async def manage_tools_post(request: web.Request) -> web.Response:
                 return _err(400, "enabled must be a boolean")
             hub.tool_settings.set_all(enabled)
         else:
-            return _err(400, "expected tool, group, enabled, or reset")
+            return _err(400, "expected tool, group, native, enabled, or reset")
     except ToolSettingsError as exc:
         return _err(400, str(exc))
     return _json(hub.tool_settings.describe(hub))
