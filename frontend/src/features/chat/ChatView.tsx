@@ -2,7 +2,7 @@
 import { IconButton } from "@mui/material";
 import { AlarmClock, EllipsisVertical, LoaderCircle, Pin, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { useSchedules } from "@/features/schedules/store";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/api/client";
 import { socket } from "@/api/socket";
 import type { QueueEntry, SessionSummary } from "@/api/types";
@@ -61,9 +61,6 @@ function HeaderMenu({ session }: { session: SessionSummary }) {
   );
 }
 
-/** Browsers repeat `dragover` at least about every half second while a drag is above an element. */
-const DRAG_IDLE_MS = 700;
-
 export function ChatView({ sessionId }: { sessionId: string }) {
   const summary = useApp((s) => s.sessions[sessionId]);
   const navigate = useUi((s) => s.navigate);
@@ -83,17 +80,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     const mine = s.items.filter((x) => x.sessionId === sessionId && x.enabled);
     return mine.length ? Math.min(...mine.map((x) => x.next ?? Infinity)) : undefined;
   });
-  const dropRef = useRef<((files: File[]) => void) | null>(null);
-  const [dragging, setDragging] = useState(false);
-  // The drop hint. A drag that ends elsewhere (dropped outside, left the window, cancelled) sends no reliable
-  // "it is over" event here, but `dragover` keeps coming while it is above us: the hint goes when that stops.
-  const dragTimer = useRef<number | undefined>(undefined);
-  const endDrag = () => {
-    window.clearTimeout(dragTimer.current);
-    setDragging(false);
-  };
-  useEffect(() => () => window.clearTimeout(dragTimer.current), []);
-
   useEffect(() => socket.subscribeSession(sessionId), [sessionId]);
 
   const projectId = summary?.project ?? null;
@@ -132,13 +118,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
       document.title = "Riesz Manager";
     };
   }, [summary]);
-
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault();
-    endDrag();
-    const files = Array.from(e.dataTransfer.files ?? []);
-    if (files.length) dropRef.current?.(files);
-  };
 
   const footer = (
     <>
@@ -206,20 +185,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
   return (
     <ConversationShell
       context={ctx}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) {
-          e.preventDefault();
-          setDragging(true);
-          window.clearTimeout(dragTimer.current);
-          dragTimer.current = window.setTimeout(() => setDragging(false), DRAG_IDLE_MS);
-        }
-      }}
-      onDragLeave={(e) => {
-        // Leaving a child for another fires this too: only when the pointer is outside the whole area.
-        const r = e.currentTarget.getBoundingClientRect();
-        if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) endDrag();
-      }}
-      onDrop={onDrop}
       title={<EditableTitle sessionId={sessionId} title={sessionTitle(summary)} />}
       subtitle={
         <>
@@ -284,7 +249,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
             harness={harness}
             api={state?.api ?? summary?.api}
             autoFocus
-            dropRef={dropRef}
             rightNote={
               tpsText ? (
                 <span
@@ -298,7 +262,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           />
         </>
       }
-      overlay={dragging && <div className="rz-dropzone">松开以添加附件</div>}
     />
   );
 }

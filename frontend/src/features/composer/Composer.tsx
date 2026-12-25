@@ -36,8 +36,6 @@ interface Props {
   onCreated?: (sessionId: string) => void;
   autoFocus?: boolean;
   placeholder?: string;
-  /** Files dropped onto the surrounding view are forwarded here. */
-  dropRef?: React.MutableRefObject<((files: File[]) => void) | null>;
   /** The session's harness and model API as the session list knows them, until its state arrives. */
   harness?: string | null;
   api?: string | null;
@@ -77,7 +75,7 @@ async function moveTo(sessionId: string, target: string): Promise<void> {
 }
 
 export function Composer({
-  sessionId, projectId, state, defaultModel, defaultMode, onCreated, autoFocus, placeholder, dropRef,
+  sessionId, projectId, state, defaultModel, defaultMode, onCreated, autoFocus, placeholder,
   harness: knownHarness, api: knownApi, readOnly = false, readOnlyModeLabel, readOnlyModeTier,
   readOnlyModeTitle, readOnlyModelTitle, extraChips, rightNote,
 }: Props) {
@@ -98,7 +96,7 @@ export function Composer({
   const [localRoute, setLocalRoute] = useState<string | null>(null);
   const [modelPending, setModelPending] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments();
+  const attachments = useAttachments(readOnly);
   const history = usePromptHistory(projectId);
   const { commands: sessionCommands, models: sessionModels, defaults, routes: sessionRoutes } = useCommands(sessionId, projectId);
 
@@ -219,8 +217,6 @@ export function Composer({
     const span = voiceSpan.current;
     if (span && span.start + span.text.length >= text.length) el.scrollTop = el.scrollHeight;
   }, [text]);
-
-  if (dropRef) dropRef.current = (files) => void attachments.add(files);
 
   // ---- suggestions -----------------------------------------------------------
   const slash = slashToken(text, caret);
