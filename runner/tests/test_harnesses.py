@@ -10,13 +10,14 @@ import unittest
 import uuid as uuidlib
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
 from riesz_runner import harnesses as harnesses_mod
 from riesz_runner.config import Config
 from riesz_runner.drivers.base import Capabilities, Driver, Mode, assistant_item, user_item
-from riesz_runner.server import build_app
+from riesz_runner.server import HUB, build_app
 
 TOKEN = "t" * 32
 
@@ -131,6 +132,30 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dsh", listed)
         self.assertTrue(listed["fake"]["available"])
         self.assertEqual([m["id"] for m in listed["fake"]["modes"]], ["ask", "go"])
+
+    async def test_agy_subscription_default_only_for_available_new_sessions(self):
+        hub = self.client.server.app[HUB]
+        catalog = [{"value": "original", "isDefault": True}, {"value": "preferred"}]
+        route = "gemini:subscription"
+        self.cfg.agy_default_model = "preferred"
+        with patch.object(hub.credentials, "subscription", AsyncMock(return_value={"models": catalog})), \
+                patch.object(hub.harnesses, "_env", AsyncMock(return_value={})):
+            listed = await self.call("GET", f"harnesses/antigravity/models?route={route}")
+            self.assertEqual([m["value"] for m in listed["models"] if m.get("isDefault")], ["preferred"])
+            self.assertTrue(catalog[0]["isDefault"])  # keep the cached native catalog unchanged
+
+            async def pick(model=None, sid=None, api=route):
+                driver = await hub.harnesses._make("antigravity", cwd=str(self.workspace), session_id=sid,
+                                                    route=api, model=model, effort=None, mode=None)
+                return driver.model
+
+            self.assertEqual(await pick(), "preferred")
+            self.assertEqual(await pick("original"), "original")
+            self.assertIsNone(await pick(sid="existing"))
+            self.assertIsNone(await pick(api="gemini:key"))
+            self.cfg.agy_default_model = "unavailable"
+            self.assertIsNone(await pick())
+            self.assertEqual(await hub.harnesses.models(harness="antigravity", route=route), catalog)
 
     async def test_existing_driver_full_mode_is_not_gated_by_the_bypass_switch(self):
         self.cfg.allow_bypass = False

@@ -330,8 +330,13 @@ class Harnesses:
                 env["DEEPSEEK_API_KEY"] = await self.hub.credentials.key("deepseek")
         return env
 
-    async def _default_model(self, harness: str, route: str) -> str | None:
-        """A model for a route whose harness would otherwise pick one of another provider's."""
+    async def _default_model(self, harness: str, route: str, *, resuming: bool = False) -> str | None:
+        """Use route defaults without overriding a model restored by the CLI."""
+        if harness == "antigravity" and route == "gemini:subscription" and not resuming:
+            preferred = self.cfg.agy_default_model
+            if preferred and any(m["value"] == preferred for m in await self.models(harness=harness, route=route)):
+                return preferred
+            return None
         if harness == "dsh" and managed_dsh_route(route) is not None:
             try:
                 return self.hub.credentials.dsh_providers.default_model(route)
@@ -591,10 +596,14 @@ class Harnesses:
         try:
             if auth == "subscription" and harness == "antigravity":
                 driver = self.drivers.get(session_id or "")
-                if driver is not None and driver.alive and rec and rec.get("api") == route and await driver.models():
-                    return await driver.models()
-                login = await self.hub.credentials.subscription(provider, self.hub.bins())
-                return list((login or {}).get("models") or [])
+                models = await driver.models() if driver and driver.alive and rec and rec.get("api") == route else []
+                if not models:
+                    login = await self.hub.credentials.subscription(provider, self.hub.bins())
+                    models = list((login or {}).get("models") or [])
+                preferred = self.cfg.agy_default_model
+                if preferred and any(m["value"] == preferred for m in models):
+                    return [{**m, "isDefault": m["value"] == preferred} for m in models]
+                return models
             if auth == "subscription" and harness == "mcode":
                 driver = self.drivers.get(session_id or "")
                 if driver is not None and driver.alive and rec and rec.get("api") == route:
@@ -644,7 +653,7 @@ class Harnesses:
             extra["compact_limit"] = value
             if harness == "dsh":
                 extra["compact_patch"] = compaction.dsh_patch(self.cfg.state_dir, value)
-        model = model or await self._default_model(harness, route)
+        model = model or await self._default_model(harness, route, resuming=session_id is not None)
         if harness in ("codex", "antigravity"):
             extra["api"] = route
             if harness == "antigravity":

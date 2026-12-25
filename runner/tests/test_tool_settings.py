@@ -221,6 +221,8 @@ class ToolSettingsApiTest(unittest.IsolatedAsyncioTestCase):
         async def change(body):
             return await (await self.client.post(url, json=body, headers=AUTH)).json()
         result = await change({"native": "memory", "enabled": False})
+        self.assertLessEqual({tool["name"] for tool in result["nativeGroup"]["tools"]},
+                             {group["id"] for group in result["groups"]})
         self.assertTrue(result["nativeGroup"]["partial"])
         self.assertTrue(result["summary"]["hasDisabled"])
         self.assertTrue(next(g for g in result["groups"] if g["id"] == "memory")["enabled"])

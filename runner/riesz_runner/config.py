@@ -93,6 +93,7 @@ class Config:
     gemini_bin: str = ""
     agy_bin: str = ""
     agy_file_login: bool = True
+    agy_default_model: str = ""
     mcode_bin: str = ""
     # Dedicated persistent server-side Chrome (browser.py) + chrome-devtools-mcp mounted into harnesses.
     browser_enabled: bool = True
@@ -184,6 +185,7 @@ def load_config(env_file: str | None = None) -> Config:
         gemini_bin=env.get("RUNNER_GEMINI_BIN") or "",
         agy_bin=env.get("RUNNER_AGY_BIN") or "",
         agy_file_login=_bool(env.get("RUNNER_AGY_FILE_LOGIN"), True),
+        agy_default_model=(env.get("RUNNER_AGY_DEFAULT_MODEL") or "").strip(),
         mcode_bin=env.get("RUNNER_MCODE_BIN") or "",
         browser_enabled=_bool(env.get("RUNNER_BROWSER_ENABLED"), True),
         browser_bin=env.get("RUNNER_BROWSER_BIN") or "",

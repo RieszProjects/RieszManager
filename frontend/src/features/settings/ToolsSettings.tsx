@@ -48,7 +48,7 @@ function shortDescription(text: string): string {
 export function ToolsSettings() {
   const [data, setData] = useState<ToolsListing | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ native: true });
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const alive = useRef(true);
 
@@ -99,11 +99,106 @@ export function ToolsSettings() {
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  // Native capability names share their IDs with the corresponding Riesz groups.
+  const rieszLabels = new Map(data.groups.map((group) => [group.id, group.label]));
+
+  const renderGroup = (group: ToolGroupView) => {
+    const native = group.kind === "native";
+    const expandable = group.kind !== "mcp";
+    const isOpen = expandable && Boolean(expanded[group.id]);
+    const switchChecked = group.enabled || group.partial;
+    const countState = !group.available
+      ? "off"
+      : group.enabled
+        ? "all"
+        : group.partial
+          ? "partial"
+          : "off";
+    return (
+      <div key={group.id} className={`rz-tool-group${isOpen ? " open" : ""}${!group.available ? " unavailable" : ""}`}>
+        <div className="rz-tool-group-row">
+          {expandable ? (
+            <button
+              type="button"
+              className="rz-tool-group-toggle"
+              aria-expanded={isOpen}
+              onClick={() => toggleExpand(group.id)}
+            >
+              <span className="rz-tool-caret" aria-hidden="true">
+                {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              </span>
+              <div className="rz-tool-group-info">
+                <div className={native ? "rz-settings-title" : "rz-tool-group-title"}>
+                  <span>{group.label}</span>
+                  <span className={`rz-tool-count mono ${countState}`}>
+                    {group.enabledCount}/{group.totalCount}
+                  </span>
+                </div>
+                <div className="dim">{native ? "开启时沿用各 Harness 的设置。" : group.description}</div>
+              </div>
+            </button>
+          ) : (
+            <div className="rz-tool-group-static">
+              <span className="rz-tool-caret" aria-hidden="true">
+                <Globe size={15} />
+              </span>
+              <div className="rz-tool-group-info">
+                <div className="rz-tool-group-title">
+                  <span>{group.label}</span>
+                  <span className={`rz-tool-count mono ${countState}`}>
+                    {!group.available ? "不可用" : group.enabled ? "已开启" : "已关闭"}
+                  </span>
+                </div>
+                <div className="dim">
+                  {group.available ? group.description : group.unavailableReason}
+                </div>
+              </div>
+            </div>
+          )}
+          <Switch
+            checked={switchChecked}
+            disabled={!group.available || busyKey !== null}
+            onChange={(_, checked) => void mutate(`g:${group.id}`,
+              native ? { native: "all", enabled: checked } : { group: group.id, enabled: checked })}
+            slotProps={{ input: { "aria-label": `${group.label}总开关` } }}
+          />
+        </div>
+
+        {isOpen && (
+          <div className="rz-tool-items">
+            {group.tools.map((tool) => (
+              <div key={tool.name} className={`rz-tool-item${tool.enabled ? "" : " off"}`}>
+                <div className="rz-tool-item-info">
+                  <div className="rz-tool-item-title">
+                    <span>{tool.label}</span>
+                    {!native && <span className="rz-tool-name mono">{tool.name}</span>}
+                  </div>
+                  <div className="dim">{native ? tool.description : shortDescription(tool.description)}</div>
+                  {native && rieszLabels.has(tool.name) && (
+                    <div className="dim rz-tool-overlap">对应 Riesz 的「{rieszLabels.get(tool.name)}」</div>
+                  )}
+                </div>
+                <Switch
+                  size="small"
+                  checked={tool.enabled}
+                  disabled={busyKey !== null}
+                  onChange={(_, checked) => void mutate(`t:${tool.name}`,
+                    native ? { native: tool.name, enabled: checked } : { tool: tool.name, enabled: checked })}
+                  slotProps={{ input: { "aria-label": tool.label } }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="rz-tools-section">
       <div className="rz-tools-head">
         <div className="dim">
-          Riesz 工具关闭后立即停止接受调用。工具列表在下次启动时更新。
+          Riesz 工具关闭后立即停用，内置工具在下次启动时更新。
         </div>
         {data.summary.hasDisabled && (
           <Button
@@ -118,96 +213,15 @@ export function ToolsSettings() {
         )}
       </div>
 
-      <div className="rz-tools-list">
-        {(data.nativeGroup ? [data.nativeGroup, ...data.groups] : data.groups).map((group) => {
-          const native = group.kind === "native";
-          const expandable = group.kind !== "mcp";
-          const isOpen = expandable && Boolean(expanded[group.id]);
-          const switchChecked = group.enabled || group.partial;
-          const countState = !group.available
-            ? "off"
-            : group.enabled
-              ? "all"
-              : group.partial
-                ? "partial"
-                : "off";
-          return (
-            <div key={group.id} className={`rz-tool-group${isOpen ? " open" : ""}${!group.available ? " unavailable" : ""}`}>
-              <div className="rz-tool-group-row">
-                {expandable ? (
-                  <button
-                    type="button"
-                    className="rz-tool-group-toggle"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleExpand(group.id)}
-                  >
-                    <span className="rz-tool-caret" aria-hidden="true">
-                      {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                    </span>
-                    <div className="rz-tool-group-info">
-                      <div className="rz-tool-group-title">
-                        <span>{group.label}</span>
-                        <span className={`rz-tool-count mono ${countState}`}>
-                          {group.enabledCount}/{group.totalCount}
-                        </span>
-                      </div>
-                      <div className="dim">{group.description}</div>
-                    </div>
-                  </button>
-                ) : (
-                  <div className="rz-tool-group-static">
-                    <span className="rz-tool-caret" aria-hidden="true">
-                      <Globe size={15} />
-                    </span>
-                    <div className="rz-tool-group-info">
-                      <div className="rz-tool-group-title">
-                        <span>{group.label}</span>
-                        <span className={`rz-tool-count mono ${countState}`}>
-                          {!group.available ? "不可用" : group.enabled ? "已开启" : "已关闭"}
-                        </span>
-                      </div>
-                      <div className="dim">
-                        {group.available ? group.description : group.unavailableReason}
-                      </div>
-                    </div>
-                  </div>
-                )}
-                <Switch
-                  checked={switchChecked}
-                  disabled={!group.available || busyKey !== null}
-                  onChange={(_, checked) => void mutate(`g:${group.id}`,
-                    native ? { native: "all", enabled: checked } : { group: group.id, enabled: checked })}
-                  slotProps={{ input: { "aria-label": `${group.label}总开关` } }}
-                />
-              </div>
-
-              {isOpen && (
-                <div className="rz-tool-items">
-                  {group.tools.map((tool) => (
-                    <div key={tool.name} className={`rz-tool-item${tool.enabled ? "" : " off"}`}>
-                      <div className="rz-tool-item-info">
-                        <div className="rz-tool-item-title">
-                          <span>{tool.label}</span>
-                          {!native && <span className="rz-tool-name mono">{tool.name}</span>}
-                        </div>
-                        <div className="dim">{shortDescription(tool.description)}</div>
-                      </div>
-                      <Switch
-                        size="small"
-                        checked={tool.enabled}
-                        disabled={busyKey !== null}
-                        onChange={(_, checked) => void mutate(`t:${tool.name}`,
-                          native ? { native: tool.name, enabled: checked } : { tool: tool.name, enabled: checked })}
-                        slotProps={{ input: { "aria-label": tool.label } }}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {data.nativeGroup && (
+        <section aria-label={data.nativeGroup.label} className="rz-tools-list">
+          {renderGroup(data.nativeGroup)}
+        </section>
+      )}
+      <section aria-labelledby="riesz-tools-heading">
+        <h3 id="riesz-tools-heading" className="rz-settings-title rz-tool-source">Riesz Manager 提供的工具</h3>
+        <div className="rz-tools-list">{data.groups.map(renderGroup)}</div>
+      </section>
     </div>
   );
 }

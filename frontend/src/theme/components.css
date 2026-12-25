@@ -657,6 +657,8 @@
 .rz-tools-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .rz-tools-head .dim { font-size: 12.5px; line-height: 1.5; }
 .rz-tools-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); }
+.rz-tool-source { margin: 4px 0 10px; }
+.rz-tool-item-info .rz-tool-overlap { color: var(--text2); }
 .rz-tool-group { border-bottom: 1px solid var(--line-soft); }
 .rz-tool-group-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; }
 .rz-tool-group-toggle,
