@@ -5,7 +5,7 @@ import type { Item } from "@/api/types";
 import { useUi } from "@/store/ui";
 import { ItemView, MessageFoldContext } from "./MessageItems";
 import { TurnFoldRowView } from "./TurnFoldRow";
-import { replayIndex } from "./readingPosition";
+import { replayAnchor, rowsRelocated, type ReadingAnchor } from "./readingPosition";
 import { buildTranscriptRows, isTurnFoldRow, type TranscriptRow } from "./turnGroups";
 
 /** Large starting index so prepending older items (even across negative handoff seqs) never hits 0. */
@@ -58,11 +58,11 @@ function FooterSlot({ context }: { context?: ListContext }) {
 
 const COMPONENTS = { List, Header: HeaderSlot, Footer: FooterSlot };
 
-type ReadingAnchor = { index: number; offset: number } | "tail";
 interface ReplayProps {
   rows: TranscriptRow[];
   revision: number;
   scroller: () => HTMLElement | null;
+  pending: () => ReadingAnchor | null;
   restore: (anchor: ReadingAnchor) => void;
   children: ReactNode;
 }
@@ -71,18 +71,26 @@ interface ReplayProps {
 // Reading the DOM in an effect would already see the replacement transcript.
 class ReplayPosition extends Component<ReplayProps> {
   getSnapshotBeforeUpdate(prev: ReplayProps): ReadingAnchor | null {
-    if (prev.revision === this.props.revision || !this.props.rows.length) return null;
+    const next = this.props.rows;
+    if (!next.length || !prev.rows.length) return null;
+    const pending = this.props.pending();
+    if (prev.revision === this.props.revision && !rowsRelocated(prev.rows, next)
+      && !(pending && prev.rows[0].key !== next[0].key)) return null;
+    // A second replay may arrive before Virtuoso has rendered the first target.
+    // Carry the requested position forward instead of sampling the intermediate DOM.
+    if (pending) return pending === "tail" ? pending : replayAnchor(prev.rows, next, [pending]);
     const el = this.props.scroller();
     if (!el) return null;
     if (el.scrollHeight - el.clientHeight - el.scrollTop <= 2) return "tail";
-    const top = el.getBoundingClientRect().top;
+    const { top, bottom } = el.getBoundingClientRect();
+    const visible = [];
     for (const row of el.querySelectorAll<HTMLElement>("[data-index]")) {
       const rect = row.getBoundingClientRect();
+      if (rect.top >= bottom) break;
       if (rect.bottom <= top || rect.height === 0) continue;
-      const index = replayIndex(prev.rows, this.props.rows, Number(row.dataset.index));
-      if (index >= 0) return { index, offset: rect.top - top };
+      visible.push({ index: Number(row.dataset.index), offset: rect.top - top });
     }
-    return null;
+    return replayAnchor(prev.rows, next, visible);
   }
 
   componentDidUpdate(_prev: ReplayProps, _state: unknown, anchor: ReadingAnchor | null) {
@@ -153,9 +161,11 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
     setFoldChoices({ sessionKey, map: new Map() });
   }
 
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = () => {
+    cancelAnchorRestore();
+    pinnedUntil.current = Date.now() + 1200;
     ref.current?.scrollToIndex({ index: "LAST", align: "end", behavior: "smooth" });
-  }, []);
+  };
   const toEnd = useCallback(() => ref.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER }), []);
 
   // We position the list at the end ourselves (Virtuoso's initialTopMostItemIndex can
@@ -180,14 +190,14 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
     handsOffUntil.current = Math.max(handsOffUntil.current, Date.now() + ms);
   };
 
-  const restoring = useRef(false);
+  const restoring = useRef<ReadingAnchor | null>(null);
   const anchorTimers = useRef<number[]>([]);
   const foldOpenedAtBottom = useRef(false);
   const foldUserScrolled = useRef(false);
   const cancelAnchorRestore = () => {
     for (const timer of anchorTimers.current) window.clearTimeout(timer);
     anchorTimers.current = [];
-    restoring.current = false;
+    restoring.current = null;
     pinnedUntil.current = 0;
   };
   const noteFoldScrollInput = (movesList: boolean) => {
@@ -250,35 +260,43 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
   const scrollerElement = () => wrapRef.current?.querySelector<HTMLElement>(".rz-msg-scroller") ?? null;
   const restoreRow = (anchor: ReadingAnchor) => {
     cancelAnchorRestore();
-    if (anchor === "tail") {
-      // A wheel event at the end or a tap can keep userScrolling() true without
-      // moving the viewport. Rebase to the new end, then yield to the next input.
-      pinnedUntil.current = Date.now() + 1200;
-      anchorTimers.current = [0, 60, 140, 260].map((delay) => window.setTimeout(toEnd, delay));
-      return;
-    }
-    const { index: rowIndex, offset: anchorOffset } = anchor;
-    handsOff(350);
-    const anchorKey = rowsRef.current[rowIndex]?.key;
-    const restore = () => {
+    restoring.current = anchor;
+    if (anchor === "tail") pinnedUntil.current = Date.now() + 1200;
+    else handsOff(350);
+
+    // A busy browser may take several frames to render and measure the requested
+    // row. Keep checking until its position settles. Bound retries for a row that
+    // cannot reach the requested offset (e.g. the new last row).
+    const align = () => {
       const current = scrollerElement();
-      const index = rowsRef.current[rowIndex]?.key === anchorKey ? rowIndex
-        : rowsRef.current.findIndex((r) => r.key === anchorKey);
-      if (!current || index < 0) return;
-      const row = wrapRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? null;
-      if (row) {
-        const delta = (row.getBoundingClientRect().top - current.getBoundingClientRect().top) - anchorOffset;
-        if (Math.abs(delta) > 1) current.scrollTop += delta;
-      } else {
-        ref.current?.scrollToIndex({ index, align: "start", offset: -Math.round(anchorOffset) });
+      if (!current) return false;
+      if (anchor === "tail") {
+        if (current.scrollHeight - current.clientHeight - current.scrollTop <= 1) return true;
+        toEnd();
+        return false;
       }
+      const row = current.querySelector<HTMLElement>(`[data-index="${anchor.index}"]`);
+      if (!row) {
+        ref.current?.scrollToIndex({ index: anchor.index, align: "start", offset: -Math.round(anchor.offset) });
+        return false;
+      }
+      const delta = row.getBoundingClientRect().top - current.getBoundingClientRect().top - anchor.offset;
+      if (Math.abs(delta) <= 1) return true;
+      current.scrollTop += delta;
+      return false;
     };
-    restoring.current = true;
-    restore();
-    anchorTimers.current = [0, 60, 140, 260].map((delay) => window.setTimeout(() => {
-      restore();
-      if (delay === 260) restoring.current = false;
-    }, delay));
+    let steady = 0;
+    let attempts = 0;
+    const check = () => {
+      steady = align() ? steady + 1 : 0;
+      if (steady >= 4 || ++attempts >= 24) {
+        restoring.current = null;
+        anchorTimers.current = [];
+        return;
+      }
+      anchorTimers.current = [window.setTimeout(check, 50)];
+    };
+    check();
   };
 
   const toggleFold = useCallback((turnKey: string, open: boolean) => {
@@ -313,7 +331,7 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
   const prevResetSeq = useRef(resetSeq);
   if (resetSeq !== prevResetSeq.current) {
     prevResetSeq.current = resetSeq;
-    if (ready.current && atBottomRef.current) {
+    if (ready.current && (restoring.current === "tail" || (!restoring.current && atBottomRef.current))) {
       // A replacement can remove the head and append rows in the same commit.
       // Virtuoso's prepend compensation would then leave blank space below the last row.
       // Discard stale measurements only when following the tail, never while reading history.
@@ -394,9 +412,20 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
       onTouchCancel={() => { touching.current = false; handsOff(700); }}
       onWheel={() => { noteFoldScrollInput(true); handsOff(350); }}
       onKeyDownCapture={(e) => noteFoldScrollInput(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(e.key))}
-      onScrollCapture={() => Date.now() < handsOffUntil.current && handsOff(150)}
+      onScrollCapture={(e) => {
+        if (Date.now() < handsOffUntil.current) handsOff(150);
+        const el = e.target;
+        // Reaching the end can render taller rows and undo the scroll before
+        // Virtuoso reports atBottom. Remember that intent until the next input.
+        if (el instanceof HTMLElement && el.classList.contains("rz-msg-scroller")
+          && !restoring.current && !userScrolling() && el.scrollTop > 0
+          && el.scrollHeight - el.scrollTop - el.clientHeight <= 2) {
+          pinnedUntil.current = Math.max(pinnedUntil.current, Date.now() + 400);
+        }
+      }}
     >
-      <ReplayPosition key={sessionKey} revision={resetSeq} rows={rows} scroller={scrollerElement} restore={restoreRow}>
+      <ReplayPosition key={sessionKey} revision={resetSeq} rows={rows} scroller={scrollerElement}
+        pending={() => restoring.current} restore={restoreRow}>
         <Virtuoso
           key={listKey}
           ref={ref}
@@ -415,7 +444,7 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
               </MessageFoldContext.Provider>
             </div>
           )}
-          followOutput={(bottom) => (bottom && !userScrolling() ? "auto" : false)}
+          followOutput={(bottom) => (bottom && !restoring.current && !userScrolling() ? "auto" : false)}
           atBottomStateChange={setAtBottom}
           atBottomThreshold={80}
           startReached={() => {
