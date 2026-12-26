@@ -39,7 +39,7 @@ from . import dsh_version
 from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
 from .drivers.mcode import McodeDriver
-from . import compaction, handoff, login_env, routes
+from . import codex_subagents, compaction, handoff, login_env, routes
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
 from .process import _PARENT_ENV_NAMES, _PARENT_ENV_PREFIXES, ClaudeProcess, ControlError
@@ -392,6 +392,28 @@ class Harnesses:
                 if isinstance(rec, dict) and rec.get("id") and rec.get("harness") in HARNESSES:
                     self.records[rec["id"]] = rec
 
+    def index_codex_children(self) -> None:
+        """Backfill only pre-index caches, off the event loop during startup."""
+        changed = False
+        for sid, rec in self.records.items():
+            if rec.get("harness") != "codex" or "codexAgents" in rec:
+                continue
+            rec["codexAgents"] = {}
+            changed = True
+            try:
+                raw = (self.cache_dir / f"{sid}.json").read_bytes()
+                if b"subAgentActivity" in raw:
+                    codex_subagents.observe(rec, json.loads(raw)["items"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        if changed:
+            self._save()
+
+    def codex_children(self, sid: str) -> list[dict]:
+        driver = self.drivers.get(sid)
+        active = driver.active_agents if isinstance(driver, CodexDriver) and driver.alive else set()
+        return codex_subagents.entries(self.records[sid], active)
+
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -495,6 +517,8 @@ class Harnesses:
             return None
         agents = (self.hub.agy_subagents.running_ids(session_id, parent_alive=True)
                   if driver.harness == "antigravity" else [])
+        if isinstance(driver, CodexDriver):
+            agents = [a["toolUseId"] for a in self.codex_children(session_id) if a["running"]]
         return {"hosted": True, "busy": driver.busy, "pid": driver.pid, "waiting": bool(driver.permissions),
                 "agents": agents, "harness": driver.harness}
 
@@ -1192,6 +1216,26 @@ class Harnesses:
             return
         ev = event.get("ev")
         rec = self.records.get(sid)
+        if rec is not None and isinstance(driver, CodexDriver):
+            children_changed = False
+            if ev == "codex_child_status":
+                aid = event["id"]
+                if aid not in rec.get("codexAgents", {}) or (aid in driver.active_agents) == event["active"]:
+                    return
+                if event["active"]:
+                    driver.active_agents.add(aid)
+                else:
+                    driver.active_agents.discard(aid)
+                children_changed = True
+            elif ev in ("items", "reset"):
+                active = driver.active_agents if ev == "items" else None
+                children_changed = codex_subagents.observe(rec, event.get("items") or [], active)
+            if children_changed:
+                self._save()
+                await self.hub.broadcast_global({"ev": "sessions", "sessions": [self.summary(sid)], "removed": []})
+                await self.hub.broadcast_global({"ev": "session_live", "sessionId": sid, "live": self.live_info(sid)})
+        if ev == "codex_child_status":
+            return
         if ev in ("items", "reset"):
             if rec is not None:
                 self._save_items_soon(sid)

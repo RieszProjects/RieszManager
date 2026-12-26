@@ -52,7 +52,7 @@ interface ToolBoundary {
  * module stays dependency-free (and directly runnable under `node --test`).
  */
 export function isUserOutputTool(name: string): boolean {
-  if (name === "Agent" || name === "Task") return true;
+  if (name === "Agent" || name === "Task" || name === "subAgentActivity") return true;
   const n = name.replace(/^Run /, "");
   const m = /^mcp_+riesz_+([a-z_]+)$/i.exec(n) ?? /^([a-z_]+)\b/.exec(n);
   if (!m) return false;

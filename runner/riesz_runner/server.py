@@ -28,7 +28,8 @@ from .delivery import Delivery
 from . import routes
 from .credentials import API_KEY_PROVIDERS, SUBSCRIPTIONS, CredentialError
 from .dsh_providers import DshProviderError, harness_support, managed_connection as managed_dsh_route
-from . import dsh_version
+from . import codex_subagents, dsh_version
+from .drivers.jsonrpc import JsonRpcError, PeerClosed
 from .harnesses import HARNESSES
 from .history import PromptHistory
 from .hub import Hub
@@ -1631,10 +1632,17 @@ async def h_subagents(request: web.Request, hub: Hub, sid: str) -> web.Response:
 
 
 async def h_subagent_items(request: web.Request, hub: Hub, sid: str) -> web.Response:
-    """Display items of a harness's built-in subagent (Antigravity invoke_subagent)."""
-    driver = hub.harnesses.drivers.get(sid)
-    parent_alive = bool(driver is not None and driver.alive)
-    result = await hub.agy_subagents.items(sid, request.match_info["aid"], parent_alive=parent_alive)
+    """Display items of a harness's built-in subagent without taking over its thread."""
+    aid = request.match_info["aid"]
+    if hub.harnesses.harness_of(sid) == "codex":
+        try:
+            result = await codex_subagents.items(hub.harnesses, sid, aid)
+        except (ControlError, JsonRpcError, PeerClosed, OSError, asyncio.TimeoutError):
+            log.warning("Could not read Codex subagent %s", aid, exc_info=True)
+            return _err(502, "暂时无法读取 Codex 子代理记录")
+    else:
+        driver = hub.harnesses.drivers.get(sid)
+        result = await hub.agy_subagents.items(sid, aid, parent_alive=bool(driver and driver.alive))
     if result is None:
         return _err(404, "unknown subagent")
     items, mtime, running = result

@@ -111,38 +111,41 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
     };
   }, [target]);
 
-  const loadLatest = useCallback(async () => {
-    if (!agent) return;
-    const page = await api<Page>(`sessions/${target.sessionId}/subagents/${agent.agentId}/items`, { query: { limit: PAGE } });
-    setItems((prev) => {
-      const first = page.items[0]?.seq;
-      const older = first === undefined ? [] : prev.filter((it) => it.seq < first);
-      return [...older, ...page.items];
-    });
-    if (!olderLoaded.current) setHasMore(page.hasMore);
-    if (typeof page.running === "boolean") setLiveStatus(page.running);
-    setLoaded(true);
-  }, [target.sessionId, agent]);
-
+  // A native Codex child can receive another turn after its previous one finished.
+  // Refresh on both live transitions, including the final update after polling stops.
+  const childActive = agent?.harness === "codex" && liveRunning;
   useEffect(() => {
     if (!agent) return;
     let cancelled = false;
-    void loadLatest().catch((e: Error) => {
-      if (!cancelled) {
-        setError(e.message);
+    let timer: number | undefined;
+    const refresh = async () => {
+      try {
+        const page = await api<Page>(`sessions/${target.sessionId}/subagents/${agent.agentId}/items`, { query: { limit: PAGE } });
+        if (cancelled) return;
+        setItems((prev) => {
+          const first = page.items[0]?.seq;
+          const older = first === undefined ? [] : prev.filter((it) => it.seq < first);
+          return [...older, ...page.items];
+        });
+        if (!olderLoaded.current) setHasMore(page.hasMore);
+        if (typeof page.running === "boolean") setLiveStatus(page.running);
+        setError(null);
         setLoaded(true);
+        if (!(page.running ?? running)) return;
+      } catch (e) {
+        if (cancelled) return;
+        setError((e as Error).message);
+        setLoaded(true);
+        if (!running) return;
       }
-    });
+      timer = window.setTimeout(refresh, POLL_MS);
+    };
+    void refresh();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [agent, loadLatest]);
-
-  useEffect(() => {
-    if (!agent || !running) return;
-    const timer = window.setInterval(() => void loadLatest().catch(() => undefined), POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [agent, running, loadLatest]);
+  }, [target.sessionId, agent, running, childActive]);
 
   const loadEarlier = useCallback(async () => {
     if (!agent || !items.length || loadingOlderRef.current) return;
@@ -245,7 +248,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
           {apiTag && <span className="rz-tag harness" title={apiTag}>{apiTag}</span>}
           {project && <span className="clamp-1">{project.name}</span>}
           {parentSummary?.gitBranch && <span className="dim mono clamp-1">⎇ {parentSummary.gitBranch}</span>}
-          {agent?.agentType && <span className="rz-tag">{agent.agentType}</span>}
+          {agent?.agentType && agent.agentType !== harnessName && <span className="rz-tag">{agent.agentType}</span>}
           <span className="dim clamp-1">父会话：{parentName}</span>
         </>
       }
@@ -257,7 +260,7 @@ export function SubagentViewer({ target }: { target: SubagentTarget }) {
         </>
       }
       body={
-        error ? (
+        error && !items.length ? (
           <div className="rz-center dim">{error}</div>
         ) : !loaded ? (
           <div className="rz-center"><LoaderCircle className="spin" size={22} /></div>

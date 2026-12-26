@@ -139,7 +139,7 @@ test("multi-part text without tools is never mistaken for intermediate steps", (
 test("user-facing output tool cards stay in the main stream while execution tools fold", () => {
   const exemptNames = [
     "send_file", "mcp__riesz__send_file", "Run mcp_riesz_send_file",
-    "Agent", "Task", "browser_task", "subagent_start", "mcp__riesz__subagent_send",
+    "Agent", "Task", "subAgentActivity", "browser_task", "subagent_start", "mcp__riesz__subagent_send",
     "note_write", "mcp__riesz__note_write",
   ];
   for (const name of exemptNames) assert.equal(isUserOutputTool(name), true, name);

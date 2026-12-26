@@ -205,6 +205,7 @@ class CodexDriver(Driver):
                  native_off: frozenset[str] = frozenset(), **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.native_off = native_off
+        self.active_agents: set[str] = set()
         self.codex = codex
         # The model API (routes.py): None or "openai:subscription" is Codex's own login.
         self.api = api
@@ -417,7 +418,10 @@ class CodexDriver(Driver):
     async def _notification(self, method: str, params: Any) -> None:
         p = params or {}
         if p.get("threadId") not in (None, self.session_id):
-            return                                          # another thread (sub-agents): not shown here yet
+            if method == "thread/status/changed":
+                await self.emit({"ev": "codex_child_status", "id": p["threadId"],
+                                 "active": (p.get("status") or {}).get("type") == "active"})
+            return  # never merge a child's messages into the parent transcript
         self.last_event_at = time.monotonic()
         if method == "turn/started":
             self.turn_id = (p.get("turn") or {}).get("id") or self.turn_id

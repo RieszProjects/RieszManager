@@ -177,6 +177,7 @@ class Hub:
 
     async def start(self) -> None:
         self.store.refresh()
+        await asyncio.to_thread(self.harnesses.index_codex_children)
         self.live = scan_live(self.cfg.live_sessions_dir)
         self._mark_interrupted()
         self.schedules = Scheduler(self)
@@ -1021,7 +1022,9 @@ class Hub:
                         "agentType": "浏览器任务" if browser else (HARNESSES[harness].name if harness in HARNESSES else "Claude Code"),
                         "via": "browser" if browser else "riesz", "harness": harness, "background": True,
                         "finished": not running, "running": running, "size": 0, "mtime": self._last_active(sid, pref)})
-        if self.harnesses.harness_of(parent) == "antigravity":
+        if self.harnesses.harness_of(parent) == "codex":
+            out.extend(self.harnesses.codex_children(parent))
+        elif self.harnesses.harness_of(parent) == "antigravity":
             driver = self.harnesses.drivers.get(parent)
             parent_alive = bool(driver is not None and driver.alive)
             out.extend(self.agy_subagents.list(parent, parent_alive=parent_alive))

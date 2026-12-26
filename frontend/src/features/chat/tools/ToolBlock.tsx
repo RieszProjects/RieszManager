@@ -259,6 +259,13 @@ function headExtra(tool: ToolBlockType): ReactNode {
 function SubagentBar({ tool }: { tool: ToolBlockType }) {
   const { sessionId, cwd, projectId, tasks, hosted } = useSessionContext();
   const openSubagent = useUi((s) => s.openSubagent);
+  const childId = tool.name === "subAgentActivity" ? str(tool.input?.agentThreadId) : undefined;
+  const viewing = useUi((s) => s.subagent?.agentId);
+  const child = useSubagentLists((s) => childId ? s.lists[sessionId]?.find((a) => a.agentId === childId) : undefined);
+  const load = useSubagentLists((s) => s.load);
+  useEffect(() => {
+    if (childId && !child && !viewing && childId !== sessionId) void load(sessionId);
+  }, [childId, child, sessionId, load, viewing]);
   const task = tasks.find((t) => t.toolUseId === tool.id);
   const [confirmStop, setConfirmStop] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -289,6 +296,8 @@ function SubagentBar({ tool }: { tool: ToolBlockType }) {
   };
   const toBackground = () => void run(() => api(`sessions/${sessionId}/background`, { body: { toolUseId: tool.id } }));
 
+  // Codex also reports interactions with a parent or peer. Only link verified children.
+  if (tool.name === "subAgentActivity" && (!child || childId === viewing)) return null;
   const p = task?.progress;
   const progress = task
     ? [task.background ? "后台运行中" : "运行中",
@@ -301,7 +310,8 @@ function SubagentBar({ tool }: { tool: ToolBlockType }) {
       {progress && <span className="rz-subagent-progress clamp-1">{progress}</span>}
       <span className="rz-spacer" />
       <button type="button" className="rz-subagent-btn"
-        onClick={() => openSubagent({ sessionId, toolUseId: tool.id, title: str(tool.input?.description), cwd, projectId })}>
+        onClick={() => openSubagent({ sessionId, agentId: childId, toolUseId: child?.toolUseId ?? tool.id,
+          title: child?.description || str(tool.input?.description), cwd, projectId })}>
         查看过程
       </button>
       {task && hosted && !task.background && (
@@ -415,7 +425,7 @@ function ToolBlockImpl({ tool }: { tool: ToolBlockType }) {
         right={terminated ? <span className="rz-tool-terminated">已终止</span> : headExtra(tool)}
         onToggle={() => setOpen(!open)}
       />
-      {(tool.name === "Agent" || tool.name === "Task") && <SubagentBar tool={tool} />}
+      {(tool.name === "Agent" || tool.name === "Task" || tool.name === "subAgentActivity") && <SubagentBar tool={tool} />}
       {isSendFile(tool.name) && <SentFiles tool={tool} />}
       {rieszTool(tool.name) === "note_write" && <NoteShortcut tool={tool} />}
       {(rieszTool(tool.name) === "browser_task" || rieszTool(tool.name)?.startsWith("subagent_")) && <ChildSessionLink tool={tool} />}

@@ -90,6 +90,12 @@ export function toolMeta(name: string, input: Record<string, unknown>, cwd?: str
       return { icon: FileSearch, label: "查找文件", summary: str(input.pattern) };
     case "TodoWrite":
       return { icon: ListChecks, label: "任务清单", summary: "" };
+    case "subAgentActivity": {
+      const label = input.kind === "started" ? "启动子代理" : input.kind === "completed" ? "子代理完成"
+        : input.kind === "interacted" ? "子代理交互" : "子代理动态";
+      const path = str(input.agentPath).replace(/^\/root\//, "") || str(input.agentThreadId);
+      return { icon: Bot, label, summary: [path, str(input.model)].filter(Boolean).join(" · ") };
+    }
     case "Task":
     case "Agent":
       return { icon: Bot, label: "子代理", summary: str(input.description) };
