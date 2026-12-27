@@ -49,14 +49,16 @@ class EventsConsumer(AsyncWebsocketConsumer):
         if user is None or not user.is_authenticated or not await _totp_ok(user.username):
             await self.close(code=4401)
             return
+        # Finish the authenticated browser handshake independently of the runner.
+        # Channels queues incoming messages until connect() returns. Keep the
+        # upstream deadline shorter than the client's first snapshot retry.
+        await self.accept()
         try:
-            self.upstream = await runner.ws_connect()
-        except runner.RunnerUnavailable:
-            await self.accept()
+            self.upstream = await asyncio.wait_for(runner.ws_connect(), timeout=12)
+        except (runner.RunnerUnavailable, asyncio.TimeoutError):
             await self.send(text_data=json.dumps({"ev": "runner_unavailable"}))
             await self.close(code=4503)
             return
-        await self.accept()
         self.relay_task = asyncio.create_task(self._relay())
         self.watch_task = asyncio.create_task(self._watch_session())
 

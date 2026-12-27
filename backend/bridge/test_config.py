@@ -119,6 +119,35 @@ class McodeSessionProxyRouteTests(unittest.TestCase):
         self.assertEqual(views.STREAM_ROUTES[0][0].match(f"sessions/{self.SID}/image").group("sid"), self.SID)
 
 
+class EventHandshakeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_authenticated_handshake_precedes_upstream_timeout(self):
+        from bridge.consumers import EventsConsumer
+        consumer = EventsConsumer()
+        consumer.scope = {"user": SimpleNamespace(is_authenticated=True, username="demo")}
+        consumer.accept, consumer.close, consumer.send = AsyncMock(), AsyncMock(), AsyncMock()
+
+        async def timeout():
+            consumer.accept.assert_awaited_once()
+            raise asyncio.TimeoutError
+
+        with patch("bridge.consumers._totp_ok", AsyncMock(return_value=True)), patch.object(runner, "ws_connect", timeout):
+            await consumer.connect()
+        consumer.accept.assert_awaited_once()
+        consumer.close.assert_awaited_once_with(code=4503)
+        self.assertEqual(json.loads(consumer.send.await_args.kwargs["text_data"])["ev"], "runner_unavailable")
+
+    async def test_reject_before_accept_or_upstream_when_auth_incomplete(self):
+        from bridge.consumers import EventsConsumer
+        consumer = EventsConsumer()
+        consumer.scope = {"user": SimpleNamespace(is_authenticated=True, username="demo")}
+        consumer.accept, consumer.close = AsyncMock(), AsyncMock()
+        with patch("bridge.consumers._totp_ok", AsyncMock(return_value=False)), patch.object(runner, "ws_connect") as connect:
+            await consumer.connect()
+        consumer.accept.assert_not_awaited()
+        connect.assert_not_called()
+        consumer.close.assert_awaited_once_with(code=4401)
+
+
 class McodeEventsConsumerTests(unittest.IsolatedAsyncioTestCase):
     SID = "mvs_11111111222243338444555555555555"
 
