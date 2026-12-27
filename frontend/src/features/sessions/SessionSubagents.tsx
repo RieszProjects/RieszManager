@@ -12,6 +12,7 @@ import { relativeTime } from "@/lib/format";
 import { useNowSeconds, useTick } from "@/lib/useNow";
 import { useApp } from "@/store/app";
 import { type Route, type SubagentTarget, useUi } from "@/store/ui";
+import { runningAgentCount } from "./projectActivity";
 
 export interface SubagentEntry {
   agentId: string;
@@ -125,11 +126,11 @@ function useSelectedSubagentKey(parentSessionId: string, list: SubagentEntry[] |
 /** For a session row: whether it has subagents, how many are active, and whether the list under it is open. */
 export function useSessionSubagents(session: SessionSummary, live: LiveInfo | undefined) {
   const sessionId = session.sessionId;
-  const runningNow = live?.agents?.length ?? 0;
+  const runningNow = runningAgentCount(session, live);
   const has = (session.subagents ?? 0) > 0 || runningNow > 0;
   const list = useSubagentLists((s) => s.lists[sessionId]);
   const load = useSubagentLists((s) => s.load);
-  const runningKey = (live?.agents ?? []).join(",");
+  const runningKey = [live?.agents, session.runningChildren].map((ids) => ids?.join(",")).join(":");
   // Load the list (and reload it when a subagent starts or finishes, or the session reports new activity).
   useEffect(() => {
     if (has) void load(sessionId).catch(() => undefined);

@@ -114,8 +114,10 @@ export interface SessionSummary {
   interrupted?: number | null;
   /** How many subagents the session has started. */
   subagents?: number;
-  /** When one of its subagents last wrote anything (unix seconds). */
+  /** Change signal for the list. Can include a Claude transcript timestamp. */
   subagentsActive?: number | null;
+  /** Managed child sessions with outstanding work. Native agents are in live.agents. */
+  runningChildren?: string[];
   /** Scheduled auto-resume after a recoverable turn failure (quota, billing, transient error). */
   autoResume?: AutoResumeInfo | null;
   /** Temporary fallback to DeepSeek API while Claude subscription quota is exhausted. */

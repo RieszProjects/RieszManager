@@ -5,7 +5,7 @@
 import { IconButton, ListItemIcon, Menu, MenuItem, Tooltip } from "@mui/material";
 import { Archive, ArchiveRestore, ChevronRight, Ellipsis, Folder, FolderGit2, FolderPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type HTMLAttributes } from "react";
-import type { Project, SessionSummary } from "@/api/types";
+import type { LiveInfo, Project, SessionSummary } from "@/api/types";
 import { StatusDot } from "@/components/StatusDot";
 import { useOrganizeView } from "@/lib/organize";
 import { storage } from "@/lib/storage";
@@ -13,6 +13,7 @@ import { sessionTitle, useApp } from "@/store/app";
 import { useOrganize } from "@/store/organize";
 import { useUi } from "@/store/ui";
 import { SortableList } from "../organize/SortableList";
+import { projectActivity } from "./projectActivity";
 import { SessionRow } from "./SessionRow";
 
 const PAGE = 8;
@@ -54,6 +55,7 @@ function ProjectActions({ project, archived }: { project: Project; archived: boo
 interface NodeProps {
   project: Project;
   sessions: SessionSummary[];
+  runningInfo?: LiveInfo;
   expanded: boolean;
   forceOpen: boolean;
   archived: boolean;
@@ -62,23 +64,14 @@ interface NodeProps {
   onToggle: (id: string) => void;
 }
 
-function ProjectNode({ project, sessions, expanded, forceOpen, archived, dragging, handleProps, onToggle }: NodeProps) {
+function ProjectNode({ project, sessions, runningInfo, expanded, forceOpen, archived, dragging, handleProps, onToggle }: NodeProps) {
   const route = useUi((s) => s.route);
   const subagent = useUi((s) => s.subagent);
   const navigate = useUi((s) => s.navigate);
-  const live = useApp((s) => s.live);
   const [limit, setLimit] = useState(PAGE);
   const open = (expanded || forceOpen) && !dragging;
   const activeSession = !subagent && route.view === "session" ? route.sessionId : null;
   const activeProject = route.view === "project" && route.projectId === project.id;
-  const running = sessions.filter((s) => live[s.sessionId]);
-  const runningInfo = running.some((s) => live[s.sessionId]?.waiting)
-    ? { hosted: true, busy: true, pid: 0, waiting: true }
-    : running.some((s) => live[s.sessionId]?.busy)
-      ? { hosted: true, busy: true, pid: 0 }
-      : running.length
-        ? { hosted: true, busy: false, pid: 0 }
-        : null;
   const Icon = project.isGit ? FolderGit2 : Folder;
   const label = project.external ? project.path.replace(/^\/home\/[^/]+/, "~") : project.name;
 
@@ -158,6 +151,8 @@ export function ProjectTree({ query }: { query: string }) {
     return map;
   }, [sessions, q, view]);
 
+  const live = useApp((s) => s.live);
+  const activity = useMemo(() => projectActivity(grouped, sessions, live), [grouped, sessions, live]);
   const visible = view.orderProjects(
     projects.filter((p) => view.projectVisible(p) && (!q || p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q) || grouped.has(p.id))),
   );
@@ -176,6 +171,7 @@ export function ProjectTree({ query }: { query: string }) {
         <ProjectNode
           project={p}
           sessions={grouped.get(p.id) ?? []}
+          runningInfo={activity.get(p.id)}
           expanded={expanded.has(p.id)}
           forceOpen={Boolean(q) && (grouped.get(p.id)?.length ?? 0) > 0}
           archived={view.isProjectArchived(p.id)}

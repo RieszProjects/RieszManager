@@ -29,6 +29,20 @@ AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 VIEW_CACHE_SIZE = 6
 
 
+def child_activity(children: list[dict[str, Any]], native_count: int = 0, last_write: float | None = None) -> dict[str, Any]:
+    """Summarize without mixing running child IDs with Claude's transcript timestamp.
+
+    Keep subagentsActive as a list refresh signal. Native agents already have
+    live.agents, while a managed child can work even if its parent is offline.
+    """
+    running = [c for c in children if c["running"]]
+    return {
+        "subagents": native_count + len(children),
+        "subagentsActive": (last_write or 0) + len(running),
+        "runningChildren": [c["sessionId"] for c in running if c.get("sessionId")],
+    }
+
+
 class SubagentStore:
     def __init__(self, store: SessionStore) -> None:
         self.store = store

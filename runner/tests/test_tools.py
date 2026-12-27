@@ -613,9 +613,13 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         self.assertEqual(len(parent_msgs()), before)
         self.assertIn(child, hub.subagent_watcher._deferred)
+        parent = (await self.api("GET", f"sessions/{me}"))["session"]
+        self.assertFalse(parent["live"]["busy"])
+        self.assertEqual(parent["runningChildren"], [child])
 
         # Background task ends without emitting another result event -> flush_due delivers the deferred reply.
         child_driver.tasks.clear()
+        self.assertEqual((await self.api("GET", f"sessions/{me}"))["session"]["runningChildren"], [])
         await hub.subagent_watcher.flush_due()
         await asyncio.sleep(0.05)
         self.assertEqual(len(parent_msgs()), before + 1)

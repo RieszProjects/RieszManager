@@ -36,7 +36,7 @@ from .memory import CONTEXT_CHARS, Memory
 from .task_status import TaskStatusManager
 from .shares import Shares
 from .schedules import Scheduler
-from .subagents import SubagentStore
+from .subagents import SubagentStore, child_activity
 from .agy_subagents import AgySubagentStore
 from .usage import UsageMonitor
 from .attention import LONG_TURN_SECONDS, describe_request, session_title
@@ -590,10 +590,7 @@ class Hub:
         data["keepAlive"] = self.prefs.keep_alive(session_id)
         data["startedBy"] = (self.prefs.get(session_id) or {}).get("startedBy")
         data["interrupted"] = self.prefs.interrupted(session_id)
-        data["subagents"], data["subagentsActive"] = self.subagents.activity(session_id)
-        children = self.child_entries(session_id)
-        data["subagents"] += len(children)
-        data["subagentsActive"] = (data["subagentsActive"] or 0) + sum(1 for c in children if c["running"])
+        data.update(child_activity(self.child_entries(session_id), *self.subagents.activity(session_id)))
         data["subagentOf"] = (self.prefs.get(session_id) or {}).get("subagentOf")
         data["api"] = (self.prefs.get(session_id) or {}).get("api")
         pref = self.prefs.get(session_id) or {}

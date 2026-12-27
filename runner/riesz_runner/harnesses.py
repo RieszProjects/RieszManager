@@ -40,6 +40,7 @@ from .drivers.gemini import GeminiDriver, settings_file
 from .drivers.jsonrpc import JsonRpcError
 from .drivers.mcode import McodeDriver
 from . import codex_subagents, compaction, handoff, login_env, routes
+from .subagents import child_activity
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
 from .process import _PARENT_ENV_NAMES, _PARENT_ENV_PREFIXES, ClaudeProcess, ControlError
@@ -532,8 +533,7 @@ class Harnesses:
             "permissionMode": rec.get("mode"), "project": self.hub.projects.project_id_for(rec.get("cwd")),
             "live": self.live_info(session_id), "mtime": rec.get("updatedAt") or 0, "size": 0, "keepAlive": bool(rec.get("keepAlive")),
             "startedBy": (self.hub.prefs.get(session_id) or {}).get("startedBy"), "interrupted": self.hub.prefs.interrupted(session_id),
-            "subagents": len(children := self.hub.child_entries(session_id)),
-            "subagentsActive": sum(1 for c in children if c["running"]),
+            **child_activity(self.hub.child_entries(session_id)),
             "subagentOf": (self.hub.prefs.get(session_id) or {}).get("subagentOf"),
             "api": rec.get("api"), "handoffFrom": rec.get("handoffFrom"), "handedOffTo": rec.get("handedOffTo"),
             "autoResume": self.hub.auto_resume.view(session_id),
