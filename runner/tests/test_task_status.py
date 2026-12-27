@@ -369,7 +369,7 @@ class TaskStatusMcpAndApiTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(harnesses_mod.HARNESSES.pop, "fake", None)
         self.socket = self.tmp / "r.sock"
         self.cfg = Config(workspace_root=self.tmp, claude_home=self.tmp / "claude", claude_bin="claude",
-                          state_dir=self.tmp / "state", socket_path=self.socket, token=TOKEN)
+                          state_dir=self.tmp / "state", socket_path=self.socket, browser_enabled=False, token=TOKEN)
         self.app = build_app(self.cfg)
         self.site_runner = web.AppRunner(self.app)
         await self.site_runner.setup()

@@ -515,6 +515,11 @@ class AgySubagentStore:
             return False
         return (now - status.mtime) < STALE_RUNNING_SECONDS
 
+    def count(self, parent_sid: str) -> int:
+        """The parent index suffices for a summary. Do not open every child's log."""
+        idx = self._sync_parent(parent_sid)
+        return len(idx.children) if idx else 0
+
     def list(self, parent_sid: str, *, parent_alive: bool) -> list[dict[str, Any]]:
         idx = self._sync_parent(parent_sid)
         if idx is None or not idx.children:

@@ -88,6 +88,7 @@ class NodeEndToEndTest(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         cfg = Config(
+            browser_enabled=False,
             workspace_root=root / "work",
             claude_home=root / "claude",
             claude_bin="claude",

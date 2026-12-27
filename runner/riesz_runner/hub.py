@@ -1002,7 +1002,7 @@ class Hub:
         """Whether `parent` currently has any active Riesz MCP subagent."""
         return any(self.session_working(cid) for cid in self.prefs.children(parent))
 
-    def child_entries(self, parent: str) -> list[dict[str, Any]]:
+    def managed_children(self, parent: str) -> list[dict[str, Any]]:
         """The sessions started as `parent`'s subagents (tools.py: subagent_start, browser_task), as entries of
         its subagent list. `sessionId` makes the web app open them as sessions (prompts are answered there);
         `via` and `harness` say how they were started and what runs them."""
@@ -1019,6 +1019,10 @@ class Hub:
                         "agentType": "浏览器任务" if browser else (HARNESSES[harness].name if harness in HARNESSES else "Claude Code"),
                         "via": "browser" if browser else "riesz", "harness": harness, "background": True,
                         "finished": not running, "running": running, "size": 0, "mtime": self._last_active(sid, pref)})
+        return out
+
+    def child_entries(self, parent: str) -> list[dict[str, Any]]:
+        out = self.managed_children(parent)
         if self.harnesses.harness_of(parent) == "codex":
             out.extend(self.harnesses.codex_children(parent))
         elif self.harnesses.harness_of(parent) == "antigravity":

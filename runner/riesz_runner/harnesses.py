@@ -41,6 +41,7 @@ from .drivers.jsonrpc import JsonRpcError
 from .drivers.mcode import McodeDriver
 from . import codex_subagents, compaction, handoff, login_env, routes
 from .subagents import child_activity
+from .transcript_cache import TranscriptCache
 from .attention import LONG_TURN_SECONDS, describe_request
 from .credentials import PROVIDERS, CredentialError
 from .process import _PARENT_ENV_NAMES, _PARENT_ENV_PREFIXES, ClaudeProcess, ControlError
@@ -193,7 +194,7 @@ class Harnesses:
         self.records: dict[str, dict[str, Any]] = {}
         self.drivers: dict[str, Driver] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._save_handles: dict[str, asyncio.TimerHandle] = {}
+        self._snapshots = TranscriptCache(self.cache_dir, SAVE_DELAY)
         self._active: dict[str, float] = {}
         self._models: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._stopping: set[str] = set()
@@ -493,23 +494,6 @@ class Harnesses:
             return json.loads((self.cache_dir / f"{session_id}.json").read_text(encoding="utf-8")).get("items", [])
         return []
 
-    def _save_items_soon(self, session_id: str) -> None:
-        handle = self._save_handles.pop(session_id, None)
-        if handle:
-            handle.cancel()
-        self._save_handles[session_id] = asyncio.get_running_loop().call_later(SAVE_DELAY, self._save_items, session_id)
-
-    def _save_items(self, session_id: str) -> None:
-        self._save_handles.pop(session_id, None)
-        driver = self.drivers.get(session_id)
-        if driver is None:
-            return
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        path = self.cache_dir / f"{session_id}.json"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"items": driver.items.items}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
-
     # ---- what the web app reads ----------------------------------------------------------
 
     def live_info(self, session_id: str) -> dict[str, Any] | None:
@@ -523,24 +507,37 @@ class Harnesses:
         return {"hosted": True, "busy": driver.busy, "pid": driver.pid, "waiting": bool(driver.permissions),
                 "agents": agents, "harness": driver.harness}
 
-    def summary(self, session_id: str) -> dict[str, Any]:
+    def summary(self, session_id: str, *, native_count: int | None = None) -> dict[str, Any]:
         rec = self.records[session_id]
+        live = self.live_info(session_id)
+        if native_count is None or live:
+            native_count = (self.hub.agy_subagents.count(session_id) if rec["harness"] == "antigravity"
+                            else len(rec.get("codexAgents", {})))
+        activity = child_activity(self.hub.managed_children(session_id), native_count)
+        activity["subagentsActive"] += len((live or {}).get("agents", []))
         return {
             "sessionId": session_id, "harness": rec["harness"], "cwd": rec.get("cwd"), "gitBranch": None,
             "title": rec.get("customTitle") or rec.get("title"), "customTitle": rec.get("customTitle"), "firstPrompt": rec.get("firstPrompt"),
             "lastPrompt": rec.get("lastPrompt"), "createdAt": _iso(rec.get("createdAt") or 0), "updatedAt": _iso(rec.get("updatedAt") or 0),
             "promptCount": rec.get("promptCount") or 0, "model": rec.get("model"), "effort": rec.get("effort"),
             "permissionMode": rec.get("mode"), "project": self.hub.projects.project_id_for(rec.get("cwd")),
-            "live": self.live_info(session_id), "mtime": rec.get("updatedAt") or 0, "size": 0, "keepAlive": bool(rec.get("keepAlive")),
+            "live": live, "mtime": rec.get("updatedAt") or 0, "size": 0, "keepAlive": bool(rec.get("keepAlive")),
             "startedBy": (self.hub.prefs.get(session_id) or {}).get("startedBy"), "interrupted": self.hub.prefs.interrupted(session_id),
-            **child_activity(self.hub.child_entries(session_id)),
+            **activity,
             "subagentOf": (self.hub.prefs.get(session_id) or {}).get("subagentOf"),
             "api": rec.get("api"), "handoffFrom": rec.get("handoffFrom"), "handedOffTo": rec.get("handedOffTo"),
             "autoResume": self.hub.auto_resume.view(session_id),
         }
 
-    def summaries(self, project: str | None = None) -> list[dict[str, Any]]:
-        out = [self.summary(sid) for sid, rec in self.records.items() if rec.get("promptCount") or sid in self.drivers]
+    async def summaries(self, project: str | None = None) -> list[dict[str, Any]]:
+        # Reading old Antigravity logs on a cold list request can take seconds.
+        # Only the file index runs in the worker. Read current session state on the loop.
+        cold = [sid for sid, rec in self.records.items()
+                if rec.get("harness") == "antigravity" and rec.get("promptCount")
+                and not (sid in self.drivers and self.drivers[sid].alive)]
+        counts = await asyncio.to_thread(lambda: {sid: self.hub.agy_subagents.count(sid) for sid in cold}) if cold else {}
+        out = [self.summary(sid, native_count=counts.get(sid)) for sid, rec in self.records.items()
+               if rec.get("promptCount") or sid in self.drivers]
         return [s for s in out if not project or s.get("project") == project]
 
     def state(self, session_id: str) -> dict[str, Any]:
@@ -593,10 +590,32 @@ class Harnesses:
     def items(self, session_id: str) -> list[dict[str, Any]]:
         driver = self.drivers.get(session_id)
         own = driver.items.items if driver is not None and driver.items.items else self._cached_items(session_id)
+        return self._imported(session_id) + self._display_items(session_id, own)
+
+    def _display_items(self, session_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
         shown = _shown(own)
         if self.harness_of(session_id) == "antigravity":
             shown = self.hub.agy_subagents.hydrate_user_images(session_id, shown)
-        return self._imported(session_id) + shown
+        return shown
+
+    async def snapshot_page(self, sid: str, limit: int) -> tuple[list[dict[str, Any]], bool]:
+        """Do not decode a potentially huge handoff prefix to serve the latest messages."""
+        cached: list[dict[str, Any]] = []
+        driver = self.drivers.get(sid)
+        if not driver or not driver.items.items:
+            cached = await asyncio.to_thread(self._cached_items, sid)
+
+        def current() -> list[dict[str, Any]]:
+            # Recheck after every disk read. No await between the final live view
+            # and the websocket subscription, so no new driver events are lost.
+            live = self.drivers.get(sid)
+            return self._display_items(sid, live.items.items if live and live.items.items else cached)
+
+        shown = current()
+        if len(shown) <= limit and self.records.get(sid, {}).get("handoffFrom"):
+            imported = await asyncio.to_thread(self._imported, sid)
+            shown = imported + current()
+        return shown[-limit:], len(shown) > limit
 
     async def models(self, session_id: str | None = None, harness: str | None = None,
                      route: str | None = None) -> list[dict[str, Any]]:
@@ -770,7 +789,7 @@ class Harnesses:
             # Seed cached user images before start() so harnesses whose replay omits attachments can restore them.
             cached_imgs = [
                 ((it.get("text") or "").strip(), list(it.get("images") or []))
-                for it in self._cached_items(session_id)
+                for it in await asyncio.to_thread(self._cached_items, session_id)
                 if it.get("kind") == "user" and it.get("images")
             ]
             if cached_imgs and hasattr(driver, "seed_user_images"):
@@ -1031,26 +1050,26 @@ class Harnesses:
         if by_user and self.records.get(session_id, {}).get("keepAlive"):
             self.records[session_id]["keepAlive"] = False
             self._save()
-        driver = self.drivers.get(session_id)
-        if driver is None or not driver.alive:
-            return False
-        self._save_items(session_id)
-        self._stopping.add(session_id)
-        try:
-            await driver.stop()
-        finally:
-            self._stopping.discard(session_id)
-            self._active.pop(session_id, None)
-        await self.hub.broadcast_global({"ev": "session_live", "sessionId": session_id, "live": None})
-        return True
+        # Do not start a replacement while the outgoing driver's final save is pending.
+        async with self._locks.setdefault(session_id, asyncio.Lock()):
+            driver = self.drivers.get(session_id)
+            if driver is None or not driver.alive:
+                return False
+            self._stopping.add(session_id)
+            try:
+                await driver.stop()
+            finally:
+                self._stopping.discard(session_id)
+                self._active.pop(session_id, None)
+                await self._snapshots.flush(session_id, driver.items.items)
+            await self.hub.broadcast_global({"ev": "session_live", "sessionId": session_id, "live": None})
+            return True
 
     async def discard(self, session_id: str) -> None:
         """Stop and remove a half-created session (e.g. when a handoff fails before completing)."""
-        handle = self._save_handles.pop(session_id, None)
-        if handle:
-            handle.cancel()
         with contextlib.suppress(Exception):
             await self.stop(session_id)
+        await self._snapshots.drain(session_id)
         self.drivers.pop(session_id, None)
         self._active.pop(session_id, None)
         if self.records.pop(session_id, None) is not None:
@@ -1080,9 +1099,11 @@ class Harnesses:
         return bool(self.working_ids(include_crons=include_crons))
 
     async def close(self) -> None:
-        for sid in list(self.drivers):
-            self._save_items(sid)
-        await asyncio.gather(*(d.stop() for d in self.drivers.values() if d.alive), return_exceptions=True)
+        active = {sid: d for sid, d in self.drivers.items() if d.alive}
+        await asyncio.gather(*(d.stop() for d in active.values()), return_exceptions=True)
+        for sid, driver in list(self.drivers.items()):
+            if sid in active or self._snapshots.pending(sid):
+                await self._snapshots.flush(sid, driver.items.items)
 
     async def loop(self) -> None:
         """Stop drivers idle for the runner's idle timeout (like Claude Code processes); start the ones kept running."""
@@ -1238,7 +1259,7 @@ class Harnesses:
             return
         if ev in ("items", "reset"):
             if rec is not None:
-                self._save_items_soon(sid)
+                self._snapshots.schedule(sid, driver.items.items)
             if rec is not None and (rec.get("handoffFrom") or (driver.harness == "antigravity" and ev == "reset")):
                 raw_items = list(event.get("items") or [])
                 shown = _shown(raw_items) if rec.get("handoffFrom") else raw_items

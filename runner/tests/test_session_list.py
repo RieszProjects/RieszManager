@@ -32,7 +32,7 @@ class SessionListTest(unittest.IsolatedAsyncioTestCase):
         (state / "harness_sessions.json").write_text(json.dumps({"sessions": records}), encoding="utf-8")
         socket = self.tmp / "r.sock"
         cfg = Config(workspace_root=self.tmp, claude_home=self.tmp / "claude", claude_bin="claude",
-                     state_dir=state, socket_path=socket, token=TOKEN)
+                     state_dir=state, socket_path=socket, browser_enabled=False, token=TOKEN)
         runner = web.AppRunner(build_app(cfg))
         await runner.setup()
         await web.UnixSite(runner, str(socket)).start()

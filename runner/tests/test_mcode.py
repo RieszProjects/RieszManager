@@ -36,7 +36,7 @@ def mcode_env(**extra: str) -> dict[str, str]:
 
 def make_config(tmp: Path) -> Config:
     return Config(workspace_root=tmp, claude_home=tmp / "claude", claude_bin="claude", state_dir=tmp / "state",
-                  socket_path=tmp / "runner.sock", token="t" * 32, login_shell=False)
+                  socket_path=tmp / "runner.sock", browser_enabled=False, token="t" * 32, login_shell=False)
 
 
 class McodeDriverTest(unittest.IsolatedAsyncioTestCase):

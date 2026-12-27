@@ -241,6 +241,7 @@ class RealClientServerE2ETest(unittest.IsolatedAsyncioTestCase):
         self.server_work.mkdir()
         self.client_dir.mkdir()
         cfg = Config(
+            browser_enabled=False,
             workspace_root=self.server_work,
             claude_home=root / "claude",
             claude_bin="claude",

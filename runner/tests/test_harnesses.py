@@ -99,7 +99,7 @@ class HarnessRoutesTest(unittest.IsolatedAsyncioTestCase):
             modes={"readonly": "ask", "ask": "ask", "edits": "ask", "auto": "go", "full": "go"}, tools="mcp")
         self.addCleanup(harnesses_mod.HARNESSES.pop, "fake", None)
         self.cfg = Config(workspace_root=self.tmp, claude_home=self.tmp / "claude", claude_bin="claude",
-                          state_dir=self.tmp / "state", socket_path=self.tmp / "runner.sock", token=TOKEN)
+                          state_dir=self.tmp / "state", socket_path=self.tmp / "runner.sock", browser_enabled=False, token=TOKEN)
         self.client = TestClient(TestServer(build_app(self.cfg)))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)

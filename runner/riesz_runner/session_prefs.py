@@ -26,6 +26,7 @@ class SessionPrefs:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._data: dict[str, dict[str, Any]] = {}
+        self._children: dict[str, list[str]] | None = None
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
@@ -63,8 +64,16 @@ class SessionPrefs:
 
     def children(self, parent: str) -> list[str]:
         """Sessions started for `parent` as its subagents (browser tasks), oldest first."""
-        found = [(v.get("time") or 0, k) for k, v in self._data.items() if v.get("subagentOf") == parent]
-        return [k for _, k in sorted(found)]
+        # Listing every session asks for every parent's children. Index once per
+        # change instead of walking the entire settings file for each parent.
+        if self._children is None:
+            grouped: dict[str, list[tuple[float, str]]] = {}
+            for sid, pref in self._data.items():
+                owner = pref.get("subagentOf")
+                if isinstance(owner, str) and owner:
+                    grouped.setdefault(owner, []).append((pref.get("time") or 0, sid))
+            self._children = {key: [sid for _, sid in sorted(rows)] for key, rows in grouped.items()}
+        return list(self._children.get(parent, ()))
 
     def reassign_parent(self, old_parent: str, new_parent: str) -> int:
         """Move `subagentOf` links from a handed-off parent session to its target."""
@@ -125,6 +134,7 @@ class SessionPrefs:
             del self._data[key]
 
     def _save(self) -> None:
+        self._children = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._data), encoding="utf-8")

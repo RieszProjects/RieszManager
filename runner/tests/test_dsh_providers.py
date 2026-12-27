@@ -28,7 +28,7 @@ from riesz_runner.server import HUB, build_app
 
 def config(tmp: Path) -> Config:
     return Config(workspace_root=tmp, claude_home=tmp / "claude", claude_bin="claude", state_dir=tmp / "state",
-                  socket_path=tmp / "runner.sock", token="t" * 32, login_shell=False)
+                  socket_path=tmp / "runner.sock", browser_enabled=False, token="t" * 32, login_shell=False)
 
 
 def provider(provider_id: str = "gateway") -> dict:

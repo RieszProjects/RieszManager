@@ -267,7 +267,7 @@ async def list_sessions(request: web.Request) -> web.Response:
         if project and summary.get("project") != project:
             continue
         sessions.append(summary)
-    sessions.extend(hub.harnesses.summaries(project))
+    sessions.extend(await hub.harnesses.summaries(project))
     sessions.sort(key=lambda s: s.get("mtime") or 0, reverse=True)
     return _json({"sessions": sessions[:limit]})
 
@@ -1423,10 +1423,12 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
                     continue
                 # A repeated "sub" just asks for a fresh snapshot.
                 if hub.harnesses.has(sid):
-                    items = hub.harnesses.items(sid)
-                    page = hub.system_messages.page(sid, items[-SNAPSHOT_ITEMS:], more=len(items) > SNAPSHOT_ITEMS)
+                    items, more = await hub.harnesses.snapshot_page(sid, SNAPSHOT_ITEMS)
+                    if not hub.harnesses.has(sid):
+                        continue
+                    page = hub.system_messages.page(sid, items, more=more)
                     queue.put_nowait({"ev": "snapshot", "sessionId": sid, "items": page,
-                                      "hasMore": len(items) > SNAPSHOT_ITEMS, "state": hub.harnesses.state(sid),
+                                      "hasMore": more, "state": hub.harnesses.state(sid),
                                       "session": hub.harnesses.summary(sid)})
                     if sid not in subscriptions:
                         hub.subscribe(sid, sub)
