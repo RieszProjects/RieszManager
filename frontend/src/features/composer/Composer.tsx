@@ -694,7 +694,7 @@ export function Composer({
           {rightNote}
           {!readOnly && sessionId && <ContextMeter sessionId={sessionId} model={state?.model} hosted={hosted} live={other ? state?.context ?? null : undefined} />}
           {!readOnly && voice.available && (
-            <Tooltip title={voice.recording ? "停止录音" : "语音输入"}>
+            <Tooltip title={voice.recording ? "停止录音" : "语音输入"} placement="left">
               <IconButton size="small" className={voice.recording ? "rz-mic-on" : ""} onClick={() => void voice.toggle()} disabled={voice.transcribing}>
                 {voice.transcribing ? <LoaderCircle size={17} className="spin" /> : <Mic size={17} />}
                 {voice.recording && <span className="rz-mic-time">{voice.elapsed}s</span>}

@@ -39,8 +39,9 @@ const keywords = () => useApp.getState().projects.slice(0, 60).map((p) => p.name
 
 /** How long to wait for the final text after stopping before uploading the recording instead. */
 const LIVE_FINISH_MS = 25_000;
-/** Audio chunks (about 100 ms each) kept while the connection is still opening. */
-const LIVE_QUEUE = 200;
+/** Keep up to 20 seconds of 24 kHz mono PCM16 while the socket opens. */
+const PCM_BYTES_PER_MS = 24 * 2;
+const LIVE_QUEUE_BYTES = 20_000 * PCM_BYTES_PER_MS;
 /** The audio pipeline normally delivers within a few ms. When the first chunk comes later than this after the
  * microphone opened, the stream missed the first words, so the final text is taken from the whole recording. */
 const LIVE_LATE_MS = 400;
@@ -116,14 +117,24 @@ export function useVoiceInput(
     if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
   };
 
+  const discardLive = () => {
+    const s = live.current;
+    live.current = null;
+    if (s) {
+      s.state = "done";
+      closeLive(s);
+    }
+  };
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      generation.current++;
       stopTimer();
+      discardLive();
       recorder.current?.stream.getTracks().forEach((t) => t.stop());
       recognition.current?.stop();
-      if (live.current) closeLive(live.current);
     };
   }, []);
 
@@ -135,6 +146,7 @@ export function useVoiceInput(
     };
     if (blob.size < 2000) {
       deliver(fallbackText);
+      setTranscribing(false);
       return;
     }
     setTranscribing(true);
@@ -208,9 +220,16 @@ export function useVoiceInput(
     // Created before the first await, while the tap still counts as a user gesture (Safari).
     let ctx: AudioContext;
     try {
-      ctx = new Ctx({ sampleRate: 24000 });
+      // Opening a playback device can stall capture on a cold start. Request
+      // a silent sink where supported and resample in the worklet.
+      const options = { latencyHint: "interactive", sinkId: { type: "none" } } as const;
+      ctx = new Ctx(options);
     } catch {
-      ctx = new Ctx();
+      try {
+        ctx = new Ctx();
+      } catch {
+        return startServer();
+      }
     }
     // Loaded while the microphone is being opened, so that capturing starts with the first word.
     const worklet = ctx.resume().then(() => ctx.audioWorklet.addModule("/pcm-worklet.js"));
@@ -221,7 +240,7 @@ export function useVoiceInput(
       return;
     }
     const opened = performance.now();
-    const s: LiveSession = { ws: null, ctx, state: "streaming", text: "", late: false, blob: null, stopped: false, timer: null };
+    const s: LiveSession = { ws: null, ctx, state: "streaming", text: "", late: true, blob: null, stopped: false, timer: null };
     live.current = s;
     record(stream, (blob) => {
       s.blob = blob;
@@ -231,6 +250,7 @@ export function useVoiceInput(
     const fail = () => {
       if (s.state !== "streaming") return;
       s.state = "failed";
+      closeLive(s);
       settleLive(s);
     };
     try {
@@ -241,22 +261,29 @@ export function useVoiceInput(
       ws.binaryType = "arraybuffer";
       s.ws = ws;
       const queue: ArrayBuffer[] = [];
+      let queuedBytes = 0;
       const node = new AudioWorkletNode(ctx, "pcm-capture");
+      node.onprocessorerror = fail;
       let first = true;
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+        if (s.stopped || s.state !== "streaming") return;
         if (first) {
           first = false;
-          s.late = performance.now() - opened - 100 > LIVE_LATE_MS;   // a chunk holds 100 ms
+          s.late = performance.now() - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
         }
-        if (s.stopped || s.state !== "streaming") return;
         if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
-        else if (queue.length < LIVE_QUEUE) queue.push(e.data);
+        else {
+          queuedBytes += e.data.byteLength;
+          if (queuedBytes > LIVE_QUEUE_BYTES) return fail();
+          queue.push(e.data);
+        }
       };
       // Through a silent gain to the output, so that the graph is pulled and the worklet runs.
       const mute = ctx.createGain();
       mute.gain.value = 0;
       ctx.createMediaStreamSource(stream).connect(node).connect(mute).connect(ctx.destination);
       ws.onopen = () => {
+        if (s.state !== "streaming") return;
         ws.send(JSON.stringify({ type: "start", keywords: keywords() }));
         for (const chunk of queue.splice(0)) ws.send(chunk);
         if (s.stopped) ws.send(JSON.stringify({ type: "stop" }));
@@ -369,12 +396,7 @@ export function useVoiceInput(
     stopTimer();
     setRecording(false);
     setTranscribing(false);
-    const s = live.current;
-    if (s) {
-      live.current = null;
-      s.state = "done";
-      closeLive(s);
-    }
+    discardLive();
     recorder.current?.stop();   // releases the microphone; its recording is dropped
     recorder.current = null;
     recognition.current?.stop();

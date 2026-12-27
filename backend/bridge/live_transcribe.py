@@ -131,9 +131,11 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             asyncio.create_task(self._finish())
             return
         if self.upstream is None:
-            if self.pending_bytes < PENDING_SECONDS * BYTES_PER_SECOND:
-                self.pending.append(frame)
-                self.pending_bytes += len(frame)
+            if self.pending_bytes + len(frame) > PENDING_SECONDS * BYTES_PER_SECOND:
+                await self._fail("转写服务连接超时")
+                return
+            self.pending.append(frame)
+            self.pending_bytes += len(frame)
             return
         await self._append(frame)
 
@@ -203,17 +205,14 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             self.texts[item] = str(ev.get("transcript") or "")
             self._completed(item)
             await self._send_text()
-        elif kind.endswith("input_audio_transcription.failed") and isinstance(item, str):
-            self._note(item)
-            self._completed(item)
+        elif kind.endswith("input_audio_transcription.failed"):
             log.warning("live transcription turn failed: %s", json.dumps(ev.get("error"))[:300])
+            await self._fail("语音转写失败")
         elif kind == "error":
             message = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else None
             log.warning("live transcription error: %s", message)
-            if self.stopping:      # e.g. a commit with too little audio: finish with what there is
-                self.all_done.set()
-            else:
-                await self._fail(f"转写出错：{message or '未知错误'}")
+            # A partial transcript must not suppress the browser's recording fallback.
+            await self._fail("语音转写失败")
 
     def _note(self, item: str) -> None:
         if item not in self.texts:
@@ -253,6 +252,8 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
                 except asyncio.TimeoutError:
                     await self._fail("转写超时")
                     return
+            if self.finished:
+                return
             self.finished = True
             await self.send(text_data=json.dumps({"type": "done", "text": self._text()}))
             await self.close()
@@ -265,6 +266,7 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         if self.finished:
             return
         self.finished = True
+        self.all_done.set()
         try:
             await self.send(text_data=json.dumps({"type": "error", "message": message}))
             await self.close()
