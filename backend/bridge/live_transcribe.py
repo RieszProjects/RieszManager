@@ -31,6 +31,7 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 
 from .consumers import _totp_ok
+from .proofread import proofread
 from .transcribe import PROMPT, clean_keywords
 
 log = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
     http: aiohttp.ClientSession | None = None
     upstream: aiohttp.ClientWebSocketResponse | None = None
     reader: asyncio.Task[Any] | None = None
+    finisher: asyncio.Task[None] | None = None
 
     async def connect(self) -> None:
         user = self.scope.get("user")
@@ -89,6 +91,7 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         self.started = False
         self.finished = False
         self.stopping = False
+        self.keywords: list[str] = []
         self.pending: list[bytes] = []          # frames received before the service was ready
         self.pending_bytes = 0
         self.total_bytes = 0
@@ -117,18 +120,21 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         if kind == "start" and not self.started:
             self.started = True
             keywords = data.get("keywords")
-            self.reader = asyncio.create_task(self._run(clean_keywords(keywords if isinstance(keywords, list) else [])))
+            self.keywords = clean_keywords(keywords if isinstance(keywords, list) else [])
+            self.reader = asyncio.create_task(self._run())
         elif kind == "stop" and self.started and not self.stopping:
-            self.stopping = True
-            asyncio.create_task(self._finish())
+            self._stop()
+
+    def _stop(self) -> None:
+        self.stopping = True
+        self.finisher = asyncio.create_task(self._finish())
 
     async def _audio(self, frame: bytes) -> None:
         if not self.started or self.stopping or not frame or len(frame) > MAX_FRAME_BYTES:
             return
         self.total_bytes += len(frame)
         if self.total_bytes > MAX_SECONDS * BYTES_PER_SECOND:
-            self.stopping = True
-            asyncio.create_task(self._finish())
+            self._stop()
             return
         if self.upstream is None:
             if self.pending_bytes + len(frame) > PENDING_SECONDS * BYTES_PER_SECOND:
@@ -160,12 +166,12 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         self.all_done.clear()
         await self.upstream.send_json({"type": "input_audio_buffer.commit"})
 
-    async def _run(self, keywords: list[str]) -> None:
+    async def _run(self) -> None:
         """Connect to the service, pass on what it recognises, and end the socket when it fails."""
         transcription: dict[str, Any] = {"model": settings.TRANSCRIBE_LIVE_MODEL, "prompt": PROMPT,
                                          "delay": settings.TRANSCRIBE_LIVE_DELAY}
-        if keywords:
-            transcription["keywords"] = keywords
+        if self.keywords:
+            transcription["keywords"] = self.keywords
         if settings.TRANSCRIBE_LANGUAGES:
             transcription["languages"] = settings.TRANSCRIBE_LANGUAGES
         try:
@@ -235,6 +241,8 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
 
     async def _finish(self) -> None:
         """The user stopped: close the last turn, wait for its text, send the result."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FINISH_TIMEOUT
         try:
             for _ in range(100):               # the service may still be connecting
                 if self.upstream is not None or self.finished:
@@ -255,7 +263,12 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             if self.finished:
                 return
             self.finished = True
-            await self.send(text_data=json.dumps({"type": "done", "text": self._text()}))
+            # Only the final replacement gets proofread, never the individual turns or deltas.
+            text = self._text()
+            if self.http is not None:
+                text = await proofread(self.http, text, self.keywords, budget=deadline - loop.time())
+            self.finisher = None
+            await self.send(text_data=json.dumps({"type": "done", "text": text}))
             await self.close()
             await self._release()
         except Exception:  # noqa: BLE001
@@ -285,6 +298,7 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
 
     async def disconnect(self, code: int) -> None:
         self.finished = True
-        if self.reader is not None and self.reader is not asyncio.current_task():
-            self.reader.cancel()
+        for task in (self.finisher, self.reader):
+            if task is not None and task is not asyncio.current_task():
+                task.cancel()
         await self._release()

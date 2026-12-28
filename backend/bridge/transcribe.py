@@ -20,6 +20,8 @@ from django.views.decorators.http import require_POST
 
 from riesz.http import ApiError, api_view, ok
 
+from .proofread import proofread
+
 log = logging.getLogger(__name__)
 
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
@@ -89,9 +91,10 @@ async def transcribe(request: HttpRequest) -> HttpResponse:
     languages = settings.TRANSCRIBE_LANGUAGES
 
     base = [("model", model), ("response_format", "json"), ("prompt", PROMPT)]
+    keywords = clean_keywords(request.POST.getlist("keywords"))
     hints: list[tuple[str, str]] = []
     if _takes_hints(model):
-        hints += [("keywords[]", word) for word in clean_keywords(request.POST.getlist("keywords"))]
+        hints += [("keywords[]", word) for word in keywords]
         hints += [("languages[]", code) for code in languages]
     elif languages:
         base.append(("language", languages[0]))
@@ -104,10 +107,11 @@ async def transcribe(request: HttpRequest) -> HttpResponse:
                 log.warning("transcription with keywords was refused (%s); trying without them",
                             _error_message(data) or status)
                 status, data = await _request(client, audio, filename, content_type, base)
+            if status != 200:
+                raise ApiError(502, f"转写失败：{_error_message(data) or status}", "transcription_failed")
+            text = (data.get("text") or "").strip() if isinstance(data, dict) else ""
+            return ok({"text": await proofread(client, text, keywords)})
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
         # Unreachable, too slow, or an answer that is not JSON (a proxy's HTML error page).
         log.warning("transcription request failed: %s", exc)
         raise ApiError(502, "转写失败：语音转写服务没有正常响应", "transcription_failed") from None
-    if status != 200:
-        raise ApiError(502, f"转写失败：{_error_message(data) or status}", "transcription_failed")
-    return ok({"text": (data.get("text") or "").strip() if isinstance(data, dict) else ""})

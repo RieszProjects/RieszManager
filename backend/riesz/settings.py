@@ -136,6 +136,8 @@ TRANSCRIBE_KEYWORDS = [x.strip() for x in (env("RIESZ_TRANSCRIBE_KEYWORDS") or "
 # Off unless a model is named: transcribing the finished recording is more accurate.
 TRANSCRIBE_LIVE_MODEL = env("RIESZ_TRANSCRIBE_LIVE_MODEL")
 TRANSCRIBE_LIVE_DELAY = env("RIESZ_TRANSCRIBE_LIVE_DELAY", "medium")
+# Optional, one text-only Responses request per finished dictation.
+TRANSCRIBE_PROOFREAD_MODEL = env("RIESZ_TRANSCRIBE_PROOFREAD_MODEL").strip()
 
 LOGGING = {
     "version": 1,

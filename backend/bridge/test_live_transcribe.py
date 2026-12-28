@@ -34,6 +34,42 @@ class LiveTranscribeTests(unittest.IsolatedAsyncioTestCase):
                         "item_id": "1", "transcript": "今天天气"})
         self.assertEqual([e["text"] for e in self.events()], ["今天", "今天天汽", "今天天气"])
 
+    async def test_proofread_once_on_stop_across_turns(self):
+        c = self.client
+        c.upstream = c.http = AsyncMock()
+        c.keywords = ["GitHub"]
+        c.commits = 2
+        with patch("bridge.live_transcribe.proofread", return_value="查看 GitHub。") as clean:
+            for key, text in [("a", "嗯查看"), ("b", "get hub")]:
+                await c._event({"type": "conversation.item.input_audio_transcription.completed",
+                                "item_id": key, "transcript": text})
+            clean.assert_not_called()
+            self.assertEqual(self.events()[-1], {"type": "text", "text": "嗯查看get hub"})
+            await c.receive(text_data='{"type":"stop"}')
+            task = c.finisher
+            await c.receive(text_data='{"type":"stop"}')
+            await task
+            clean.assert_awaited_once()
+            self.assertEqual(clean.await_args.args[1:], ("嗯查看get hub", ["GitHub"]))
+            self.assertEqual(self.events()[-1], {"type": "done", "text": "查看 GitHub。"})
+
+    async def test_disconnect_during_proofreading_cancels_the_request(self):
+        c = self.client
+        c.upstream = c.http = AsyncMock()
+        started = asyncio.Event()
+
+        async def wait(*args, **kwargs):
+            started.set()
+            await asyncio.Future()
+
+        with patch("bridge.live_transcribe.proofread", side_effect=wait):
+            await c.receive(text_data='{"type":"stop"}')
+            await asyncio.wait_for(started.wait(), 1)
+            await c.disconnect(1000)
+            with self.assertRaises(asyncio.CancelledError):
+                await c.finisher
+        self.assertEqual(self.events(), [])
+
     async def test_failed_turn_requests_recording_instead_of_finalising_partial_text(self):
         await self.client._event({"type": "conversation.item.input_audio_transcription.failed", "item_id": "1"})
         self.assertEqual([e["type"] for e in self.events()], ["error"])
