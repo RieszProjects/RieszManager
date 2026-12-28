@@ -8,15 +8,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { openMicrophone } from "@/lib/microphone";
+import { startCapture } from "./startCapture";
 import { useApp } from "@/store/app";
 import { toast } from "@/store/ui";
 
 type Mode = "live" | "server" | "browser" | "none";
+type Phase = "idle" | "starting" | "recording" | "transcribing";
 
 interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  onaudiostart: (() => void) | null;
   onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
   onend: (() => void) | null;
   onerror: ((ev: { error: string }) => void) | null;
@@ -83,8 +86,8 @@ export function useVoiceInput(
   const canStream = canRecord && liveAvailable && typeof AudioWorkletNode !== "undefined" && audioContextCtor() !== null;
   // Do not silently fall back to browser SpeechRecognition while `/api/config` is still loading (`serverAvailable === null`).
   const mode: Mode = canStream ? "live" : canRecord ? "server" : serverAvailable === false && speechCtor() ? "browser" : "none";
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const currentPhase = useRef<Phase>("idle");
   const [elapsed, setElapsed] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
@@ -92,21 +95,26 @@ export function useVoiceInput(
   const timer = useRef<number | null>(null);
   /** Bumped by cancel(): results of recordings started before it are dropped. */
   const generation = useRef(0);
-  /** A recording is being started (the microphone is opening): another tap must not start a second one. */
-  const starting = useRef(false);
-  const mounted = useRef(true);
+  const startupTimeout = useRef<number | null>(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
 
-  const stopTimer = () => {
-    if (timer.current) window.clearInterval(timer.current);
+  const clearTimers = () => {
+    if (startupTimeout.current !== null) window.clearTimeout(startupTimeout.current);
+    startupTimeout.current = null;
+    if (timer.current !== null) window.clearInterval(timer.current);
     timer.current = null;
   };
-  const startTimer = () => {
-    setRecording(true);
+  const transition = (next: Phase) => {
+    // The ref closes the double-tap window before React paints the new button.
+    if (currentPhase.current === next) return;
+    clearTimers();
+    currentPhase.current = next;
+    setPhase(next);
+    if (next !== "recording") return;
     setElapsed(0);
-    const started = Date.now();
-    timer.current = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
+    const started = performance.now();
+    timer.current = window.setInterval(() => setElapsed(Math.floor((performance.now() - started) / 1000)), 250);
   };
 
   const closeLive = (s: LiveSession) => {
@@ -126,17 +134,31 @@ export function useVoiceInput(
     }
   };
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      generation.current++;
-      stopTimer();
-      discardLive();
-      recorder.current?.stream.getTracks().forEach((t) => t.stop());
-      recognition.current?.stop();
-    };
+  const release = useCallback(() => {
+    generation.current++;
+    clearTimers();
+    discardLive();
+    const rec = recorder.current;
+    recorder.current = null;
+    if (rec && rec.state !== "inactive") rec.stop();
+    rec?.stream.getTracks().forEach((t) => t.stop());
+    const r = recognition.current;
+    recognition.current = null;
+    r?.stop();
   }, []);
+
+  useEffect(() => release, [release]);
+
+  const cancel = useCallback(() => {
+    release();
+    transition("idle");
+  }, [release]);
+
+  const failed = (mine: number) => {
+    if (generation.current !== mine) return;
+    cancel();
+    toast("无法使用麦克风", "error");
+  };
 
   /** Upload a finished recording; `fallbackText` (from a stream that failed) is kept if that fails too. */
   const upload = async (blob: Blob, fallbackText = "") => {
@@ -146,10 +168,10 @@ export function useVoiceInput(
     };
     if (blob.size < 2000) {
       deliver(fallbackText);
-      setTranscribing(false);
+      transition("idle");
       return;
     }
-    setTranscribing(true);
+    transition("transcribing");
     const form = new FormData();
     form.append("audio", blob, blob.type.includes("mp4") ? "speech.mp4" : "speech.webm");
     for (const name of keywords()) form.append("keywords", name);
@@ -160,35 +182,39 @@ export function useVoiceInput(
       deliver(fallbackText);
       if (generation.current === mine) toast((err as Error).message, "error");
     } finally {
-      if (generation.current === mine) setTranscribing(false);
+      if (generation.current === mine) transition("idle");
     }
   };
 
-  /** Start recording `stream`; `onDone` gets the whole recording when it stops. */
-  const record = (stream: MediaStream, onDone: (blob: Blob) => void) => {
-    const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      onDone(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
-    };
-    rec.start(250);
-    recorder.current = rec;
+  const record = (stream: MediaStream, onDone: (blob: Blob) => void, waitForPcm = false) => {
+    const mine = generation.current;
+    const capture = startCapture(stream, {
+      waitForPcm,
+      onReady: () => {
+        if (mine === generation.current && currentPhase.current === "starting") transition("recording");
+      },
+      onError: () => failed(mine),
+      onStop: (blob) => {
+        if (generation.current !== mine) return;
+        if (recorder.current === capture.recorder) {
+          // The device stopped on its own. Keep whatever was recorded.
+          recorder.current = null;
+          if (currentPhase.current === "starting") return failed(mine);
+          transition("transcribing");
+          if (live.current) stopLive(live.current);
+        }
+        onDone(blob);
+      },
+    });
+    recorder.current = capture.recorder;
+    return capture.releasePcmWait;
   };
 
-  /** The microphone, or null when it cannot be opened or is no longer wanted once open (cancelled, unmounted). */
+  /** Drop a late permission grant after cancellation or unmount. */
   const microphone = async (): Promise<MediaStream | null> => {
     const mine = generation.current;
-    let stream: MediaStream;
-    try {
-      stream = await openMicrophone();
-    } catch {
-      toast("无法使用麦克风", "error");
-      return null;
-    }
-    if (!mounted.current || generation.current !== mine) {
+    const stream = await openMicrophone();
+    if (generation.current !== mine) {
       stream.getTracks().forEach((t) => t.stop());
       return null;
     }
@@ -198,11 +224,7 @@ export function useVoiceInput(
   const startServer = async () => {
     const stream = await microphone();
     if (!stream) return;
-    const mine = generation.current;
-    record(stream, (blob) => {
-      if (generation.current === mine) void upload(blob);
-    });
-    startTimer();
+    record(stream, (blob) => void upload(blob));
   };
 
   /** The stream is over one way or the other: once the recording is complete too, finish. */
@@ -211,7 +233,7 @@ export function useVoiceInput(
     live.current = null;
     closeLive(s);
     if (s.state === "failed" && s.blob) void upload(s.blob, s.text);
-    else setTranscribing(false);
+    else transition("idle");
   };
 
   const startLive = async () => {
@@ -234,28 +256,27 @@ export function useVoiceInput(
     // Loaded while the microphone is being opened, so that capturing starts with the first word.
     const worklet = ctx.resume().then(() => ctx.audioWorklet.addModule("/pcm-worklet.js"));
     worklet.catch(() => undefined);
-    const stream = await microphone();
-    if (!stream) {
-      void ctx.close();
-      return;
-    }
-    const opened = performance.now();
     const s: LiveSession = { ws: null, ctx, state: "streaming", text: "", late: true, blob: null, stopped: false, timer: null };
     live.current = s;
-    record(stream, (blob) => {
+    const stream = await microphone();
+    if (!stream) return;
+    const opened = performance.now();
+    const releasePcmWait = record(stream, (blob) => {
       s.blob = blob;
       settleLive(s);
-    });
-    startTimer();
+    }, true);
     const fail = () => {
       if (s.state !== "streaming") return;
       s.state = "failed";
       closeLive(s);
+      releasePcmWait();
       settleLive(s);
     };
+    // A stalled worklet must not block a working MediaRecorder indefinitely.
+    s.timer = window.setTimeout(fail, 5000);
     try {
       await worklet;
-      if (live.current !== s || s.stopped) return fail();
+      if (live.current !== s || s.stopped || s.state !== "streaming") return;
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${proto}//${window.location.host}/ws/transcribe`);
       ws.binaryType = "arraybuffer";
@@ -267,15 +288,19 @@ export function useVoiceInput(
       let first = true;
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
         if (s.stopped || s.state !== "streaming") return;
-        if (first) {
-          first = false;
-          s.late = performance.now() - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
-        }
+        if (!e.data.byteLength) return;
         if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
         else {
           queuedBytes += e.data.byteLength;
           if (queuedBytes > LIVE_QUEUE_BYTES) return fail();
           queue.push(e.data);
+        }
+        if (first) {
+          first = false;
+          if (s.timer !== null) window.clearTimeout(s.timer);
+          s.timer = null;
+          s.late = performance.now() - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
+          releasePcmWait();
         }
       };
       // Through a silent gain to the output, so that the graph is pulled and the worklet runs.
@@ -322,7 +347,6 @@ export function useVoiceInput(
 
   const stopLive = (s: LiveSession) => {
     s.stopped = true;
-    setTranscribing(true);
     void s.ctx?.suspend().catch(() => undefined);
     if (s.state === "streaming" && s.late) s.state = "failed";   // the recording has the whole of it
     if (s.state === "streaming") {
@@ -338,12 +362,15 @@ export function useVoiceInput(
 
   const startBrowser = () => {
     const Ctor = speechCtor();
-    if (!Ctor) return;
+    if (!Ctor) return transition("idle");
     const r = new Ctor();
     const mine = generation.current;
     r.lang = navigator.language?.startsWith("zh") ? "zh-CN" : navigator.language || "zh-CN";
     r.continuous = true;
     r.interimResults = true;
+    r.onaudiostart = () => {
+      if (recognition.current === r && currentPhase.current === "starting") transition("recording");
+    };
     r.onresult = (ev) => {
       if (generation.current !== mine) return;
       let finalText = "";
@@ -357,21 +384,22 @@ export function useVoiceInput(
       else if (interim) onTextRef.current(interim, true);
     };
     r.onerror = (ev) => {
+      if (generation.current !== mine) return;
       if (ev.error !== "aborted" && ev.error !== "no-speech") toast(SPEECH_ERRORS[ev.error] ?? "语音识别出错", "error");
+      if (recognition.current === r) cancel();
     };
     r.onend = () => {
-      setRecording(false);
-      stopTimer();
+      if (recognition.current !== r) return;
+      recognition.current = null;
+      transition("idle");
     };
     recognition.current = r;
     r.start();
-    startTimer();
   };
 
   const toggle = useCallback(async () => {
-    if (recording) {
-      stopTimer();
-      setRecording(false);
+    if (currentPhase.current === "recording") {
+      transition(recorder.current ? "transcribing" : "idle");
       if (live.current) stopLive(live.current);
       recorder.current?.stop();
       recorder.current = null;
@@ -379,29 +407,24 @@ export function useVoiceInput(
       recognition.current = null;
       return;
     }
-    if (starting.current) return;
-    starting.current = true;
+    if (currentPhase.current !== "idle" || mode === "none") return;
+    const mine = ++generation.current;
+    transition("starting");
+    startupTimeout.current = window.setTimeout(() => failed(mine), 30_000);
     try {
       if (mode === "live") await startLive();
       else if (mode === "server") await startServer();
       else if (mode === "browser") startBrowser();
-    } finally {
-      starting.current = false;
+    } catch {
+      failed(mine);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording, mode]);
+  }, [mode]);
 
-  const cancel = useCallback(() => {
-    generation.current++;
-    stopTimer();
-    setRecording(false);
-    setTranscribing(false);
-    discardLive();
-    recorder.current?.stop();   // releases the microphone; its recording is dropped
-    recorder.current = null;
-    recognition.current?.stop();
-    recognition.current = null;
-  }, []);
-
-  return { available: mode !== "none", recording, transcribing, elapsed, toggle, cancel };
+  return {
+    available: mode !== "none",
+    recording: phase === "recording",
+    busy: phase === "starting" || phase === "transcribing",
+    phase, elapsed, toggle, cancel,
+  };
 }

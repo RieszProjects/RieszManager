@@ -538,6 +538,7 @@
 .rz-send.MuiIconButton-root:hover { background: var(--amber-strong); }
 .rz-send.MuiIconButton-root.Mui-disabled { background: var(--bg4); color: var(--text4); }
 .rz-send.stop.MuiIconButton-root { background: var(--bg4); color: var(--text); border: 1px solid var(--line); }
+.rz-mic-busy { color: var(--text2); }
 .rz-mic-on.MuiIconButton-root { color: var(--amber); background: rgba(198, 150, 107, 0.12); }
 .rz-mic-on svg { animation: rz-pulse 1.2s ease-in-out infinite; }
 .rz-mic-time { font-size: 11px; margin-left: 4px; font-family: var(--font-mono); }
