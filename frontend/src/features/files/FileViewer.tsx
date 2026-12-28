@@ -49,7 +49,9 @@ export function FileViewer() {
   const isHtml = info?.kind === "text" && Boolean(pageUrl);
   // By name as well: a runner older than the "audio" kind reports these files as binary.
   const isAudio = info?.kind === "audio" || (info?.kind === "binary" && AUDIO_NAME.test(info.name));
-  const previewable = isMarkdown || isHtml;
+  const isSvg = info?.mime === "image/svg+xml" || /\.svg$/i.test(info?.name ?? "");
+  const previewable = isMarkdown || isHtml || isSvg;
+  const showImage = info?.kind === "image" || (isSvg && preview);
 
   return (
     <Dialog open={Boolean(target)} onClose={close} fullScreen={isMobile} maxWidth={false}
@@ -89,14 +91,14 @@ export function FileViewer() {
           <div className="rz-fileviewer-body">
             {error && <div className="rz-center dim">{error}</div>}
             {!info && !error && <div className="rz-center"><LoaderCircle className="spin" size={20} /></div>}
-            {info?.kind === "text" && (isHtml && preview && pageUrl ? (
+            {info?.kind === "text" && !showImage && (isHtml && preview && pageUrl ? (
               <iframe className="rz-fileviewer-page" src={pageUrl} sandbox={PREVIEW_SANDBOX} title={info.name} referrerPolicy="no-referrer" />
             ) : isMarkdown && preview ? (
               <div className="rz-fileviewer-md"><Markdown text={info.content ?? ""} /></div>
             ) : (
               <CodeBlock code={info.content ?? ""} language={info.language} lineNumbers wrap={wrap} />
             ))}
-            {info?.kind === "image" && (
+            {info && showImage && (
               <div className="rz-fileviewer-image"><img src={fileRawUrl(target.project, target.path, false, info.mtime)} alt={info.name} /></div>
             )}
             {info?.kind === "pdf" && <iframe className="rz-fileviewer-pdf" src={fileRawUrl(target.project, target.path, false, info.mtime)} title={info.name} />}
@@ -105,7 +107,7 @@ export function FileViewer() {
                 <audio key={`${target.project}:${target.path}:${info.mtime}`} controls preload="metadata" src={fileRawUrl(target.project, target.path, false, info.mtime)} />
               </div>
             )}
-            {info?.kind === "binary" && !isAudio && (
+            {info?.kind === "binary" && !isAudio && !showImage && (
               <div className="rz-center dim">二进制文件，无法预览。<a href={fileRawUrl(target.project, target.path, true, info.mtime)}>下载</a></div>
             )}
           </div>

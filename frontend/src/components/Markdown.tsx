@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { Check, Copy } from "lucide-react";
-import { api } from "@/api/client";
+import { api, readPreviewUrl } from "@/api/client";
 import { copyText } from "@/lib/clipboard";
 import { toast, useUi, type FileTarget } from "@/store/ui";
 import { prepareMath } from "@/lib/mathDelimiters";
@@ -54,12 +54,15 @@ function safeDecode(s: string): string {
   }
 }
 
-/** Links to local files survive (react-markdown drops unknown protocols); FileLink opens them. */
-function keepFileLinks(url: string): string {
-  return url.startsWith("file://") ? url : defaultUrlTransform(url);
+function isFileLink(url: string) {
+  return url.startsWith("file://") || url.startsWith("sandbox:/");
 }
 
-/** A link to a local file (file:///...) in a reply: opened in the web app's file viewer (runner: open_file). */
+function keepFileLinks(url: string): string {
+  return isFileLink(url) ? url : defaultUrlTransform(url);
+}
+
+/** Only the runner resolves local links. Never hand a sandbox: URL to the browser. */
 function FileLink({ href, children }: { href: string; children: ReactNode }) {
   // The conversation the link is shown in (a subagent opened over another page included); else the open session.
   const shownIn = useSessionContext().sessionId;
@@ -69,20 +72,38 @@ function FileLink({ href, children }: { href: string; children: ReactNode }) {
     const sessionId = shownIn || (route.view === "session" ? route.sessionId : null);
     if (!sessionId) return;
     api<FileTarget>(`sessions/${sessionId}/open-file`, { body: { path: href } })
-      .then((target) => useUi.getState().openFile(target))
+      .then((target) => {
+        if (useUi.getState().route === route) useUi.getState().openFile(target);
+      })
       .catch((err: Error) => toast(err.message, "error"));
   };
   return (
-    <a href={href} onClick={onClick} title={safeDecode(href.replace(/^file:\/\//, ""))}>
+    <a href={href.startsWith("sandbox:") ? "#" : href} onClick={onClick} title={safeDecode(href.replace(/^(file:\/\/|sandbox:)/, ""))}>
       {children}
     </a>
   );
 }
 
+function LocalImage({ src, alt }: { src: string; alt?: string }) {
+  const { sessionId } = useSessionContext();
+  const [failed, setFailed] = useState(false);
+  const label = alt || safeDecode(src.split("/").pop() || "图片");
+  return (
+    <FileLink href={src}>
+      {sessionId && !failed
+        ? <img className="rz-local-image" src={readPreviewUrl(sessionId, src)} alt={label} loading="lazy" onError={() => setFailed(true)} />
+        : label}
+    </FileLink>
+  );
+}
+
 const components: Components = {
   pre: Pre,
+  img: ({ src, alt, title }) => typeof src === "string" && isFileLink(src)
+    ? <LocalImage key={src} src={src} alt={alt} />
+    : <img src={src || undefined} alt={alt} title={title} />,
   a: ({ href, children }) =>
-    href?.startsWith("file://") ? (
+    href && isFileLink(href) ? (
       <FileLink href={href}>{children}</FileLink>
     ) : (
       <a href={href} target="_blank" rel="noopener noreferrer">

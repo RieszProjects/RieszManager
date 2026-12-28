@@ -50,12 +50,13 @@ CLIENT_INFO = {"name": "riesz-manager", "title": "Riesz Manager", "version": "1"
 # Codex's catalog lists GPT-6.3 Astra's window as 272,000 (the pricing tier); the API takes 1.05M. 400k is the
 # practical setting: past the 272k tier where rates double, short of where long-context recall falls off.
 # app-server takes no per-turn window, so it is passed as a `-c` override when the process starts.
-CONTEXT_WINDOWS = {"gpt-6.3-astra": 400000}
+DEFAULT_MODEL = "gpt-6.3-astra"
+CONTEXT_WINDOWS = {DEFAULT_MODEL: 400000}
 
 
 def context_window_args(model: str | None) -> list[str]:
     """`-c model_context_window=...` for a model whose window we raise (None: Codex's default, GPT-6.3 Astra)."""
-    window = CONTEXT_WINDOWS.get(model or "gpt-6.3-astra")
+    window = CONTEXT_WINDOWS.get(model or DEFAULT_MODEL)
     return ["-c", f"model_context_window={window}"] if window else []
 
 MODES = [
@@ -185,7 +186,7 @@ def plan_item(key: str, plan: list[dict[str, Any]], explanation: str | None) -> 
     return assistant_item(key, [block])
 
 
-def codex_compact_at(window: Any) -> int | None:
+def codex_compact_at(window: Any, *, reported: bool = True) -> int | None:
     """Where Codex compacts a thread on its own, from the window it reports.
 
     It reports the model's context window times its usable share (`effective_context_window_percent`, 95 unless the
@@ -194,7 +195,7 @@ def codex_compact_at(window: Any) -> int | None:
     share the point is 90/95 of the reported window: 258.4k reported for a 272k model, compaction at 244.8k."""
     if not isinstance(window, (int, float)) or window <= 0:
         return None
-    return int(window * 90 / 95)
+    return int(window * 90 / (95 if reported else 100))
 
 
 class CodexDriver(Driver):

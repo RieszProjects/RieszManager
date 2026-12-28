@@ -5,10 +5,12 @@ from __future__ import annotations
 import mimetypes
 import os
 import subprocess
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
 HIDDEN_NAMES = {".git"}
+SANDBOX_OUTPUT = Path("/mnt/data")
 HEAVY_DIRS = {"node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", "target"}
 
 LANGUAGE_BY_EXT = {
@@ -116,6 +118,38 @@ def mime_type(path: Path) -> str | None:
     return AUDIO_TYPES.get(ext) or EXTRA_MIME_TYPES.get(ext) or mimetypes.guess_type(path.name)[0]
 
 
+def linked_path(raw: str) -> Path | None:
+    """Decode local Markdown destinations once, before testing the normal file access rules."""
+    sandbox = raw.startswith("sandbox:")
+    if raw.startswith(("file://", "sandbox:")):
+        try:
+            url = urllib.parse.urlsplit(raw)
+        except ValueError:
+            return None
+        if url.netloc and url.scheme == "sandbox":
+            return None
+        raw = urllib.parse.unquote(url.path)
+    if not raw.startswith("/") or "\x00" in raw or (sandbox and ".." in Path(raw).parts):
+        return None
+    return Path(os.path.realpath(raw))
+
+
+def linked_output(items: list[dict[str, Any]], path: Path) -> bool:
+    """The shared sandbox output directory is not a session root. Only expose files linked in its replies."""
+    if SANDBOX_OUTPUT not in path.parents or is_sensitive_path(path):
+        return False
+    dest = f"sandbox:{path}"
+    for item in reversed(items):
+        if item.get("kind") != "assistant":
+            continue
+        for block in item.get("blocks", []):
+            if block.get("type") == "text" and "sandbox:" in block.get("text", ""):
+                text = urllib.parse.unquote(block["text"])
+                if f"]({dest})" in text or f"<{dest}>" in text:
+                    return True
+    return False
+
+
 def is_sensitive_path(path: Path) -> bool:
     """True when `path` looks like credentials, keys, git internals, or system files."""
     s = str(path)
@@ -158,7 +192,7 @@ def describe_file(root: Path, rel: str, max_bytes: int) -> dict[str, Any]:
     if audio_type(path):
         info.update(kind="audio", mime=audio_type(path))
         return info
-    if mime and (mime.startswith("image/") or mime in ("application/pdf",)) and not path.suffix == ".svg":
+    if mime and (mime.startswith("image/") or mime == "application/pdf") and mime != "image/svg+xml":
         info["kind"] = "image" if mime.startswith("image/") else "pdf"
         return info
     with path.open("rb") as fh:

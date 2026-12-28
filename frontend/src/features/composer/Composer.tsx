@@ -693,7 +693,9 @@ export function Composer({
           {!isMobile && chips}
           <div className="rz-spacer" />
           {rightNote}
-          {!readOnly && sessionId && <ContextMeter sessionId={sessionId} model={state?.model} hosted={hosted} live={other ? state?.context ?? null : undefined} />}
+          {!readOnly && sessionId && (state || knownHarness) && (
+            <ContextMeter sessionId={sessionId} model={state?.model} hosted={hosted} live={other ? state?.context ?? null : undefined} />
+          )}
           {!readOnly && voice.available && (
             <Tooltip title={voice.busy ? "" : voiceLabel} placement="left">
               <IconButton size="small" className={voice.recording ? "rz-mic-on" : ""} onClick={() => void voice.toggle()}

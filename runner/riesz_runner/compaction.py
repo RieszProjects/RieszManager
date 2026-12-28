@@ -10,6 +10,24 @@ UNITS = {"claude": ("tokens",), "codex": ("tokens",), "antigravity": ("%", "toke
          "gemini": ("%",), "dsh": ("%",)}
 
 
+def defaults(agy_model: str, claude: dict[str, int] | None = None) -> dict[str, dict]:
+    """Settings references for the default models. Never pass these to the CLIs as overrides."""
+    from .drivers.codex import CONTEXT_WINDOWS, DEFAULT_MODEL, codex_compact_at
+
+    codex = codex_compact_at(CONTEXT_WINDOWS[DEFAULT_MODEL], reported=False)
+    # Gemini CLI DEFAULT_COMPRESSION_THRESHOLD and dsh-compaction-basic DEFAULT_THRESHOLD_RATIO.
+    result = {"gemini": {"value": "50%"}, "dsh": {"value": "80%"},
+              "codex": {"value": str(codex), "cap": codex}}
+    if claude and claude["autocompactBuffer"] > 0:
+        limit = claude["maxTokens"] - claude["autocompactBuffer"]
+        result["claude"] = {"value": str(limit), "cap": limit}
+    # ACP reports the full window, not the server's auto-compact point. Only use a
+    # reference verified with /context for this model, never infer one from other models.
+    if agy_model == "gemini-4-carbon-high":
+        result["antigravity"] = {"value": "512000", "window": 1048576, "estimate": True}
+    return result
+
+
 def validate(harness: str, value: str) -> None:
     if not isinstance(harness, str) or harness not in UNITS or not isinstance(value, str):
         raise ValueError("无效的工具或阈值")

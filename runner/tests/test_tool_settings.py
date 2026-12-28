@@ -163,6 +163,9 @@ class ToolSettingsApiTest(unittest.IsolatedAsyncioTestCase):
             return limits
 
         self.app[HUB].context_limits.get = probe
+        settings = await (await self.client.get(url + "?probe=claude", headers=AUTH)).json()
+        self.assertEqual(settings["defaults"]["claude"], {"value": "167000", "cap": 167000})
+        self.assertEqual(settings["values"], {"claude": "120000"})
         meter = "/v1/sessions/00000000-0000-4000-8000-000000000001/context-limits?model=test"
         result = await self.client.get(meter, headers=AUTH)
         self.assertEqual((await result.json())["maxTokens"], 153000)

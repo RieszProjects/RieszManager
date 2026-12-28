@@ -648,14 +648,22 @@ async def list_tools(request: web.Request) -> web.Response:
 
 async def compaction_settings(request: web.Request) -> web.Response:
     folder = request.app[CFG].state_dir
+    limits = None
     if request.method == "GET":
+        # The first Claude CLI probe can be slow. Keep reading and saving overrides independent of it.
+        if request.query.get("probe") == "claude":
+            try:
+                limits = await request.app[LIMITS].get(None)
+            except Exception:
+                log.info("Claude default compaction threshold unavailable", exc_info=True)
         values = compaction.read(folder)
     else:
         try:
             values = compaction.update(folder, await _body(request))
         except ValueError as exc:
             return _err(400, str(exc))
-    return _json({"values": values, "units": compaction.UNITS})
+    return _json({"values": values, "units": compaction.UNITS,
+                  "defaults": compaction.defaults(request.app[CFG].agy_default_model, limits)})
 
 
 async def manage_tools_get(request: web.Request) -> web.Response:
@@ -916,31 +924,37 @@ async def session_shared(request: web.Request) -> web.Response:
     return _json({"files": out, "history": history})
 
 
+async def _sandbox_output(hub: Hub, sid: str, raw: str, path: Path) -> bool:
+    if not raw.startswith("sandbox:") or files_mod.SANDBOX_OUTPUT not in path.parents:
+        return False
+    return await asyncio.to_thread(lambda: files_mod.linked_output(hub.harnesses.items(sid), path))
+
+
 async def session_read_preview(request: web.Request) -> web.StreamResponse:
     """Stream an image or audio file an agent read (Read tool) for inline preview in the web app."""
     hub = request.app[HUB]
     sid = _session_id(request)
     raw = request.query.get("path", "")
-    if raw.startswith("file://"):
-        raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
-    if not raw.startswith("/"):
+    path = files_mod.linked_path(raw)
+    if path is None:
         return _err(400, "an absolute path is needed")
-    path = Path(os.path.realpath(raw))
     if not path.is_file():
         return _err(404, "not found")
     if files_mod.is_sensitive_path(path):
         return _err(403, "forbidden")
     mime = files_mod.mime_type(path) or ""
-    if not ((mime.startswith("image/") and mime != "image/svg+xml") or mime.startswith("audio/")):
+    if not mime.startswith(("image/", "audio/")) or (mime == "image/svg+xml" and not raw.startswith("sandbox:")):
         return _err(415, "unsupported preview type")
     ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
     allowed_roots = [ws_root, *_session_artifact_roots(hub, sid)]
     for s in _handoff_chain(hub, sid):
         with contextlib.suppress(shares_mod.ShareError):
             allowed_roots.append(Path(os.path.realpath(hub.shares.root(s))))
-    if not hub.cfg.allow_external_files and not any(path == r or r in path.parents for r in allowed_roots):
+    if (not hub.cfg.allow_external_files and not any(path == r or r in path.parents for r in allowed_roots)
+            and not await _sandbox_output(hub, sid, raw, path)):
         return _err(403, "forbidden")
-    return _file_response(path, {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+    return _file_response(path, {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
 
 
 async def open_file(request: web.Request) -> web.Response:
@@ -950,13 +964,13 @@ async def open_file(request: web.Request) -> web.Response:
     hub = request.app[HUB]
     sid = _session_id(request)
     raw = str((await _body(request)).get("path") or "")
-    if raw.startswith("file://"):
-        raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
-    if not raw.startswith("/"):
+    path = files_mod.linked_path(raw)
+    if path is None:
         return _err(400, "an absolute path is needed")
-    path = Path(os.path.realpath(raw))
     if not path.is_file():
-        return _err(404, "文件不存在")
+        return _err(404, "文件不存在，请让助手用 send_file 重发" if raw.startswith("sandbox:") else "文件不存在")
+    if raw.startswith("sandbox:") and files_mod.is_sensitive_path(path):
+        return _err(403, "无法打开敏感文件")
     ws_root = Path(os.path.realpath(hub.cfg.workspace_root))
     try:
         rel = path.relative_to(ws_root)
@@ -965,10 +979,15 @@ async def open_file(request: web.Request) -> web.Response:
         return _json({"project": ROOT_ID, "path": rel.parts[0]})
     except ValueError:
         pass
-    for folder in _session_artifact_roots(hub, sid):
-        if folder in path.parents and not files_mod.is_sensitive_path(path):
+    if not files_mod.is_sensitive_path(path) and (
+        any(folder in path.parents for folder in _session_artifact_roots(hub, sid))
+        or await _sandbox_output(hub, sid, raw, path)
+    ):
+        try:
             entry = hub.shares.share(sid, str(path))
-            return _json({"project": entry["project"], "path": entry["ref"]})
+        except shares_mod.ShareError as exc:
+            return _err(400, str(exc))
+        return _json({"project": entry["project"], "path": entry["ref"]})
     if hub.cfg.allow_external_files and not files_mod.is_sensitive_path(path):
         return _json({"project": hub.projects.project_id_for(str(path.parent)), "path": path.name})
     return _err(403, "这个文件不在工作区里，网页打不开；可以让它用 send_file 把文件发给你")

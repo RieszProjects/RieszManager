@@ -34,6 +34,17 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(compaction.claude_window("120000", limits), 153000)
         self.assertEqual(compaction.claude_window("280000", limits), 200000)
 
+    def test_references_distinguish_defaults_from_window_size(self):
+        refs = compaction.defaults("gemini-4-carbon-high")
+        self.assertEqual(refs["codex"], {"value": "360000", "cap": 360000})
+        self.assertEqual(refs["antigravity"]["value"], "512000")
+        self.assertEqual(compaction.threshold("50%", refs["antigravity"]["window"]), 524288)
+        self.assertEqual(refs["gemini"]["value"], "50%")
+        self.assertEqual(refs["dsh"]["value"], "80%")
+        self.assertNotIn("antigravity", compaction.defaults("unknown-model"))
+        self.assertNotIn("claude", refs)
+        self.assertEqual(compaction.read(self.folder), {})
+
     def test_gemini_and_dsh_overrides_do_not_replace_defaults(self):
         default = Path(settings_file(self.folder))
         custom = Path(settings_file(self.folder, "65%"))

@@ -16,6 +16,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 from aiohttp import web
@@ -294,6 +295,33 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         res = await self.api("POST", f"sessions/{me}/open-file", {"path": f"file://{art}/{me}/plan.md"})
         self.assertEqual(res["project"], f"@shared/{me}")
         self.assertEqual((await self.api("GET", f"files/content?project=@shared/{me}&path={res['path']}"))["file"]["content"], "计划")
+
+    async def test_sandbox_links_require_session_output_and_stay_in_bounds(self):
+        with tempfile.TemporaryDirectory() as folder, patch("riesz_runner.files.SANDBOX_OUTPUT", Path(folder)):
+            path = Path(folder) / "drawing 1.svg"
+            path.write_text("<svg/>")
+            link = "sandbox:" + str(path).replace(" ", "%20")
+            symlink = Path(folder) / "alias.svg"
+            outside = Path(folder).with_suffix(".svg")
+            self.addCleanup(outside.unlink, missing_ok=True)
+            outside.write_text("private")
+            symlink.symlink_to(outside)
+            me = await self.session(f"![preview]({link}) [alias](sandbox:{symlink})")
+            other = await self.session("unrelated")
+            headers = {"Authorization": f"Bearer {TOKEN}"}
+            base = f"http://runner/v1/sessions/{me}"
+            async with self.http.get(base + "/read-preview", params={"path": link}, headers=headers) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(await resp.read(), b"<svg/>")
+            result = await self.api("POST", f"sessions/{me}/open-file", {"path": link})
+            self.assertEqual(result["project"], "@shared/" + me)
+            self.assertEqual((self.app[HUB].shares.root(me) / result["path"]).read_text(), "<svg/>")
+            for sid, url, status in [(other, link, 403), (me, "sandbox:" + str(symlink), 403),
+                                     (me, "sandbox:" + folder + "/../outside.svg", 400),
+                                     (me, link + "%00", 400), (me, "sandbox://example.com/file", 400)]:
+                async with self.http.post(f"http://runner/v1/sessions/{sid}/open-file",
+                                          json={"path": url}, headers=headers) as resp:
+                    self.assertEqual(resp.status, status, url)
 
     async def test_subagents(self):
         hub = self.app[HUB]

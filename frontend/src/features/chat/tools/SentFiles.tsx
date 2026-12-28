@@ -241,7 +241,7 @@ export function SentFiles({ tool }: { tool: ToolBlock }) {
       {shown.map((f, idx) => {
         const version = f.v ?? f.ts;
         const key = `${f.ref}:${version ?? idx}`;
-        return f.mime?.startsWith("image/") && f.mime !== "image/svg+xml" ? (
+        return f.mime?.startsWith("image/") ? (
           <button key={key} type="button" className="rz-sent-image" title={f.name}
             onClick={() => openFile({ project: f.project, path: f.ref })}>
             <img src={fileRawUrl(f.project, f.ref, false, version)} alt={f.name} loading="lazy" />

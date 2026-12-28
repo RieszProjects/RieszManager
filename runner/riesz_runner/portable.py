@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compaction, handoff
-from .drivers.codex import CONTEXT_WINDOWS
+from .drivers.codex import CONTEXT_WINDOWS, DEFAULT_MODEL, codex_compact_at
 from .process import ClaudeProcess, ControlError
 from .routes import ClaudeSetup
 
@@ -45,8 +45,8 @@ async def capacity(hub: Any, target: str, api: str | None, model: str | None) ->
         except Exception:
             log.info("No Claude window for handoff; using conservative fallback")
     elif target == "codex" and api in (None, "openai:subscription", "openai:key"):
-        window = CONTEXT_WINDOWS.get(model or "gpt-6.3-astra", 0)
-        ceiling = window * 90 // 100
+        window = CONTEXT_WINDOWS.get(model or DEFAULT_MODEL, 0)
+        ceiling = codex_compact_at(window, reported=False) or 0
     if not window and hasattr(hub.harnesses, "models") and target != "claude":
         try:
             models = await asyncio.wait_for(hub.harnesses.models(harness=target, route=api), 12)

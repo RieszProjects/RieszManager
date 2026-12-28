@@ -83,7 +83,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
         "files",
         "发送文件",
         "把图片、PDF、表格或任意文件直接发送到用户的对话里展示或下载",
-        "用 send_file 把文件发给用户（直接显示在对话里）",
+        "交付文件时调用 send_file（直接显示在对话里），不要只发 sandbox: 链接或本地路径",
     ),
     ToolGroup(
         "compact", "压缩上下文", "空闲后压缩当前会话",
@@ -1536,7 +1536,7 @@ TOOLS: list[Tool] = [
          subagent_send, required=("agent_id", "message"), group="subagents", label="向子代理发消息"),
     Tool("send_file",
          "把文件发给用户：图片、PDF、文档、表格、任何文件都行，会显示在用户的对话里（图片直接显示，其他文件可以点开查看或下载）。"
-         "想让用户看一个文件时用它，不要只在回复里写路径或 file:// 链接。",
+         "交付文件时用它保留副本，不要只在回复里写路径、sandbox: 或 file:// 链接。",
          {"path": {"type": "string", "description": "文件路径（相对路径按你的工作目录算）"},
           "paths": {"type": "array", "items": {"type": "string"}, "description": "一次发多个文件时用"},
           "caption": {"type": "string", "description": "附一句说明（可选）"}},
