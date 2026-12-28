@@ -8,8 +8,10 @@ exits. Results are cached per working directory.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import shutil
 import time
 from typing import Any
 
@@ -19,26 +21,39 @@ from .process import ClaudeProcess
 CACHE_SECONDS = 600
 
 
+def claude_bin_stamp(claude_bin: str) -> str:
+    """Cache key suffix tracking the resolved binary file so `claude update` invalidates stale model probes at once."""
+    resolved = shutil.which(claude_bin) or claude_bin
+    with contextlib.suppress(OSError):
+        real = os.path.realpath(resolved)
+        return f"{real}@{os.stat(real).st_mtime_ns}"
+    return claude_bin
+
+
 class CapabilityProbe:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
-        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+
+    def _key(self, cwd: str) -> tuple[str, str]:
+        return (cwd, claude_bin_stamp(self.cfg.claude_bin))
 
     def remember(self, cwd: str, info: dict[str, Any]) -> None:
-        self._cache[cwd] = (time.time(), info)
+        self._cache[self._key(cwd)] = (time.time(), info)
 
     async def get(self, cwd: str) -> dict[str, Any]:
-        cached = self._cache.get(cwd)
+        key = self._key(cwd)
+        cached = self._cache.get(key)
         if cached and time.time() - cached[0] < CACHE_SECONDS:
             return cached[1]
-        lock = self._locks.setdefault(cwd, asyncio.Lock())
+        lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
-            cached = self._cache.get(cwd)
+            cached = self._cache.get(key)
             if cached and time.time() - cached[0] < CACHE_SECONDS:
                 return cached[1]
             info = await self._probe(cwd)
-            self._cache[cwd] = (time.time(), info)
+            self._cache[key] = (time.time(), info)
             return info
 
     async def _probe(self, cwd: str) -> dict[str, Any]:

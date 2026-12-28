@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from .config import Config
+from .probe import claude_bin_stamp
 from .process import ClaudeProcess
 
 CACHE_SECONDS = 6 * 3600
@@ -36,11 +37,11 @@ def limits_from_usage(usage: dict[str, Any]) -> dict[str, Any]:
 class ContextLimits:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
-        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
 
     async def get(self, model: str | None) -> dict[str, Any]:
-        key = model or ""
+        key = (model or "", claude_bin_stamp(self.cfg.claude_bin))
         cached = self._cache.get(key)
         if cached and time.time() - cached[0] < CACHE_SECONDS:
             return cached[1]
