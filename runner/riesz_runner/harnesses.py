@@ -240,13 +240,16 @@ class Harnesses:
         try:
             if how.startswith("method:"):
                 await getattr(driver, how[7:])(args)
-                return
-            native = how.split(":", 1)[1] if how.startswith("offered:") else how
-            if how.startswith("offered:") and native[1:] not in {c["name"] for c in driver.native_commands()}:
-                if name == "compact":
-                    return await self.hub.compact.rollover(session_id)
-                raise ControlError(f"{spec.name} does not offer {native} in this session")
-            await driver.send(native + (f" {args}" if args else ""), [], message_uuid)
+            else:
+                native = how.split(":", 1)[1] if how.startswith("offered:") else how
+                if how.startswith("offered:") and native[1:] not in {c["name"] for c in driver.native_commands()}:
+                    if name == "compact":
+                        return await self.hub.compact.rollover(session_id)
+                    raise ControlError(f"{spec.name} does not offer {native} in this session")
+                await driver.send(native + (f" {args}" if args else ""), [], message_uuid)
+            rec["hadCommand"] = True
+            rec["updatedAt"] = time.time()
+            self._save()
         except (ValueError, JsonRpcError) as exc:
             raise ControlError(getattr(exc, "message", None) or str(exc)) from None
 
@@ -475,13 +478,18 @@ class Harnesses:
         return []
 
     async def set_imported(self, session_id: str, items: list[dict[str, Any]], source: str, title: str | None,
-                           pending: str | None = None) -> None:
+                           pending: str | None = None, *, compact: bool = False) -> None:
         """`pending`: history to put in front of the next message (harnesses with no history to write into)."""
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         (self.cache_dir / f"{session_id}.imported.json").write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
         rec = self.records[session_id]
         rec["handoffFrom"] = source
         rec["promptCount"] = max(rec.get("promptCount") or 0, 1)        # listed like a session with a conversation
+        if compact:
+            rec["handoffCompact"] = True
+        driver = self.drivers.get(session_id)
+        if driver is not None and driver.items.items:
+            rec["seededItemCount"] = len(driver.items.items)
         if pending:
             rec["pendingHandoff"] = pending
         if title:
@@ -1066,7 +1074,9 @@ class Harnesses:
             return True
 
     async def discard(self, session_id: str) -> None:
-        """Stop and remove a half-created session (e.g. when a handoff fails before completing)."""
+        """Stop and remove a half-created or unused handoff session."""
+        driver = self.drivers.get(session_id)
+        rec = self.records.get(session_id)
         with contextlib.suppress(Exception):
             await self.stop(session_id)
         await self._snapshots.drain(session_id)
@@ -1077,6 +1087,13 @@ class Harnesses:
         for suffix in (".json", ".imported.json", ".dsh-patch.yml"):
             with contextlib.suppress(OSError):
                 (self.cache_dir / f"{session_id}{suffix}").unlink(missing_ok=True)
+        if rec and rec.get("harness") == "dsh" and rec.get("firstPrompt") is None and not rec.get("hadCommand"):
+            dsh_driver = driver if isinstance(driver, DshDriver) else DshDriver(
+                cwd=rec.get("cwd") or "/", sink=_nowhere, session_id=session_id,
+            )
+            log_file = dsh_driver.log_path()
+            if log_file is not None and log_file.parent.name == session_id:
+                shutil.rmtree(log_file.parent, ignore_errors=True)
 
     def is_working(self, session_id: str, *, include_crons: bool = True) -> bool | None:
         """Whether a hosted non-Claude session is busy (turn, queue, prompt, tasks, or Antigravity background work); None if not running."""

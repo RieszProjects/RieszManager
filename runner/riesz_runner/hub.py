@@ -1237,19 +1237,211 @@ class Hub:
         return CLAUDE_MODE_TABLE["auto"] if mode == "bypassPermissions" and not self.cfg.allow_bypass else mode
 
     async def _cleanup_failed_handoff(self, target: str, new_id: str, cwd: str) -> None:
-        """Remove a half-created target session if handoff failed before committing."""
+        """Remove a half-created or unwound handoff session."""
         from . import handoff
         try:
             if target == "claude":
                 await self.stop_process(new_id)
+                self.hosted.pop(new_id, None)
+                was_live = self.live.pop(new_id, None) is not None
                 (handoff.claude_project_dir(self.cfg.projects_dir, cwd) / f"{new_id}.jsonl").unlink(missing_ok=True)
                 self._handoff_file(new_id).unlink(missing_ok=True)
                 self.prefs.delete(new_id)
                 self.store.refresh()
+                if was_live:
+                    await self.broadcast_global({"ev": "live", "live": self.live_list()})
             elif hasattr(self.harnesses, "discard"):
                 await self.harnesses.discard(new_id)
         except Exception:  # noqa: BLE001
             log.exception("failed to clean up aborted handoff target %s", new_id[:8])
+
+    def _session_exists(self, session_id: str | None) -> bool:
+        if not session_id:
+            return False
+        if self.harnesses.has(session_id):
+            return True
+        store = getattr(self, "store", None)
+        return store is not None and store.get(session_id) is not None
+
+    def _handoff_parent(self, session_id: str) -> str | None:
+        """Immediate predecessor of a cross-harness handoff (excluding forks and same-harness compactions)."""
+        if self.harnesses.has(session_id):
+            rec = self.harnesses.records.get(session_id) or {}
+            if rec.get("forkedFrom") or rec.get("handoffCompact"):
+                return None
+            prev = rec.get("handoffFrom")
+        else:
+            pref = self.prefs.get(session_id) or {}
+            if pref.get("handoffCompact"):
+                return None
+            prev = pref.get("handoffFrom")
+        return prev if isinstance(prev, str) and prev and prev != session_id else None
+
+    async def _is_unused_handoff(self, session_id: str) -> bool:
+        """True when `session_id` was created by handing off another session and has had zero own turns or commands."""
+        prev = self._handoff_parent(session_id)
+        if not prev or not self._session_exists(prev):
+            return False
+        cur_harness = self.harnesses.harness_of(session_id) or "claude"
+        prev_harness = self.harnesses.harness_of(prev) or "claude"
+        if cur_harness == prev_harness:
+            return False                              # same-harness rollover is compaction, never an empty bounce
+        if session_id in self._handing_off or self.session_working(session_id):
+            return False
+        if self._handoff_held.get(session_id) or (self.delivery is not None and self.delivery.held.get(session_id)):
+            return False
+        if self.harnesses.has(session_id):
+            rec = self.harnesses.records.get(session_id) or {}
+            if (rec.get("firstPrompt") is not None or rec.get("lastPrompt") is not None
+                    or rec.get("lastResult") is not None or rec.get("hadCommand")
+                    or (rec.get("promptCount") or 0) > 1):
+                return False
+            drivers = getattr(self.harnesses, "drivers", {})
+            driver = drivers.get(session_id)
+            if driver is not None and driver.items.items:
+                own = list(driver.items.items)
+            elif hasattr(self.harnesses, "_cached_items"):
+                own = await asyncio.to_thread(self.harnesses._cached_items, session_id)
+            else:
+                own = []
+            if rec.get("harness") == "dsh" and not rec.get("pendingHandoff"):
+                if "seededItemCount" in rec:
+                    return len(own) <= int(rec["seededItemCount"])
+                if any(it.get("kind") in ("compact", "command") for it in own):
+                    return False
+                imported = await asyncio.to_thread(self.harnesses._imported, session_id) if hasattr(self.harnesses, "_imported") else []
+                return len(own) <= len(imported)
+            return len(own) == 0
+        if getattr(self, "store", None) is None or self.store.get(session_id) is None:
+            return False
+        live = getattr(self, "live", {}).get(session_id)
+        if live is not None and self.get_hosted(session_id) is None:
+            if live.status == "busy" or running_commands(live.pid):
+                return False
+        view = await self.catch_up(session_id)
+        return view is not None and len(view.items) == 0
+
+    async def _unwind_unused_handoffs(self, session_id: str) -> tuple[str, list[str]]:
+        """Walk trailing 0-message handoff shells back to `(anchor_id, [oldest_shell, ..., session_id])`."""
+        cur = session_id
+        seen = {cur}
+        shells: list[str] = []
+        for _ in range(16):
+            if not await self._is_unused_handoff(cur):
+                break
+            prev = self._handoff_parent(cur)
+            if not prev or prev in seen:
+                break
+            shells.append(cur)
+            seen.add(prev)
+            cur = prev
+        shells.reverse()
+        return cur, shells
+
+    async def _transfer_session_links(self, sources: list[str], dest: str) -> None:
+        """Move session-bound state (subagents, memory, schedules, tasks, notes, local nodes) onto `dest`."""
+        for src_id in sources:
+            if not src_id or src_id == dest:
+                continue
+            self.prefs.reassign_parent(src_id, dest)
+            if hasattr(self, "subagent_watcher"):
+                self.subagent_watcher.reassign_parent(src_id, dest)
+            if hasattr(self, "memory"):
+                self.memory.move(src_id, dest)
+            src = self.prefs.get(src_id) or {}
+            if src.get("subagentOf"):
+                # A subagent moved to another harness stays its parent's subagent: replies are still
+                # called back, subagent_send still reaches it, and it is listed under the parent.
+                self.prefs.remember(dest, subagentOf=src["subagentOf"], subagentTask=src.get("subagentTask"),
+                                    startedBy=src.get("startedBy"), browser=src.get("browser"))
+            await self.auto_resume.taken_over(src_id)
+            await self.quota_fallback.on_manual_api_change(src_id, "handoff")
+            if hasattr(self, "schedules"):
+                await self.schedules.reassign(src_id, dest)
+            if hasattr(self, "task_status"):
+                await self.task_status.reassign(src_id, dest)
+            if hasattr(self, "notes"):
+                await self.notes.reassign(src_id, dest)
+            if hasattr(self, "nodes"):
+                await self.nodes.reassign(src_id, dest)
+
+    async def _restore_anchor_session(
+        self,
+        anchor_id: str,
+        unused_chain: list[str],
+        *,
+        tip_summary: dict[str, Any],
+        anchor_summary: dict[str, Any],
+        api: str | None,
+        model: str | None,
+        requested_mode: str | None,
+    ) -> str:
+        """Switch straight back to `anchor_id` and discard trailing 0-message handoff shells."""
+        cwd = anchor_summary.get("cwd") or ""
+        tip_custom = tip_summary.get("customTitle")
+        anchor_default_title = (anchor_summary.get("customTitle") or anchor_summary.get("title")
+                                or anchor_summary.get("firstPrompt"))
+        renamed_on_shell = tip_custom if (tip_custom and tip_custom != anchor_default_title) else None
+        want_keep_alive = bool(tip_summary.get("keepAlive"))
+
+        if self.harnesses.has(anchor_id):
+            rec = self.harnesses.records[anchor_id]
+            rec.pop("handedOffTo", None)
+            if renamed_on_shell:
+                rec["customTitle"] = renamed_on_shell
+            self.harnesses._save()
+            if api is not None and hasattr(self.harnesses, "set_api"):
+                await self.harnesses.set_api(anchor_id, api, model=model)
+            else:
+                drivers = getattr(self.harnesses, "drivers", {})
+                driver = drivers.get(anchor_id)
+                running = driver is not None and driver.alive
+                if model is not None:
+                    if running and hasattr(self.harnesses, "set"):
+                        await self.harnesses.set(anchor_id, "model", model)
+                    else:
+                        rec["model"] = model
+                if requested_mode is not None:
+                    if running and hasattr(self.harnesses, "set"):
+                        await self.harnesses.set(anchor_id, "mode", requested_mode)
+                    else:
+                        rec["mode"] = requested_mode
+            rec["keepAlive"] = want_keep_alive
+            self.harnesses._save()
+            if want_keep_alive and hasattr(self.harnesses, "ensure"):
+                try:
+                    await self.harnesses.ensure(anchor_id)
+                except ControlError:
+                    log.info("keep-alive: could not start restored session %s immediately", anchor_id[:8])
+        else:
+            self.prefs.forget(anchor_id, "handedOffTo")
+            if renamed_on_shell:
+                await self.rename(anchor_id, renamed_on_shell)
+            if api is not None:
+                await self.set_api(anchor_id, api, model=model)
+            elif model is not None:
+                route = (self.prefs.get(anchor_id) or {}).get("api") or "anthropic:subscription"
+                if _model_compatible(route, model):
+                    self.prefs.remember(anchor_id, restoreModel=model)
+            if requested_mode is not None:
+                self.prefs.remember(anchor_id, permissionMode=requested_mode)
+            self.prefs.set_keep_alive(anchor_id, want_keep_alive)
+            if want_keep_alive:
+                try:
+                    await self.ensure_process(anchor_id)
+                except ControlError:
+                    log.info("keep-alive: could not start restored session %s immediately", anchor_id[:8])
+
+        await self._transfer_session_links(unused_chain, anchor_id)
+        for uid in unused_chain:
+            u_harness = self.harnesses.harness_of(uid) or "claude"
+            u_cwd = (self.session_summary(uid) or {}).get("cwd") or cwd
+            await self._cleanup_failed_handoff(u_harness, uid, u_cwd)
+        log.info("restored session %s (%s), discarding %d unused handoff shell(s)",
+                 anchor_id[:8], anchor_summary.get("harness") or "claude", len(unused_chain))
+        await self.broadcast_global({"ev": "sessions", "sessions": [self.session_summary(anchor_id)],
+                                     "removed": unused_chain})
+        return anchor_id
 
     async def handoff(self, session_id: str, target: str, *, api: str | None = None, model: str | None = None,
                       mode: str | None = None, fork: bool = False, compact: bool = False) -> str:
@@ -1258,35 +1450,61 @@ class Hub:
         from . import handoff
         if target not in handoff.TARGETS:
             raise ControlError(f"a conversation cannot be moved to {target}")
-        summary = self.session_summary(session_id)
-        source = summary.get("harness") or "claude"
-        if source == target and not fork and not compact:
+        tip_summary = self.session_summary(session_id)
+        tip_source = tip_summary.get("harness") or "claude"
+        if tip_source == target and not fork and not compact:
             raise ControlError("the session already runs there")
-        if mode is None:                                  # the nearest to the mode it had (modes.py tables)
-            mode = self._closest_mode(target, self._mode_tier(session_id, summary))
+
+        requested_mode = mode
+        base_id = session_id
+        unused_chain: list[str] = []
+        if not fork and not compact:
+            if session_id in self._handing_off:
+                raise ControlError("the session is already moving to another harness")
+            base_id, unused_chain = await self._unwind_unused_handoffs(session_id)
+
+        summary = self.session_summary(base_id) if base_id != session_id else tip_summary
+        source = summary.get("harness") or "claude"
         cwd = summary.get("cwd")
         if not cwd or not Path(cwd).is_dir():
             raise ControlError("the session's working directory no longer exists")
+
+        locked_ids: list[str] = []
         if not fork:
-            if session_id in self._handing_off:
-                raise ControlError("the session is already moving to another harness")
-            self._handing_off.add(session_id)
+            for lid in dict.fromkeys([base_id, *unused_chain, session_id]):
+                if lid in self._handing_off:
+                    raise ControlError("the session is already moving to another harness")
+            for lid in dict.fromkeys([base_id, *unused_chain, session_id]):
+                self._handing_off.add(lid)
+                locked_ids.append(lid)
+
         new_id: str | None = None
         committed = False
         try:
-            items = await self._source_items(session_id)
+            if unused_chain and source == target and not fork and not compact:
+                new_id = await self._restore_anchor_session(
+                    base_id, unused_chain, tip_summary=tip_summary, anchor_summary=summary,
+                    api=api, model=model, requested_mode=requested_mode,
+                )
+                committed = True
+                return new_id
+
+            if mode is None:                              # the nearest to the mode it had (modes.py tables)
+                mode = self._closest_mode(target, self._mode_tier(base_id, summary))
+
+            items = await self._source_items(base_id)
             msgs = handoff.conversation(handoff.since_last_compaction(items))
             if not msgs:
                 raise ControlError("the session has no conversation to move")
             record_dir = self.cfg.state_dir / "handoff"
             record_dir.mkdir(parents=True, exist_ok=True)
-            record = record_dir / f"{session_id}-{time.time_ns()}.md"
+            record = record_dir / f"{base_id}-{time.time_ns()}.md"
             ws_context = "" if fork else await asyncio.to_thread(
                 handoff.collect_workspace_context,
                 cwd,
                 target,
                 source=source,
-                source_session_id=session_id,
+                source_session_id=base_id,
                 projects_dir=getattr(self.cfg, "projects_dir", None),
                 workspace_root=getattr(self.cfg, "workspace_root", None),
                 claude_home=getattr(self.cfg, "claude_home", None),
@@ -1305,19 +1523,20 @@ class Hub:
             window, ceiling = await portable.capacity(self, target, api, model)
             shared = 0
             if hasattr(self, "memory"):
-                memories = self.memory.rows(session_id, cwd)
+                memories = self.memory.rows(base_id, cwd)
                 shared = min(CONTEXT_CHARS * 2, sum(portable.estimate(r["content"]) + 200 for r in memories))
             budget = portable.allowance(window, ceiling, head, shared)
             if portable.cost(msgs) > budget and source == "claude" and not fork:
-                if await self._compact_claude(session_id):
-                    items = await self._source_items(session_id)
+                if await self._compact_claude(base_id):
+                    items = await self._source_items(base_id)
                     msgs = handoff.conversation(handoff.since_last_compaction(items)) or msgs
-            msgs = await portable.pack(self, session_id, msgs, budget, record, force=compact,
-                                       summary=self.compact.checkpoints.get(session_id, "") if compact else "")
-            log.info("handoff %s -> %s: window=%s budget=%s estimated=%s", session_id[:8], target,
+            msgs = await portable.pack(self, base_id, msgs, budget, record, force=compact,
+                                       summary=self.compact.checkpoints.get(base_id, "") if compact else "")
+            log.info("handoff %s -> %s: window=%s budget=%s estimated=%s", base_id[:8], target,
                      window, budget, portable.cost(msgs))
-            title = summary.get("customTitle") or summary.get("title") or summary.get("firstPrompt")
-            shown = handoff.display_items(items, session_id, target, fork=fork)
+            tip_custom = tip_summary.get("customTitle") if unused_chain else None
+            title = tip_custom or summary.get("customTitle") or summary.get("title") or summary.get("firstPrompt")
+            shown = handoff.display_items(items, base_id, target, fork=fork)
             if compact:
                 shown[-1]["text"] = "已压缩上下文，在同一工具的新会话中继续"
 
@@ -1328,7 +1547,8 @@ class Hub:
                 await asyncio.to_thread(handoff.write_claude_transcript, self.cfg.projects_dir, cwd, records, new_id)
                 self._handoff_file(new_id).write_text(json.dumps({"items": shown}, ensure_ascii=False), encoding="utf-8")
                 self.store.refresh()
-                self.prefs.remember(new_id, api=setup.route, handoffFrom=session_id)
+                self.prefs.remember(new_id, api=setup.route, handoffFrom=base_id,
+                                    **({"handoffCompact": "true"} if compact else {}))
                 await self.ensure_process(new_id, model=model, permission_mode=mode)
             elif HARNESSES[target].handoff == "inject-responses":
                 driver = await self.harnesses.create(target, cwd, model=model, mode=mode, api=api)
@@ -1336,7 +1556,7 @@ class Hub:
                 msgs[0] = {**msgs[0], "text": head + "\n\n" + msgs[0]["text"]}
                 await driver.peer.request("thread/inject_items", {"threadId": new_id, "items": handoff.responses_items(msgs)},
                                           timeout=120)
-                await self.harnesses.set_imported(new_id, shown, session_id, title)
+                await self.harnesses.set_imported(new_id, shown, base_id, title, compact=compact)
             else:
                 driver = None
                 if HARNESSES[target].handoff == "dsh-seed":
@@ -1350,60 +1570,50 @@ class Hub:
                     driver = await self.harnesses.create(target, cwd, model=model, mode=mode, api=api)
                     pending = handoff.history_text(msgs, head)
                 new_id = str(driver.session_id)
-                await self.harnesses.set_imported(new_id, shown, session_id, title, pending=pending)
+                await self.harnesses.set_imported(new_id, shown, base_id, title, pending=pending, compact=compact)
 
             # One session for the user: the source steps aside, stops running, and points to the new one.
             if not fork:
-                was_keep_alive = False
-                if self.harnesses.has(session_id):
-                    was_keep_alive = bool(self.harnesses.records[session_id].get("keepAlive"))
-                    self.harnesses.records[session_id]["handedOffTo"] = new_id
-                    if was_keep_alive:
-                        self.harnesses.records[session_id]["keepAlive"] = False
+                was_keep_alive = bool(tip_summary.get("keepAlive"))
+                if self.harnesses.has(base_id):
+                    self.harnesses.records[base_id]["handedOffTo"] = new_id
+                    if self.harnesses.records[base_id].get("keepAlive"):
+                        self.harnesses.records[base_id]["keepAlive"] = False
                     self.harnesses._save()
-                    await self.harnesses.stop(session_id)
+                    await self.harnesses.stop(base_id)
                 else:
-                    was_keep_alive = self.prefs.keep_alive(session_id)
-                    self.prefs.remember(session_id, handedOffTo=new_id)
-                    if was_keep_alive:
-                        self.prefs.set_keep_alive(session_id, False)
-                    await self.stop_process(session_id)
+                    self.prefs.remember(base_id, handedOffTo=new_id)
+                    if self.prefs.keep_alive(base_id):
+                        self.prefs.set_keep_alive(base_id, False)
+                    await self.stop_process(base_id)
                 if was_keep_alive:
                     if self.harnesses.has(new_id):
                         self.harnesses.records[new_id]["keepAlive"] = True
                         self.harnesses._save()
                     else:
                         self.prefs.set_keep_alive(new_id, True)
-                self.prefs.reassign_parent(session_id, new_id)
-                if hasattr(self, "memory"):
-                    self.memory.move(session_id, new_id)
-                src = self.prefs.get(session_id) or {}
-                if src.get("subagentOf"):
-                    # A subagent moved to another harness stays its parent's subagent: replies are still
-                    # called back, subagent_send still reaches it, and it is listed under the parent.
-                    self.prefs.remember(new_id, subagentOf=src["subagentOf"], subagentTask=src.get("subagentTask"),
-                                        startedBy=src.get("startedBy"), browser=src.get("browser"))
-                await self.auto_resume.taken_over(session_id)
-                await self.quota_fallback.on_manual_api_change(session_id, "handoff")
-                if hasattr(self, "schedules"):
-                    await self.schedules.reassign(session_id, new_id)
-                if hasattr(self, "task_status"):
-                    await self.task_status.reassign(session_id, new_id)
+                await self._transfer_session_links([base_id, *unused_chain], new_id)
+                for uid in unused_chain:
+                    u_harness = self.harnesses.harness_of(uid) or "claude"
+                    u_cwd = (self.session_summary(uid) or {}).get("cwd") or cwd
+                    await self._cleanup_failed_handoff(u_harness, uid, u_cwd)
             committed = True
-            log.info("moved the conversation of %s (%s) to %s session %s", session_id[:8], source, target, new_id[:8])
-            await self.broadcast_global({"ev": "sessions", "sessions": [self.session_summary(new_id), self.session_summary(session_id)],
-                                         "removed": []})
+            log.info("moved the conversation of %s (%s) to %s session %s", base_id[:8], source, target, new_id[:8])
+            await self.broadcast_global({"ev": "sessions",
+                                         "sessions": [self.session_summary(new_id), self.session_summary(base_id)],
+                                         "removed": unused_chain})
         except Exception:
             if new_id is not None and not committed:
                 await self._cleanup_failed_handoff(target, new_id, cwd)
             raise
         finally:
             if not fork:
-                self._handing_off.discard(session_id)
-                held = self._handoff_held.pop(session_id, [])
-                # Sent to the source: delivery follows handedOffTo, so they reach the new session only if the
-                # move got that far, and stay with the source (which carries on) after a failed one.
-                dest = session_id
+                held: list[dict[str, Any]] = []
+                for lid in locked_ids:
+                    self._handing_off.discard(lid)
+                    held.extend(self._handoff_held.pop(lid, []))
+                # Sent during handoff: reach the final session if committed, else stay with the session the user saw.
+                dest = new_id if (committed and new_id is not None) else session_id
                 if held and self.delivery is not None:
                     for h in held:
                         try:

@@ -269,6 +269,49 @@ class NodeManager:
         owners = self._accessible_owners(session_id)
         return [live for live in self._live.values() if live.session_id in owners]
 
+    async def reassign(self, old_session_id: str, new_session_id: str) -> int:
+        """Rebind pairings, pending connections, live nodes and approvals when a session moves or unwinds."""
+        if not old_session_id or not new_session_id or old_session_id == new_session_id:
+            return 0
+        summary = self.hub.session_summary(new_session_id) or {}
+        title = str(summary.get("title") or summary.get("firstPrompt") or new_session_id[:8])[:80]
+        harness = str(summary.get("harness") or self.hub.harnesses.harness_of(new_session_id) or "claude")
+        project = str(summary.get("project") or "")
+        moved = 0
+        for pair in self._pairings.values():
+            if pair.session_id == old_session_id:
+                pair.session_id = new_session_id
+                pair.session_title = title
+                pair.harness = harness
+                pair.project = project
+                moved += 1
+        for pend in self._pending.values():
+            if pend.session_id == old_session_id:
+                pend.session_id = new_session_id
+                pend.session_title = title
+                pend.harness = harness
+                pend.project = project
+                moved += 1
+        for live in self._live.values():
+            if live.session_id == old_session_id:
+                live.session_id = new_session_id
+                live.session_title = title
+                live.harness = harness
+                live.project = project
+                for cmd in (*live.commands.values(), *live.history):
+                    if cmd.session_id == old_session_id:
+                        cmd.session_id = new_session_id
+                        cmd.session_title = title
+                moved += 1
+        for appr in self._approvals.values():
+            if appr.session_id == old_session_id:
+                appr.session_id = new_session_id
+                appr.session_title = title
+                moved += 1
+        if moved:
+            await self.broadcast()
+        return moved
+
     def _unique_name(self, session_id: str, desired: str, *, exclude_node_id: str | None = None) -> str:
         base = _clean_name(desired)
         used = {

@@ -194,3 +194,19 @@ class Notes:
             self._save()
             await self.hub.broadcast_global({"ev": "notes", "action": "clear"})
         return count
+
+    async def reassign(self, old_session_id: str, new_session_id: str) -> int:
+        """Move sticky notes bound to `old_session_id` onto `new_session_id` across handoffs."""
+        if not old_session_id or not new_session_id or old_session_id == new_session_id:
+            return 0
+        updated_notes: list[dict[str, Any]] = []
+        for nid, note in list(self._items.items()):
+            if note.get("sessionId") == old_session_id:
+                updated = {**note, "sessionId": new_session_id}
+                self._items[nid] = updated
+                updated_notes.append(updated)
+        if updated_notes:
+            self._save()
+            for note in updated_notes:
+                await self.hub.broadcast_global({"ev": "notes", "action": "update", "note": dict(note)})
+        return len(updated_notes)

@@ -861,6 +861,19 @@ class SubagentWatcher:
         parent = pref.get("subagentOf")
         return (parent if isinstance(parent, str) and parent else None), pref
 
+    def reassign_parent(self, old_parent: str, new_parent: str) -> int:
+        """Update queued subagent callbacks when their parent session moves or unwinds."""
+        if not old_parent or not new_parent or old_parent == new_parent:
+            return 0
+        moved = 0
+        for entry in self._pending.values():
+            if entry.get("parent") == old_parent:
+                entry["parent"] = new_parent
+                moved += 1
+        if moved:
+            self._save()
+        return moved
+
     def prepare_prompt(self, child: str, *, sync_wait: bool, stop_after: bool = False) -> None:
         """Register before sending a prompt to `child`, so fast completions cannot race."""
         self._known_prompted.add(child)
@@ -1029,7 +1042,8 @@ class SubagentWatcher:
             return False
         if self.hub.delivery is None or self.hub.closing or self.hub.reload_ready.is_set():
             return False
-        parent = entry["parent"]
+        current_parent, _ = self._parent_of(child)
+        parent = current_parent or entry["parent"]
         target = self.hub.final_handoff_target(parent)
         payload = f"{entry['header']}\n\n{entry['text']}" if entry.get("header") else str(entry["text"])
         prev = self._last_parent_msg.get(child)

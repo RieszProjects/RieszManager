@@ -112,9 +112,13 @@ export const useApp = create<AppStore>((set, get) => ({
       case "sessions":
         set((st) => {
           const sessions = { ...st.sessions };
+          const live = { ...st.live };
           for (const s of event.sessions) sessions[s.sessionId] = { ...sessions[s.sessionId], ...s };
-          for (const sid of event.removed) delete sessions[sid];
-          return { sessions };
+          for (const sid of event.removed) {
+            delete sessions[sid];
+            delete live[sid];
+          }
+          return { sessions, live };
         });
         break;
       case "snapshot":
