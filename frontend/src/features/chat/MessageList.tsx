@@ -178,7 +178,12 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
   const settleTimer = useRef<number | undefined>(undefined);
   const pinnedUntil = useRef(Date.now() + 2500);
   const atBottomRef = useRef(true);
-  atBottomRef.current = atBottom;
+  const endFrame = useRef<number | undefined>(undefined);
+  const updateBottom = useCallback((bottom: boolean) => {
+    // Resize callbacks can run before React commits the scroll state.
+    atBottomRef.current = bottom;
+    setAtBottom(bottom);
+  }, []);
 
   // While a finger or the wheel is moving the list (including the momentum after
   // the finger lifts), never pull it back to the bottom: on phones that made the
@@ -195,6 +200,8 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
   const foldOpenedAtBottom = useRef(false);
   const foldUserScrolled = useRef(false);
   const cancelAnchorRestore = () => {
+    if (endFrame.current !== undefined) cancelAnimationFrame(endFrame.current);
+    endFrame.current = undefined;
     for (const timer of anchorTimers.current) window.clearTimeout(timer);
     anchorTimers.current = [];
     restoring.current = null;
@@ -356,16 +363,20 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
     window.addEventListener("touchstart", release, { once: true, passive: true });
     return () => {
       window.clearTimeout(settleTimer.current);
+      if (endFrame.current !== undefined) cancelAnimationFrame(endFrame.current);
+      endFrame.current = undefined;
       window.removeEventListener("wheel", release);
       window.removeEventListener("touchstart", release);
     };
   }, [sessionKey, empty]);
 
   const settle = useCallback(() => {
-    if (!ready.current || userScrolling()) return;
-    if (atBottomRef.current || Date.now() < pinnedUntil.current) {
-      requestAnimationFrame(() => { if (!userScrolling() && !restoring.current) toEnd(); });
-    }
+    const followsTail = () => atBottomRef.current || Date.now() < pinnedUntil.current;
+    if (!ready.current || userScrolling() || !followsTail() || endFrame.current !== undefined) return;
+    endFrame.current = requestAnimationFrame(() => {
+      endFrame.current = undefined;
+      if (followsTail() && !userScrolling() && !restoring.current) toEnd();
+    });
   }, [toEnd]);
 
   const onItemsRendered = useCallback(
@@ -445,7 +456,7 @@ export function MessageList({ sessionKey, items, turnActive = false, hasMore, lo
             </div>
           )}
           followOutput={(bottom) => (bottom && !restoring.current && !userScrolling() ? "auto" : false)}
-          atBottomStateChange={setAtBottom}
+          atBottomStateChange={updateBottom}
           atBottomThreshold={80}
           startReached={() => {
             if (canLoadOlder()) onLoadOlder();
