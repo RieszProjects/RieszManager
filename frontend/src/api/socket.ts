@@ -28,11 +28,13 @@ class EventSocket {
   private probeTimer: number | null = null;
   private lastSeen = 0;
   private stopped = true;
+  private upstreamReady = false;
   /** Which session this page shows and whether it is in active use (see lib/presence). */
   private presence: { sessionId: string | null; active: boolean } | null = null;
 
   start(): void {
     if (!this.stopped) return;
+    this.retry = 0;
     this.stopped = false;
     this.connect();
     document.addEventListener("visibilitychange", this.onVisible);
@@ -73,7 +75,7 @@ class EventSocket {
       this.connect();
       return;
     }
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws.readyState !== WebSocket.OPEN || !this.upstreamReady) return;
     // A pong or a global event says nothing about the transcript missed while asleep.
     if (Date.now() - this.lastSeen > PROBE_AFTER_MS) {
       // After the phone slept or the network changed the socket can stay OPEN without delivering anything.
@@ -120,6 +122,7 @@ class EventSocket {
 
   private connect(): void {
     if (this.stopped) return;
+    this.upstreamReady = false;
     this.emitState("connecting");
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${window.location.host}/ws/events`);
@@ -132,9 +135,9 @@ class EventSocket {
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.clearTimers();
-      this.retry = 0;
       this.lastSeen = Date.now();
-      this.emitState("open");
+      // The gateway accepts the browser before it can contact the runner.
+      // Subscribe now, but only refresh the indexes after an upstream reply.
       if (this.wantGlobal) this.send({ op: "sub_global" });
       for (const sid of this.sessionRefs.keys()) this.resubscribe(sid);
       if (this.presence) this.send({ op: "presence", ...this.presence });
@@ -151,6 +154,11 @@ class EventSocket {
         event = JSON.parse(msg.data as string) as ServerEvent;
       } catch {
         return;
+      }
+      if (!this.upstreamReady && event.ev !== "runner_unavailable") {
+        this.upstreamReady = true;
+        this.retry = 0;
+        this.emitState("open");
       }
       if (event.ev === "snapshot") this.clearSnapshot(event.sessionId);
       for (const l of this.listeners) l(event);
@@ -219,7 +227,8 @@ class EventSocket {
     // A subscription can stall even while unrelated events keep the heartbeat alive.
     // Retry on the same connection first so a large snapshot can still finish.
     this.snapshots.set(sessionId, window.setTimeout(() => {
-      this.send({ op: "sub", sessionId });
+      // With no upstream reply yet the original subscription is still queued.
+      if (this.upstreamReady) this.send({ op: "sub", sessionId });
       this.snapshots.set(sessionId, window.setTimeout(() => {
         if (this.ws === ws) this.drop(ws);
       }, STALE_MS));

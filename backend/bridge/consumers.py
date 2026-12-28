@@ -50,11 +50,11 @@ class EventsConsumer(AsyncWebsocketConsumer):
             await self.close(code=4401)
             return
         # Finish the authenticated browser handshake independently of the runner.
-        # Channels queues incoming messages until connect() returns. Keep the
-        # upstream deadline shorter than the client's first snapshot retry.
+        # Channels queues subscriptions until connect() returns. Leave room for a
+        # slow runner under load, within the browser's 60s silence deadline.
         await self.accept()
         try:
-            self.upstream = await asyncio.wait_for(runner.ws_connect(), timeout=12)
+            self.upstream = await asyncio.wait_for(runner.ws_connect(), timeout=45)
         except (runner.RunnerUnavailable, asyncio.TimeoutError):
             await self.send(text_data=json.dumps({"ev": "runner_unavailable"}))
             await self.close(code=4503)

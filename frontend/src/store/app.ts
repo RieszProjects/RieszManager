@@ -59,12 +59,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
   loadConfig: async () => {
     const config = await api<AppConfig>("config");
-    set({ config, runnerOnline: config.runner });
+    // An earlier HTTP health probe can time out after the event stream is already live.
+    set({ config });
   },
 
   loadProjects: async () => {
     const res = await api<{ projects: Project[] }>("projects");
-    set({ projects: res.projects, projectsLoaded: true, runnerOnline: true });
+    set({ projects: res.projects, projectsLoaded: true });
   },
 
   loadSessions: async () => {
@@ -93,7 +94,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set((st) => ({ sessions: { ...st.sessions, [sessionId]: { ...st.sessions[sessionId], ...res.session } } }));
   },
 
-  setSocketState: (socketState) => set({ socketState }),
+  setSocketState: (socketState) => set(socketState === "open" ? { socketState, runnerOnline: true } : { socketState }),
 
   handleEvent: (event) => {
     switch (event.ev) {

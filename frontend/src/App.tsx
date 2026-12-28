@@ -33,6 +33,34 @@ import { useOrganize } from "@/store/organize";
 import { useSessions } from "@/store/sessions";
 import { useUi } from "@/store/ui";
 
+/** Keep at most one list request running. A reconnect during a slow request still
+ * needs one fresh read, and a failed first load must recover even if the socket stays up. */
+function indexRefresh(load: () => Promise<void>) {
+  let stopped = false;
+  let pending = false;
+  let again = false;
+  let timer: number | undefined;
+  let delay = 3000;
+  const refresh = async () => {
+    if (stopped) return;
+    if (pending) { again = true; return; }
+    window.clearTimeout(timer);
+    pending = true;
+    try {
+      await load();
+      delay = 3000;
+    } catch {
+      if (!stopped) timer = window.setTimeout(refresh, delay);
+      delay = Math.min(30000, delay * 2);
+    } finally {
+      pending = false;
+      if (again) { again = false; void refresh(); }
+    }
+  };
+  void refresh();
+  return { refresh, stop: () => { stopped = true; window.clearTimeout(timer); } };
+}
+
 function useLiveData(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -55,8 +83,8 @@ function useLiveData(enabled: boolean) {
       }
     };
     void ensureConfig();
-    void app.loadProjects().catch(() => undefined);
-    void app.loadSessions().catch(() => undefined);
+    const projects = indexRefresh(app.loadProjects);
+    const sessions = indexRefresh(app.loadSessions);
     preloadHarnesses();
     void useOrganize.getState().load().catch(() => undefined);
     const offEvent = socket.onEvent((event) => {
@@ -71,8 +99,8 @@ function useLiveData(enabled: boolean) {
         // Catch up on anything missed while disconnected.
         window.clearTimeout(configRetryTimer);
         void ensureConfig();
-        void useApp.getState().loadSessions().catch(() => undefined);
-        void useApp.getState().loadProjects().catch(() => undefined);
+        void sessions.refresh();
+        void projects.refresh();
         void useSchedules.getState().load().catch(() => undefined);
         void useNotes.getState().load().catch(() => undefined);
         void useNodes.getState().load().catch(() => undefined);
@@ -85,9 +113,11 @@ function useLiveData(enabled: boolean) {
     startSchedules();
     startNotes();
     startNodes();
-    const timer = window.setInterval(() => void useApp.getState().loadProjects().catch(() => undefined), 60000);
+    const timer = window.setInterval(projects.refresh, 60000);
     return () => {
       cancelled = true;
+      projects.stop();
+      sessions.stop();
       window.clearTimeout(configRetryTimer);
       offEvent();
       offState();

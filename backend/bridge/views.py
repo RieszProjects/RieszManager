@@ -122,13 +122,16 @@ async def proxy(request: HttpRequest, path: str) -> HttpResponse:
         except ValueError:
             raise ApiError(400, "请求格式错误")
     try:
+        if request.method == "GET" and not request.GET and target in ("/v1/sessions", "/v1/projects"):
+            status, payload = await runner.read_index(target)
+            return HttpResponse(payload, status=status, content_type="application/json")
         resp = await runner.request(request.method or "GET", target, params=list(request.GET.items()), json=body,
                                     headers={"X-Riesz-From": "web"})
-    except runner.RunnerUnavailable:
+        async with resp:
+            payload = await resp.read()
+            return HttpResponse(payload, status=resp.status, content_type="application/json")
+    except (runner.RunnerUnavailable, aiohttp.ClientError, asyncio.TimeoutError):
         return _unavailable()
-    async with resp:
-        payload = await resp.read()
-        return HttpResponse(payload, status=resp.status, content_type="application/json")
 
 
 @require_http_methods(["GET"])

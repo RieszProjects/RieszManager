@@ -16,6 +16,41 @@ from bridge import runner, views
 
 
 class RunnerConfigTests(unittest.IsolatedAsyncioTestCase):
+    async def test_concurrent_session_reads_share_only_the_inflight_response(self) -> None:
+        reading, release = asyncio.Event(), asyncio.Event()
+
+        async def read():
+            reading.set()
+            await release.wait()
+            return b'{"sessions":[]}'
+
+        response = MagicMock(status=200)
+        response.read = read
+        with patch.object(runner, "request", AsyncMock(return_value=response)) as request:
+            first = asyncio.create_task(runner.read_index("/v1/sessions"))
+            await reading.wait()
+            second = asyncio.create_task(runner.read_index("/v1/sessions"))
+            await asyncio.sleep(0)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            release.set()
+            self.assertEqual(await second, (200, b'{"sessions":[]}'))
+            request.assert_awaited_once()
+            await runner.read_index("/v1/sessions")
+            self.assertEqual(request.await_count, 2)
+
+    async def test_timeout_after_headers_returns_503_and_next_read_retries(self) -> None:
+        response = MagicMock(status=200)
+        response.read = AsyncMock(side_effect=[asyncio.TimeoutError(), b'{"sessions":[]}'])
+        req = AsyncRequestFactory().get("/api/sessions")
+        req.user = SimpleNamespace(is_authenticated=True, username="dev")
+        req.auser = AsyncMock(return_value=req.user)
+        req.session = {"_seen": time.time()}
+        with patch.object(runner, "request", AsyncMock(return_value=response)):
+            self.assertEqual((await views.proxy(req, "sessions")).status_code, 503)
+            self.assertEqual((await views.proxy(req, "sessions")).status_code, 200)
+
     async def test_runner_request_converts_timeout_to_runner_unavailable(self) -> None:
         fake_session = MagicMock()
         fake_session.request.side_effect = asyncio.TimeoutError("timed out")

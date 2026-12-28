@@ -18,6 +18,32 @@ class RunnerUnavailable(Exception):
     pass
 
 
+# Authenticated callers share one runner and the same unfiltered indexes.
+# Only join active reads, never reuse a completed result after a write or reconnect.
+_index_reads: dict[str, asyncio.Task[tuple[int, bytes]]] = {}
+
+
+async def _read_index(path: str) -> tuple[int, bytes]:
+    try:
+        response = await request("GET", path, headers={"X-Riesz-From": "web"})
+        async with response:
+            return response.status, await response.read()
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        raise RunnerUnavailable(str(exc)) from exc
+    finally:
+        _index_reads.pop(path, None)
+
+
+async def read_index(path: str) -> tuple[int, bytes]:
+    task = _index_reads.get(path)
+    if task is None:
+        task = asyncio.create_task(_read_index(path))
+        _index_reads[path] = task
+        # If all browsers leave before the response, still consume any exception.
+        task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+    return await asyncio.shield(task)
+
+
 def session() -> aiohttp.ClientSession:
     """A shared client session bound to the current event loop."""
     global _session, _session_loop
