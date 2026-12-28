@@ -468,6 +468,50 @@ class UnusedHandoffUnwindIntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(uid, self.hub.harnesses.records)
         self.assertIsNone(self.hub.harnesses.records[u0].get("handedOffTo"))
 
+    async def test_startup_collapses_same_harness_empty_bounce_chain_but_keeps_cross_harness_tip(self) -> None:
+        # 1. A pre-reload chain ending back on the anchor's harness (fake_a -> fake_b -> fake_a) auto-collapses on startup.
+        u0 = (await self.call("POST", "sessions", {
+            "cwd": str(self.workspace), "harness": "fake_a", "text": "已有长历史锚点",
+        }))["sessionId"]
+        base_items = self.hub.harnesses.items(u0)
+        self.hub.harnesses.cache_dir.mkdir(parents=True, exist_ok=True)
+        u1, u2 = str(uuidlib.uuid4()), str(uuidlib.uuid4())
+        now = time.time()
+        self.hub.harnesses.records[u0]["handedOffTo"] = u1
+        for uid, h, prev, nxt in ((u1, "fake_b", u0, u2), (u2, "fake_a", u1, None)):
+            rec: dict[str, Any] = {
+                "id": uid, "harness": h, "cwd": str(self.workspace),
+                "createdAt": now, "updatedAt": now, "promptCount": 1,
+                "handoffFrom": prev, "mode": "go",
+            }
+            if nxt:
+                rec["handedOffTo"] = nxt
+            self.hub.harnesses.records[uid] = rec
+            shown = handoff.display_items(base_items, prev, h)
+            (self.hub.harnesses.cache_dir / f"{uid}.imported.json").write_text(
+                json.dumps({"items": shown}, ensure_ascii=False), encoding="utf-8",
+            )
+            base_items = shown
+        child = "88888888-8888-4888-8888-888888888888"
+        self.hub.prefs.remember(child, subagentOf=u2, subagentTask="子任务")
+
+        # 2. A session that switched to a DIFFERENT harness (fake_a -> fake_b) and awaits input stays on fake_b.
+        v0 = (await self.call("POST", "sessions", {
+            "cwd": str(self.workspace), "harness": "fake_a", "text": "另一条会话",
+        }))["sessionId"]
+        v1 = (await self.call("POST", f"sessions/{v0}/handoff", {"harness": "fake_b"}))["sessionId"]
+
+        await self.hub._collapse_redundant_handoffs()
+
+        self.assertIsNone(self.hub.harnesses.records[u0].get("handedOffTo"))
+        self.assertEqual(self.hub.harnesses.records[u0]["effort"], "xhigh")
+        self.assertNotIn(u1, self.hub.harnesses.records)
+        self.assertNotIn(u2, self.hub.harnesses.records)
+        self.assertEqual((self.hub.prefs.get(child) or {}).get("subagentOf"), u0)
+        # Cross-harness empty shell v1 was intentionally chosen by the user and stays active.
+        self.assertIn(v1, self.hub.harnesses.records)
+        self.assertEqual(self.hub.harnesses.records[v0]["handedOffTo"], v1)
+
     async def test_sending_message_or_command_on_intermediate_session_creates_new_session(self) -> None:
         # 1. Sending a real message on intermediate harness session must preserve it and create a new session.
         sid_a = (await self.call("POST", "sessions", {

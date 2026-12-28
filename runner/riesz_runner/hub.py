@@ -181,6 +181,7 @@ class Hub:
         self.live = scan_live(self.cfg.live_sessions_dir)
         self._mark_interrupted()
         self.schedules = Scheduler(self)
+        await self._collapse_redundant_handoffs()
         self._tasks = [
             asyncio.create_task(self._working_loop()),
             asyncio.create_task(self.schedules.loop()),
@@ -1443,6 +1444,40 @@ class Hub:
                                      "removed": unused_chain})
         return anchor_id
 
+    async def _collapse_redundant_handoffs(self) -> None:
+        """Restore anchor sessions when a pre-reload empty handoff chain ended back on the anchor's harness."""
+        tips: list[str] = [
+            sid for sid, rec in list(self.harnesses.records.items())
+            if rec.get("handoffFrom") and not rec.get("handedOffTo")
+        ]
+        if getattr(self, "store", None) is not None:
+            for sid in list(self.store.entries):
+                pref = self.prefs.get(sid) or {}
+                if pref.get("handoffFrom") and not pref.get("handedOffTo") and not self.harnesses.has(sid):
+                    tips.append(sid)
+        for tip in tips:
+            if not self._session_exists(tip):
+                continue
+            try:
+                anchor, shells = await self._unwind_unused_handoffs(tip)
+                if not shells:
+                    continue
+                anchor_harness = self.harnesses.harness_of(anchor) or "claude"
+                tip_harness = self.harnesses.harness_of(tip) or "claude"
+                if anchor_harness != tip_harness:
+                    continue
+                await self._restore_anchor_session(
+                    anchor,
+                    shells,
+                    tip_summary=self.session_summary(tip),
+                    anchor_summary=self.session_summary(anchor),
+                    api=None,
+                    model=None,
+                    requested_mode=None,
+                )
+            except Exception:  # noqa: BLE001
+                log.exception("failed to collapse redundant handoff chain at %s", tip[:8])
+
     async def handoff(self, session_id: str, target: str, *, api: str | None = None, model: str | None = None,
                       mode: str | None = None, fork: bool = False, compact: bool = False) -> str:
         """Continue a session in another harness (handoff.py); returns the session that now carries it on.
@@ -1452,8 +1487,6 @@ class Hub:
             raise ControlError(f"a conversation cannot be moved to {target}")
         tip_summary = self.session_summary(session_id)
         tip_source = tip_summary.get("harness") or "claude"
-        if tip_source == target and not fork and not compact:
-            raise ControlError("the session already runs there")
 
         requested_mode = mode
         base_id = session_id
@@ -1462,6 +1495,8 @@ class Hub:
             if session_id in self._handing_off:
                 raise ControlError("the session is already moving to another harness")
             base_id, unused_chain = await self._unwind_unused_handoffs(session_id)
+        if not unused_chain and tip_source == target and not fork and not compact:
+            raise ControlError("the session already runs there")
 
         summary = self.session_summary(base_id) if base_id != session_id else tip_summary
         source = summary.get("harness") or "claude"
