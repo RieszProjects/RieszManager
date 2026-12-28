@@ -1,0 +1,16 @@
+[Unit]
+Description=Riesz experimental campus frontend
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/riesz-campus/env
+WorkingDirectory=%h/.local/share/riesz-campus/service
+ExecStart=%h/.local/share/riesz-campus/.venv/bin/python -B campus.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
