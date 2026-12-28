@@ -59,8 +59,11 @@ async def proofread(client: aiohttp.ClientSession, text: str, keywords: list[str
         "input": json.dumps({"terms": keywords, "transcript": text}, ensure_ascii=False),
         "text": {"format": TEXT_FORMAT},
     }
-    if model.startswith("gpt-5"):
-        body["reasoning"] = {"effort": "medium"}
+    effort = settings.TRANSCRIBE_PROOFREAD_EFFORT or ("medium" if model.startswith("gpt-5") else "")
+    if effort:
+        body["reasoning"] = {"effort": effort}
+    if settings.TRANSCRIBE_PROOFREAD_FAST:
+        body["service_tier"] = "fast"
     try:
         # Allow longer recordings more time, within the browser's existing stop deadline.
         async with asyncio.timeout(min(budget, 6 + len(text) / 100)):

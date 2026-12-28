@@ -24,7 +24,8 @@ def response(text):
 class ProofreadTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         config = override_settings(OPENAI_API_KEY="test", OPENAI_BASE_URL="https://example.org/v1",
-                                   TRANSCRIBE_PROOFREAD_MODEL="gpt-5.4-mini")
+                                   TRANSCRIBE_PROOFREAD_MODEL="gpt-5.4-mini",
+                                   TRANSCRIBE_PROOFREAD_EFFORT="", TRANSCRIBE_PROOFREAD_FAST=False)
         config.enable()
         self.addCleanup(config.disable)
         self.client = MagicMock()
@@ -41,7 +42,27 @@ class ProofreadTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(args, ("https://example.org/v1/responses",))
         payload = kwargs["json"]
         self.assertFalse(payload["store"])
+        self.assertNotIn("service_tier", payload)
+        self.assertEqual(payload["reasoning"], {"effort": "medium"})
         self.assertEqual(json.loads(payload["input"]), {"terms": ["GitHub"], "transcript": self.raw})
+
+    @override_settings(TRANSCRIBE_PROOFREAD_MODEL="gpt-6.1-terra",
+                       TRANSCRIBE_PROOFREAD_EFFORT="none", TRANSCRIBE_PROOFREAD_FAST=True)
+    async def test_fast_and_reasoning_apply_only_to_proofreading(self):
+        self.reply.json.return_value = response(self.raw)
+        await proofread(self.client, self.raw, [])
+        payload = self.client.post.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "gpt-6.1-terra")
+        self.assertEqual(payload["reasoning"], {"effort": "none"})
+        self.assertEqual(payload["service_tier"], "fast")
+
+    @override_settings(TRANSCRIBE_PROOFREAD_MODEL="gpt-4.1-mini")
+    async def test_no_reasoning_or_tier_for_other_providers_by_default(self):
+        self.reply.json.return_value = response(self.raw)
+        await proofread(self.client, self.raw, [])
+        payload = self.client.post.call_args.kwargs["json"]
+        self.assertNotIn("reasoning", payload)
+        self.assertNotIn("service_tier", payload)
 
     async def test_skip_when_disabled_silent_or_out_of_time(self):
         with override_settings(TRANSCRIBE_PROOFREAD_MODEL=""):
