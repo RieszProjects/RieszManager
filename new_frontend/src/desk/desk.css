@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light;
+  --shadow: 0 10px 32px color-mix(in srgb, var(--text) 12%, transparent);
+}
+::selection { background: var(--bg4); }
+::-webkit-scrollbar-thumb { background-color: var(--line); }
+::-webkit-scrollbar-thumb:hover { background-color: var(--sage-deep); }
+a { text-decoration-color: currentColor; }
+
+.rz-brand-name, .rz-chat-title-text { color: var(--sage-strong); }
+.rz-new { background: var(--sage); color: var(--on-sage); border-color: transparent; }
+.rz-new:hover { background: var(--sage-strong); }
+.rz-search, .rz-composer, .rz-notes-win, .rz-right-overlay-paper .rz-right.floating { background: var(--bg2); }
+.rz-composer, .rz-notes-win, .rz-right-overlay-paper .rz-right.floating, .rz-jump { box-shadow: var(--shadow); }
+.rz-composer:focus-within { border-color: var(--sage-deep); }
+.rz-chat-head, .rz-dropzone { background: color-mix(in srgb, var(--bg) 94%, transparent); }
+.rz-user-bubble { background: var(--bg3); border-color: var(--line); }
+.rz-tool, .rz-turn-fold-head { background: var(--bg2); }
+.rz-turn-fold-head:hover, .rz-tool-head:hover:not(.static) { background: var(--bg3); }
+.rz-tree-icon { color: var(--sage); }
+.rz-tree-row { color: var(--text2); }
+.rz-right.floating :is(.rz-tree-row, .rz-session-row):hover,
+:is(.rz-tree-row, .rz-session-row, .rz-project-row):hover { background: var(--bg3); }
+.rz-right.floating :is(.rz-tree-row, .rz-session-row).active,
+:is(.rz-tree-row, .rz-session-row, .rz-project-row).active { background: var(--bg4); }
+.rz-tag.harness-dsh, .rz-tag.harness-antigravity { color: var(--info-strong); }
+.rz-tag.harness-gemini { color: var(--slate); }
+.rz-tag.harness-mcode { color: var(--amber-strong); }
+body .rz-doll-alert { color: var(--on-amber); }
+.rz-home-mascot { filter: none; }
+
+.rz-fileviewer-image { background-image: repeating-conic-gradient(var(--bg1) 0% 25%, var(--bg2) 0% 50%); }
+.rz-fileviewer-audio audio { color-scheme: light; }
+.rz-fileviewer-head { background: var(--bg2); min-height: 62px; }
+.rz-imgview-bar .MuiIconButton-root, .rz-imgview-count { color: var(--on-sage); }
+.rz-imgview-nav.MuiIconButton-root { color: var(--on-sage) !important; }
+.rz-codeblock pre code, .hljs, .hljs-params, .rz-diff-text { color: var(--text); }
+.hljs-comment, .hljs-quote { color: var(--text3); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-name, .hljs-tag { color: var(--amber-strong); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: var(--sage); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable.constant_ { color: var(--rose); }
+.hljs-title, .hljs-title.function_, .hljs-section { color: var(--info-strong); }
+.hljs-built_in, .hljs-class .hljs-title, .hljs-title.class_ { color: var(--sage-strong); }
+.hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-property { color: var(--amber); }
+.hljs-meta, .hljs-doctag { color: var(--info); }
+.hljs-deletion, .rz-diff-line.del .rz-diff-sign, .rz-tool-stats .del, .rz-diff-line.del .rz-diff-text { color: var(--danger); }
+
+@media (max-width: 600px) {
+  .rz-fileviewer-head { flex-wrap: wrap; padding: 10px 12px 6px; }
+  .rz-fileviewer-title { flex-basis: calc(100% - 40px); }
+  .rz-fileviewer-head > button:last-child { order: -1; }
+  .rz-fileviewer-head > .rz-fileviewer-title { order: -2; }
+  .rz-fileviewer-head > .MuiIconButton-root { min-height: 36px; min-width: 36px; }
+  .rz-fileviewer-md { padding: 18px 16px calc(36px + var(--safe-bottom)); }
+}
+
+/* Bare Escape returns to the office. Shift+Escape keeps the composer's interrupt shortcut. */
+.rz-activity-hint kbd::before { content: "Shift+"; }
+.rz-shell.mobile .rz-composer-chips {
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: min(24vh, 126px);
+  overflow-y: auto;
+}
+.rz-shell.mobile .rz-composer-chips .rz-chip {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-inline: 6px;
+  gap: 3px;
+  font-size: 12px;
+}
+.rz-shell.mobile .rz-composer-chips .rz-chip span { white-space: normal; overflow-wrap: anywhere; }

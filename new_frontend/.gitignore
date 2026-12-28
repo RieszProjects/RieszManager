@@ -1,1 +1,4 @@
-.shared/
+.shared
+/public/*
+!/public/music.mp3
+!src/data/

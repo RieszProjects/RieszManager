@@ -1,0 +1,45 @@
+button.icon.journal-bag {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 14px);
+  top: calc(env(safe-area-inset-top) + 10px);
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  transition: transform .16s ease-out;
+}
+.journal-bag canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+@media (hover: hover) {
+  button.icon.journal-bag:hover { transform: translateY(-2px) rotate(-3deg); }
+}
+button.icon.journal-bag:active { transform: translateY(2px); }
+.journal-bag span {
+  position: absolute;
+  left: 32%;
+  top: 55%;
+  width: 16%;
+  height: 16%;
+  background: white;
+  clip-path: polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);
+  animation: journal-glint .75s both;
+}
+@keyframes journal-glint {
+  0%,100% { opacity: 0; transform: scale(.3); }
+  45% { opacity: .95; transform: scale(1.6); }
+}
+@media (max-width: 600px), (max-height: 470px) {
+  button.icon.journal-bag { top: calc(env(safe-area-inset-top) + 4px); right: calc(env(safe-area-inset-right) + 6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journal-bag span { display: none; }
+  button.icon.journal-bag:hover { transform: none; }
+}

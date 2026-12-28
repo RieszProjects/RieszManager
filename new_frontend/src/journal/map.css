@@ -1,0 +1,31 @@
+.jn-map {
+  --foliage: #c1d6b6;
+  --water: #b4dce2;
+  width: 100%;
+  max-width: 410px;
+  min-height: 0;
+  margin: auto;
+  display: block;
+  overflow: visible;
+  color: var(--green);
+}
+.jn-room { cursor: pointer; outline: 0; }
+.jn-walls { fill: var(--wash, var(--brass)); fill-opacity: .095; stroke: currentColor; stroke-width: 2; }
+.jn-room:hover .jn-walls, .jn-room:focus-visible .jn-walls { fill-opacity: .29; stroke-width: 3; }
+.jn-room text { font: 600 17px var(--serif); fill: var(--ink); text-anchor: middle; }
+.jn-work, .jn-garden { --wash: var(--green); }
+.jn-study, .jn-lobby { --wash: #477487; }
+.jn-tea { --wash: var(--red); }
+.jn-fountain { color: #477487; }
+.jn-hall .jn-walls, .jn-garden .jn-walls { stroke: none; }
+.jn-hall .jn-walls { fill-opacity: .02; }
+.jn-dashes { stroke: currentColor; stroke-dasharray: 4 4; opacity: .55; }
+.jn-room circle { stroke: var(--ink); stroke-width: 1.2; }
+.jn-off { fill: var(--paper); }
+.jn-lit { fill: var(--foliage); }
+.jn-amber { fill: #efb54b; }
+.jn-pin { fill: var(--red); stroke: var(--paper); }
+.jn-pin circle { stroke: var(--paper); fill: var(--paper); }
+
+.jn-count { font: 600 14px sans-serif; fill: var(--green); }
+.jn-study .jn-count { font-size: 12px; }

@@ -1,24 +1,51 @@
-// A pair of short Foley samples share the master mute switch with the score.
-let enabled = false;
-let step = 0;
-function sample(file: string) {
-  const audio = new Audio();
-  audio.preload = "none";
-  audio.src = "/" + file + ".wav";
-  audio.preservesPitch = false;
-  return audio;
-}
-const wood = sample("wood"),
-  bell = sample("bell");
-export function effects(on: boolean) {
-  enabled = on;
-}
-export function cue(kind: "step" | "open" | "stamp" | "door") {
-  if (!enabled) return;
-  const el = kind === "stamp" ? bell : wood;
-  el.volume = kind === "step" ? 0.085 : 0.29;
-  el.playbackRate =
-    kind === "step" ? 0.62 + 0.07 * (step++ % 2) : kind === "open" ? 1.28 : kind === "door" ? 0.83 : 1;
-  el.currentTime = 0;
-  void el.play().catch(() => {});
+// A short filtered impulse gives each step a different grain, without scheduling a beat.
+export class Sound {
+  private track = new Audio()
+  private context?: AudioContext
+  enabled = localStorage.getItem('studio-sound') !== 'off'
+  constructor() {
+    this.track.preload = 'none'
+    this.track.src = '/music.mp3'
+    this.track.loop = true
+    this.track.volume = 0.32
+  }
+  start = () => {
+    if (!this.enabled || document.hidden) return
+    if (this.track.paused) void this.track.play().catch(() => {})
+    if (!window.AudioContext) return
+    this.context ??= new AudioContext()
+    if (this.context.state === 'suspended') void this.context.resume()
+  }
+  toggle() {
+    this.enabled = !this.enabled
+    localStorage.setItem('studio-sound', this.enabled ? 'on' : 'off')
+    if (this.enabled) this.start()
+    else this.track.pause()
+  }
+  visibility = () => {
+    if (document.hidden) this.track.pause()
+    else this.start()
+  }
+  tap(kind: 'door' | 'step' | 'paper') {
+    const c = this.context
+    if (!this.enabled || !c || c.state !== 'running') return
+    const length = kind === 'step' ? 0.065 : 0.17
+    const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * length), c.sampleRate)
+    const wave = buffer.getChannelData(0)
+    for (let i = 0; i < wave.length; i++) wave[i] = (Math.random() - 0.5) * Math.exp((-i * 6) / wave.length)
+    const source = c.createBufferSource(),
+      filter = c.createBiquadFilter(),
+      gain = c.createGain()
+    source.buffer = buffer
+    filter.type = 'lowpass'
+    filter.frequency.value = (kind === 'step' ? 460 : kind === 'door' ? 300 : 2800) * (1 + Math.random() * 0.25)
+    filter.Q.value = kind === 'door' ? 8 : 1
+    gain.gain.value = kind === 'paper' ? 0.14 : 0.27
+    source.connect(filter).connect(gain).connect(c.destination)
+    source.start()
+  }
+  destroy() {
+    this.track.pause()
+    void this.context?.close()
+  }
 }

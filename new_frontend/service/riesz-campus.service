@@ -1,12 +1,12 @@
 [Unit]
-Description=Riesz experimental campus frontend
+Description=Riesz Campus
 After=network.target
 
 [Service]
 Type=simple
+WorkingDirectory=%h/RieszManager/new_frontend/service
 EnvironmentFile=%h/.config/riesz-campus/env
-WorkingDirectory=%h/.local/share/riesz-campus/service
-ExecStart=%h/.local/share/riesz-campus/.venv/bin/python -B campus.py
+ExecStart=%h/RieszManager/new_frontend/service/.venv/bin/python server.py
 Restart=on-failure
 RestartSec=5
 UMask=0077

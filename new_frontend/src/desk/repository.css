@@ -1,0 +1,93 @@
+.repo {
+  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(242px, 28vw, 364px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.repo aside {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg1);
+  border-right: 1px solid var(--line);
+}
+.repo header, .repo-branch { display: flex; align-items: center; color: var(--sage); }
+.repo header { gap: 12px; padding: calc(18px + var(--safe-top)) 18px 12px; }
+.repo header > div { min-width: 0; font-size: 12px; }
+.repo header svg { flex-shrink: 0; }
+.repo h1, .repo h2 { margin: 0; font: 600 20px/1.5 var(--font-display); color: var(--text); }
+.repo-branch { font-size: 12px; gap: 6px; padding: 0 18px 12px; }
+.repo .rz-tree { border-top: 1px solid var(--line); padding-inline: 9px; }
+.repo .rz-tree-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg1);
+  justify-content: space-between;
+  padding: 6px 5px 4px 10px;
+}
+.repo .rz-tree-toolbar::before { content: "文件"; color: var(--text3); font-weight: 600; font-size: 12px; }
+.repo .rz-tree-toolbar button { padding: 8px; }
+.repo .rz-tree-row { height: 33px; gap: 7px; }
+.repo .rz-tree-row.active { background: var(--sage); color: var(--on-sage); }
+.repo .rz-tree-row.active svg, .repo .rz-tree-row.active .rz-git { color: inherit; }
+.repo main { position: relative; min-width: 0; overflow: hidden; }
+.repo main > .MuiDialog-root { position: absolute; }
+.repo main .MuiDialog-paper.rz-fileviewer {
+  width: 100%;
+  height: 100%;
+  margin: 0 !important;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+.repo-empty {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  font-size: 14px;
+  color: var(--text3);
+}
+.repo-empty svg { color: var(--sage); }
+.repo-changes { height: 100%; overflow: auto; padding: clamp(20px, 4vw, 60px); }
+.repo-changes h2 { padding-bottom: 14px; }
+.repo-changes h2 span { font: 14px var(--font-mono); color: var(--amber); }
+.repo-changes button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 16px 1fr auto;
+  text-align: left;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  color: var(--text2);
+  font-size: 13px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.repo-changes button:disabled { color: var(--text4); cursor: default; }
+.repo-changes button:hover:enabled { background: var(--bg3); color: var(--sage-strong); }
+.repo-changes .rz-git { color: var(--amber); width: auto; }
+@media (width < 720px) {
+  .repo { grid-template-columns: minmax(0, 1fr); }
+  .repo aside { border-right: none; }
+  .repo main { display: none; }
+  .repo .rz-tree-row { height: 42px; font-size: 14px; }
+  .repo .rz-tree-toolbar button { padding: 12px; }
+}
+/* The file action returns to the index. The host clasp closes the whole collection. */
+body:has(.repo) .rz-fileviewer-head > button[aria-label="关闭"] svg {display:none}
+body:has(.repo) .rz-fileviewer-head > button[aria-label="关闭"]::before {
+  content:"‹ 目录";color:var(--sage);font:600 14px var(--font-sans);white-space:nowrap;
+}
+body:has(.repo) .rz-fileviewer-head > button[aria-label="关闭"] {
+  order:-3;margin-right:4px;border-radius:6px;background:var(--bg3);padding-inline:9px;
+}
+@media (max-width:600px){
+ body:has(.repo) .rz-fileviewer-head > .rz-fileviewer-title {flex-basis:calc(100% - 82px)}
+}
