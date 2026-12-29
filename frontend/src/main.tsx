@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { setupBackStack } from "./lib/backStack";
 import { listenForNotificationClicks } from "./lib/push";
+import { setupPwaInstall } from "./lib/pwaInstall";
 import { setupPwaUpdates } from "./lib/pwaUpdate";
 import { theme } from "./theme/theme";
 import { useApp } from "./store/app";
@@ -33,14 +34,9 @@ if (window.matchMedia("(pointer: coarse)").matches) {
 }
 
 setupPwaUpdates();
+setupPwaInstall();
 setupBackStack();
 listenForNotificationClicks();
-
-// Keep the install prompt so the settings page can offer "install app" later.
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  (window as unknown as { __rzInstall?: Event }).__rzInstall = e;
-});
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

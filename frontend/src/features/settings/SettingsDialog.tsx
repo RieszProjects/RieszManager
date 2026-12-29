@@ -7,6 +7,7 @@ import { api } from "@/api/client";
 import { copyText } from "@/lib/clipboard";
 import { clockTime } from "@/lib/format";
 import { getMicChoice, listMicrophones, setMicChoice } from "@/lib/microphone";
+import { installFallbackHint, usePwaInstall } from "@/lib/pwaInstall";
 import { DollSettings } from "@/features/doll/DollSettings";
 import { ApiKeysSection, type ApiKeysListing } from "./ApiKeys";
 import { DshProvidersPage } from "./DshProviders";
@@ -241,6 +242,28 @@ function MicrophoneSetting() {
   );
 }
 
+function InstallSetting() {
+  const promptEvent = usePwaInstall((s) => s.promptEvent);
+  const installed = usePwaInstall((s) => s.installed);
+  const trigger = usePwaInstall((s) => s.trigger);
+  const hint = installed
+    ? "已作为独立应用安装"
+    : promptEvent
+      ? "添加到桌面或主屏幕，以独立窗口运行"
+      : installFallbackHint(navigator.userAgent, navigator.maxTouchPoints);
+  return (
+    <div className="rz-settings-row">
+      <div>
+        <div className="rz-settings-title"><Download size={17} /> 安装应用</div>
+        <div className="dim">{hint}</div>
+      </div>
+      {promptEvent && !installed && (
+        <Button variant="outlined" onClick={() => void trigger()}>安装</Button>
+      )}
+    </div>
+  );
+}
+
 function GeneralSection() {
   const config = useApp((s) => s.config);
   const showArchived = useUi((s) => s.showArchived);
@@ -248,20 +271,10 @@ function GeneralSection() {
   const foldTurns = useUi((s) => s.foldTurns);
   const setFoldTurns = useUi((s) => s.setFoldTurns);
   const logout = useAuth((s) => s.logout);
-  const [installEvent, setInstallEvent] = useState<(Event & { prompt: () => Promise<void> }) | null>(
-    (window as unknown as { __rzInstall?: Event & { prompt: () => Promise<void> } }).__rzInstall ?? null,
-  );
-  useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallEvent(e as Event & { prompt: () => Promise<void> });
-    };
-    window.addEventListener("beforeinstallprompt", handler);
-    return () => window.removeEventListener("beforeinstallprompt", handler);
-  }, []);
   return (
     <div className="rz-settings-block">
       <PushSetting />
+      <InstallSetting />
       <div className="rz-settings-row">
         <div>
           <div className="rz-settings-title"><Archive size={17} /> 显示已归档的会话和项目</div>
@@ -279,17 +292,6 @@ function GeneralSection() {
       {config?.transcription && Boolean(navigator.mediaDevices?.enumerateDevices) && <MicrophoneSetting />}
       <CompactionSettings />
       <DollSettings />
-      {installEvent && (
-        <div className="rz-settings-row">
-          <div className="rz-settings-title"><Download size={17} /> 安装应用</div>
-          <Button variant="outlined" onClick={() => {
-            // The browser's install prompt can be shown once: forget it whatever the answer.
-            delete (window as unknown as { __rzInstall?: unknown }).__rzInstall;
-            setInstallEvent(null);
-            void installEvent.prompt().catch(() => undefined);
-          }}>安装</Button>
-        </div>
-      )}
       <div className="rz-settings-row">
         <div>
           <div className="rz-settings-title">工作区</div>
