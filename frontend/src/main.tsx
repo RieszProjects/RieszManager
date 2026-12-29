@@ -9,6 +9,7 @@ import "@fontsource/noto-serif-sc/600.css";
 import "@fontsource-variable/jetbrains-mono";
 import "./theme/global.css";
 import "./theme/components.css";
+import "./theme/senior.css";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

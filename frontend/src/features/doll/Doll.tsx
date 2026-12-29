@@ -271,7 +271,9 @@ function useComposerRect() {
 
 export default function Doll() {
   const isMobile = useIsMobile();
-  const pose = isMobile ? "side" : "corner";
+  const seniorMode = useUi((s) => s.seniorMode);
+  const compact = isMobile || seniorMode;
+  const pose = compact ? "side" : "corner";
   const art = ART[pose];
   const { sound, size, side, y, update } = useDollPrefs();
   useEffect(() => {
@@ -342,7 +344,7 @@ export default function Doll() {
   const sleeping = !busy && waiting.length === 0 && now - lastActive > SLEEP_AFTER_MS;
 
   let expression: Expression = "normal";
-  if (pressed && !isMobile) expression = "squish";
+  if (pressed && !compact) expression = "squish";
   else if (flash) expression = flash;
   else if (limited || (peak && peak.percent >= 90)) expression = "worried";
   else if (bubble?.kind === "status") expression = "happy";
@@ -516,14 +518,14 @@ export default function Doll() {
       setPressed(false);
       closeBubble();
     }
-    setDrag({ dx, dy: isMobile ? dy : 0 });
+    setDrag({ dx, dy: compact ? dy : 0 });
   };
 
   const finishDrag = (clientX: number, dy: number) => {
     const nextSide = clientX < window.innerWidth / 2 ? "left" : "right";
     const patch: Partial<{ side: typeof side; y: number }> = {};
     if (nextSide !== side) patch.side = nextSide;
-    if (isMobile) patch.y = clampY(y * window.innerHeight + dy) / window.innerHeight;
+    if (compact) patch.y = clampY(y * window.innerHeight + dy) / window.innerHeight;
     update(patch);
     setDrag(null);
   };
@@ -544,8 +546,8 @@ export default function Doll() {
     setPressed(false);
     setBoing(true);
     if (sound) squeak.release();
-    if (isMobile) setFlash(randomReaction());
-    if (isMobile && !out) {
+    if (compact) setFlash(randomReaction());
+    if (compact && !out) {
       setOut(true);
       openStatus(statusText);
       void reload(true);
@@ -571,7 +573,7 @@ export default function Doll() {
 
   // ---- geometry --------------------------------------------------------------
   const bubbleEl = useRef<HTMLDivElement>(null);
-  const bubbleFit = useFitInViewport(bubbleEl, root, bubble?.kind === "status" ? bubble.id : null, isMobile);
+  const bubbleFit = useFitInViewport(bubbleEl, root, bubble?.kind === "status" ? bubble.id : null, compact);
   const topLimit = 64;
   const bottomLimit = () => {
     const floor = composer && composer.top > window.innerHeight / 3 ? composer.top : window.innerHeight;
@@ -587,7 +589,7 @@ export default function Doll() {
     "--doll-h": `${height}px`,
     "--doll-hull": art.hull,
   };
-  if (isMobile) {
+  if (compact) {
     const top = clampY(y * window.innerHeight) - height / 2 + (drag?.dy ?? 0);
     const sign = side === "right" ? 1 : -1;
     const shift = keyboard ? 1.1 : out || pressed || drag ? 0 : PEEK_HIDDEN;
@@ -608,13 +610,13 @@ export default function Doll() {
 
   const classes = [
     "rz-doll",
-    isMobile ? "mobile" : "desktop",
+    compact ? "mobile" : "desktop",
     `side-${side}`,
     pressed && "pressed",
     drag && "dragging",
     expression === "sleep" && "sleeping",
     out && "out",
-    isMobile && keyboard && "away",
+    compact && keyboard && "away",
   ].filter(Boolean).join(" ");
 
   const sizeItem = (k: DollSize) => (
@@ -625,7 +627,7 @@ export default function Doll() {
   );
 
   return (
-    <div ref={root} className={classes} style={style as CSSProperties} aria-hidden={(isMobile && keyboard) || undefined}>
+    <div ref={root} className={classes} style={style as CSSProperties} aria-hidden={(compact && keyboard) || undefined}>
       {bubble && (
         <div
           key={bubble.id}

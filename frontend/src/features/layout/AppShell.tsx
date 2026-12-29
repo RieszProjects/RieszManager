@@ -38,13 +38,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const collapsed = useUi((s) => s.desktopLeftCollapsed);
   const toggleLeft = useUi((s) => s.toggleDesktopLeft);
   const contextProject = useUi((s) => s.contextProject);
+  const seniorMode = useUi((s) => s.seniorMode);
+  const railWidth = seniorMode ? "68px" : "56px";
 
   // One tree for every width: <main> keeps its place, so crossing the phone breakpoint (resizing, rotating) does not
   // remount the open view and lose what it holds (attachments, the draft's model, the scroll position).
   return (
     <div
       className={`rz-shell${isMobile ? " mobile" : ""}`}
-      style={isMobile ? undefined : { gridTemplateColumns: `${collapsed ? "56px" : `${layout.sidebarWidth}px`} minmax(0, 1fr)` }}
+      style={isMobile ? undefined : { gridTemplateColumns: `${collapsed ? railWidth : `${layout.sidebarWidth}px`} minmax(0, 1fr)` }}
     >
       {!isMobile && (collapsed ? <Rail /> : <Sidebar onCollapse={toggleLeft} />)}
       <main className="rz-main">{children}</main>

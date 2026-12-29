@@ -1,0 +1,510 @@
+/* ==========================================================================
+   Senior mode (Settings → 老年模式, per-device):
+   Larger gesture hit targets across bars, menus, and dialogs, plus standalone
+   floating voice & send buttons anchored to the top-right corner of the composer.
+   Every rule is strictly scoped under `body.rz-senior` so normal mode is untouched.
+   ========================================================================== */
+
+/* ---- Composer: floating top-right voice & send buttons + larger bar chips ---- */
+body.rz-senior .rz-composer-wrap.float-actions {
+  display: flex;
+  flex-direction: column;
+}
+
+body.rz-senior .rz-composer.float-actions {
+  position: relative;
+  margin-top: 26px;
+  padding: 14px 14px 10px 16px;
+  border-radius: 20px;
+}
+
+body.rz-senior .rz-composer-float {
+  position: absolute;
+  top: -26px;
+  right: 14px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+body.rz-senior .rz-float-action.MuiIconButton-root {
+  min-width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46), 0 0 0 3px var(--bg);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+body.rz-senior .rz-float-action.MuiIconButton-root:active:not(.Mui-disabled) {
+  transform: scale(0.95);
+}
+
+body.rz-senior .rz-float-mic.MuiIconButton-root {
+  padding: 0 14px;
+  background: var(--bg3);
+  color: var(--text);
+  border: 1.5px solid var(--line);
+}
+
+body.rz-senior .rz-float-mic.MuiIconButton-root:hover:not(.Mui-disabled) {
+  background: var(--bg4);
+  border-color: var(--sage-deep);
+  color: var(--sage-strong);
+}
+
+body.rz-senior .rz-float-mic.rz-mic-on.MuiIconButton-root {
+  background: var(--bg3);
+  color: var(--amber-strong);
+  border-color: var(--amber);
+}
+
+body.rz-senior .rz-float-mic .rz-mic-time {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+
+body.rz-senior .rz-send.rz-float-action.MuiIconButton-root {
+  width: 52px;
+  padding: 0;
+  margin-left: 0;
+  background: var(--amber);
+  color: var(--on-amber);
+  border: 1.5px solid var(--amber-strong);
+}
+
+body.rz-senior .rz-send.rz-float-action.MuiIconButton-root:hover:not(.Mui-disabled):not(.stop) {
+  background: var(--amber-strong);
+}
+
+body.rz-senior .rz-send.rz-float-action.MuiIconButton-root.Mui-disabled {
+  background: var(--bg3);
+  color: var(--text4);
+  border-color: var(--line);
+  opacity: 1;
+}
+
+body.rz-senior .rz-send.stop.rz-float-action.MuiIconButton-root {
+  background: var(--bg3);
+  color: var(--danger-strong);
+  border: 1.5px solid var(--danger);
+}
+
+body.rz-senior .rz-send.stop.rz-float-action.MuiIconButton-root:hover {
+  background: var(--bg4);
+  border-color: var(--danger-strong);
+}
+
+body.rz-senior .rz-composer.float-actions > textarea {
+  padding: 6px 148px 10px 2px;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+body.rz-senior .rz-composer.float-actions.recording > textarea {
+  padding-right: 188px;
+}
+
+body.rz-senior .rz-composer.float-actions > .rz-attachments {
+  padding-right: 148px;
+}
+
+@media (max-width: 560px) {
+  body.rz-senior .rz-composer.float-actions {
+    padding-top: 34px;
+  }
+  body.rz-senior .rz-composer.float-actions > textarea,
+  body.rz-senior .rz-composer.float-actions.recording > textarea,
+  body.rz-senior .rz-composer.float-actions > .rz-attachments {
+    padding-right: 4px;
+  }
+}
+
+body.rz-senior .rz-composer-bar {
+  gap: 8px;
+}
+
+body.rz-senior .rz-composer-bar .MuiIconButton-root {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+}
+
+body.rz-senior .rz-composer-bar .MuiIconButton-root svg {
+  width: 20px;
+  height: 20px;
+}
+
+body.rz-senior .rz-composer-chips {
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+body.rz-senior .rz-chip {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  gap: 6px;
+  max-width: 240px;
+}
+
+body.rz-senior .rz-chip svg {
+  width: 15px;
+  height: 15px;
+}
+
+body.rz-senior .rz-ctx-meter {
+  width: 38px;
+  height: 38px;
+}
+
+body.rz-senior .rz-ctx-meter span {
+  width: 21px;
+  height: 21px;
+}
+
+/* ---- App Bar (conversation / project / subagent header) ------------------- */
+body.rz-senior .rz-chat-head {
+  min-height: 66px;
+  gap: 10px;
+  padding: calc(10px + var(--safe-top)) 14px 10px 18px;
+}
+
+body.rz-senior .rz-shell.mobile .rz-chat-head {
+  padding-left: 10px;
+  padding-right: 10px;
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  body.rz-senior .rz-shell.mobile .rz-chat-head {
+    gap: 5px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  body.rz-senior .rz-shell.mobile .rz-chat-head .MuiIconButton-root {
+    width: 40px;
+    height: 40px;
+    border-radius: 11px;
+  }
+  body.rz-senior .rz-shell.mobile .rz-chat-head .MuiIconButton-root svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+body.rz-senior .rz-chat-head .MuiIconButton-root {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+body.rz-senior .rz-chat-head .MuiIconButton-root:hover:not(.Mui-disabled) {
+  background: var(--bg3);
+  border-color: var(--sage-deep);
+}
+
+body.rz-senior .rz-chat-head .MuiIconButton-root.active {
+  color: var(--amber-strong);
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 16%, var(--bg2));
+}
+
+body.rz-senior .rz-chat-head .MuiIconButton-root.Mui-disabled {
+  opacity: 0.42;
+}
+
+body.rz-senior .rz-chat-head .MuiIconButton-root svg {
+  width: 22px;
+  height: 22px;
+}
+
+body.rz-senior .rz-chat-head .rz-head-badge {
+  top: 2px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  line-height: 17px;
+  font-size: 10.5px;
+}
+
+body.rz-senior .rz-chat-head .rz-task-pip {
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+}
+
+body.rz-senior .rz-chat-sub .rz-tag-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  font-size: 12px;
+}
+
+/* ---- Left sidebar footer, collapsed rail, and sidebar controls ------------ */
+body.rz-senior .rz-side-foot {
+  padding: 10px 12px calc(10px + var(--safe-bottom)) 14px;
+  gap: 10px;
+}
+
+body.rz-senior .rz-side-foot .MuiIconButton-root,
+body.rz-senior .rz-rail .MuiIconButton-root {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+body.rz-senior .rz-side-foot .MuiIconButton-root:hover,
+body.rz-senior .rz-rail .MuiIconButton-root:hover {
+  background: var(--bg3);
+  border-color: var(--sage-deep);
+}
+
+body.rz-senior .rz-side-foot .MuiIconButton-root svg,
+body.rz-senior .rz-rail .MuiIconButton-root svg {
+  width: 22px;
+  height: 22px;
+}
+
+body.rz-senior .rz-rail {
+  gap: 10px;
+  padding: 12px 0;
+}
+
+body.rz-senior .rz-brand .MuiIconButton-root {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: var(--bg2);
+  border: 1px solid var(--line-soft);
+  color: var(--text2);
+}
+
+body.rz-senior .rz-brand .MuiIconButton-root:hover {
+  background: var(--bg3);
+  border-color: var(--sage-deep);
+  color: var(--text);
+}
+
+body.rz-senior .rz-brand .MuiIconButton-root svg {
+  width: 20px;
+  height: 20px;
+}
+
+body.rz-senior .rz-new {
+  height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+body.rz-senior .rz-search {
+  height: 40px;
+  border-radius: 10px;
+}
+
+body.rz-senior .rz-side-tabs {
+  padding: 4px;
+  border-radius: 11px;
+}
+
+body.rz-senior .rz-side-tabs button {
+  height: 36px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+body.rz-senior .rz-side-label-row .MuiIconButton-root {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+body.rz-senior .rz-project-toggle {
+  width: 34px;
+  height: 38px;
+}
+
+body.rz-senior .rz-project-open {
+  min-height: 38px;
+}
+
+body.rz-senior .rz-session-row-btn {
+  padding: 9px 40px 9px 10px;
+}
+
+body.rz-senior .rz-project-sessions .rz-session-row-btn {
+  padding: 7px 40px 7px 10px;
+}
+
+body.rz-senior .rz-session-more {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  opacity: 0.72;
+}
+
+body.rz-senior .rz-subagent-toggle {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11.5px;
+}
+
+/* ---- Menus, sliders, dialogs, panels, and in-conversation controls -------- */
+body.rz-senior .MuiMenuItem-root {
+  min-height: 44px;
+  font-size: 14.5px;
+  padding-inline: 14px;
+}
+
+body.rz-senior .MuiTab-root {
+  min-height: 46px;
+  font-size: 14.5px;
+}
+
+body.rz-senior .rz-effort-slider {
+  --rz-effort-knob-size: 30px;
+  --rz-effort-knob-radius: 15px;
+  --rz-effort-track-height: 36px;
+}
+
+body.rz-senior .rz-effort {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+body.rz-senior .rz-jump {
+  width: 46px;
+  height: 46px;
+  right: 22px;
+  bottom: 24px;
+}
+
+body.rz-senior .rz-jump svg {
+  width: 22px;
+  height: 22px;
+}
+
+body.rz-senior .rz-btn {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+
+body.rz-senior .rz-subagent-btn {
+  min-height: 34px;
+  padding: 5px 13px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+body.rz-senior .rz-option {
+  min-height: 46px;
+  padding: 12px 15px;
+}
+
+body.rz-senior .rz-prompt-actions .MuiButton-root {
+  min-height: 42px;
+  padding-inline: 18px;
+  font-size: 14.5px;
+}
+
+body.rz-senior .rz-right-head .MuiIconButton-root {
+  background: var(--bg2);
+  border: 1px solid var(--line-soft);
+  color: var(--text2);
+}
+
+body.rz-senior .rz-right-head .MuiIconButton-root:hover {
+  background: var(--bg3);
+  border-color: var(--sage-deep);
+  color: var(--text);
+}
+
+body.rz-senior .rz-right-head .MuiIconButton-root,
+body.rz-senior .rz-settings-head .MuiIconButton-root,
+body.rz-senior .rz-fileviewer-head .MuiIconButton-root,
+body.rz-senior .rz-browser-head .MuiIconButton-root,
+body.rz-senior .rz-browser-bar .MuiIconButton-root {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+}
+
+body.rz-senior .rz-right-head .MuiIconButton-root svg,
+body.rz-senior .rz-settings-head .MuiIconButton-root svg,
+body.rz-senior .rz-fileviewer-head .MuiIconButton-root svg,
+body.rz-senior .rz-browser-head .MuiIconButton-root svg,
+body.rz-senior .rz-browser-bar .MuiIconButton-root svg {
+  width: 20px;
+  height: 20px;
+}
+
+body.rz-senior .rz-browser-tab {
+  min-height: 38px;
+}
+
+body.rz-senior .rz-browser-tab-btn {
+  padding: 7px 6px 7px 11px;
+  font-size: 13px;
+}
+
+body.rz-senior .rz-browser-tab-close {
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+}
+
+body.rz-senior .rz-notes-head .MuiIconButton-root {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+
+body.rz-senior .rz-notes-head .MuiIconButton-root svg {
+  width: 18px;
+  height: 18px;
+}
+
+body.rz-senior .rz-note-card-actions .MuiIconButton-root {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+body.rz-senior .rz-note-color {
+  width: 24px;
+  height: 24px;
+}
+
+body.rz-senior .rz-note-form-foot .rz-btn {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+body.rz-senior .rz-tree-row {
+  height: 34px;
+  font-size: 13.5px;
+}
+
+body.rz-senior .rz-doll-phrase {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+}
+
+body.rz-senior .rz-doll-link {
+  padding: 4px 8px;
+  font-size: 12.5px;
+}

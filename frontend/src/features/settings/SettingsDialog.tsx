@@ -1,6 +1,6 @@
 /** Settings: two-factor authentication, signed-in devices, login history, notifications. */
 import { Button, Dialog, DialogContent, IconButton, MenuItem, Switch, Tab, Tabs, TextField } from "@mui/material";
-import { Archive, ArrowLeft, Download, ListTree, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
+import { Archive, ArrowLeft, Download, Glasses, ListTree, LoaderCircle, LogOut, Mic, MonitorSmartphone, ShieldCheck, ShieldOff, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
@@ -266,6 +266,8 @@ function InstallSetting() {
 
 function GeneralSection() {
   const config = useApp((s) => s.config);
+  const seniorMode = useUi((s) => s.seniorMode);
+  const setSeniorMode = useUi((s) => s.setSeniorMode);
   const showArchived = useUi((s) => s.showArchived);
   const setShowArchived = useUi((s) => s.setShowArchived);
   const foldTurns = useUi((s) => s.foldTurns);
@@ -275,6 +277,13 @@ function GeneralSection() {
     <div className="rz-settings-block">
       <PushSetting />
       <InstallSetting />
+      <div className="rz-settings-row">
+        <div>
+          <div className="rz-settings-title"><Glasses size={17} /> 老年模式</div>
+          <div className="dim">放大常用按钮，将语音与发送移至输入框右上角（只影响这台设备）</div>
+        </div>
+        <Switch checked={seniorMode} onChange={(e) => setSeniorMode(e.target.checked)} />
+      </div>
       <div className="rz-settings-row">
         <div>
           <div className="rz-settings-title"><Archive size={17} /> 显示已归档的会话和项目</div>

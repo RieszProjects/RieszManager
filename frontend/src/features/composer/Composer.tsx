@@ -14,7 +14,7 @@ import { storage } from "@/lib/storage";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { uuid4 } from "@/lib/uuid";
 import { useApp } from "@/store/app";
-import { toast } from "@/store/ui";
+import { toast, useUi } from "@/store/ui";
 import { handOff } from "@/lib/handoff";
 import { useSessions } from "@/store/sessions";
 import { ContextMeter } from "./ContextMeter";
@@ -561,6 +561,8 @@ export function Composer({
   const photoInput = useRef<HTMLInputElement>(null);
   /** Phones and tablets: the plain file input opens the camera / file browser, so offer the photo library directly. */
   const photoButton = isMobile || isCoarse();
+  const seniorMode = useUi((s) => s.seniorMode);
+  const floatingActions = seniorMode && !readOnly;
   const canSend = (text.trim().length > 0 || attachments.ids.length > 0) && !sending && !providerConfigIssue;
   const showStop = busy && hosted && !canSend;
   // Sending to an idle terminal session ends that process and carries the session on here: the one case worth a word.
@@ -604,8 +606,57 @@ export function Composer({
     </>
   );
 
+  const actionButtons = (
+    <>
+      {!readOnly && voice.available && (
+        <Tooltip title={voice.busy ? "" : voiceLabel} placement={floatingActions ? "top" : "left"}>
+          <span>
+            <IconButton
+              size={floatingActions ? "medium" : "small"}
+              className={`${floatingActions ? "rz-float-action rz-float-mic" : ""}${voice.recording ? " rz-mic-on" : ""}`.trim()}
+              onClick={() => void voice.toggle()}
+              disabled={voice.busy}
+              aria-busy={voice.busy}
+              aria-label={voiceLabel}
+            >
+              {voice.busy ? <LoaderCircle size={floatingActions ? 22 : 17} className="spin rz-mic-busy" /> : <Mic size={floatingActions ? 22 : 17} />}
+              {voice.recording && <span className="rz-mic-time">{voice.elapsed}s</span>}
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
+      {!readOnly && showStop ? (
+        <Tooltip title="中断（Esc）" placement={floatingActions ? "top" : "bottom"}>
+          <IconButton
+            className={`rz-send stop${floatingActions ? " rz-float-action" : ""}`}
+            aria-label="中断"
+            onClick={() => void interrupt()}
+          >
+            <Square size={floatingActions ? 18 : 14} fill="currentColor" />
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <Tooltip
+          title={readOnly ? "只读模式，无法发送消息" : providerConfigIssue ? "当前会话不能继续发送" : busy ? "加入队列" : "发送"}
+          placement={floatingActions ? "top" : "bottom"}
+        >
+          <span>
+            <IconButton
+              className={`rz-send${floatingActions ? " rz-float-action" : ""}`}
+              disabled={readOnly || !canSend}
+              aria-label={readOnly ? "发送" : busy ? "加入队列" : "发送"}
+              onClick={() => void submit()}
+            >
+              {sending ? <LoaderCircle size={floatingActions ? 22 : 17} className="spin" /> : <ArrowUp size={floatingActions ? 24 : 18} />}
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
+    </>
+  );
+
   return (
-    <div className="rz-composer-wrap">
+    <div className={`rz-composer-wrap${floatingActions ? " float-actions" : ""}`}>
       {/* Phones: session controls sit above the box so the input row never wraps. */}
       {isMobile && <div className={`rz-composer-chips${readOnly ? " rz-composer-readonly-chips" : ""}`}>{chips}</div>}
       {providerConfigIssue && <div className="rz-composer-provider-issue" role="alert">{providerConfigIssue}</div>}
@@ -619,7 +670,8 @@ export function Composer({
           empty={menu === "slash" ? "没有匹配的命令" : "没有匹配的文件"}
         />
       )}
-      <div className={`rz-composer${readOnly ? " readonly" : ""}${voice.recording ? " recording" : ""}`}>
+      <div className={`rz-composer${readOnly ? " readonly" : ""}${voice.recording ? " recording" : ""}${floatingActions ? " float-actions" : ""}`}>
+        {floatingActions && <div className="rz-composer-float">{actionButtons}</div>}
         {!readOnly && attachments.items.length > 0 && (
           <div className="rz-attachments">
             {attachments.items.map((a) => (
@@ -696,28 +748,7 @@ export function Composer({
           {!readOnly && sessionId && (state || knownHarness) && (
             <ContextMeter sessionId={sessionId} model={state?.model} hosted={hosted} live={other ? state?.context ?? null : undefined} />
           )}
-          {!readOnly && voice.available && (
-            <Tooltip title={voice.busy ? "" : voiceLabel} placement="left">
-              <IconButton size="small" className={voice.recording ? "rz-mic-on" : ""} onClick={() => void voice.toggle()}
-                disabled={voice.busy} aria-busy={voice.busy} aria-label={voiceLabel}>
-                {voice.busy ? <LoaderCircle size={17} className="spin rz-mic-busy" /> : <Mic size={17} />}
-                {voice.recording && <span className="rz-mic-time">{voice.elapsed}s</span>}
-              </IconButton>
-            </Tooltip>
-          )}
-          {!readOnly && showStop ? (
-            <Tooltip title="中断（Esc）">
-              <IconButton className="rz-send stop" onClick={() => void interrupt()}><Square size={14} fill="currentColor" /></IconButton>
-            </Tooltip>
-          ) : (
-            <Tooltip title={readOnly ? "只读模式，无法发送消息" : providerConfigIssue ? "当前会话不能继续发送" : busy ? "加入队列" : "发送"}>
-              <span>
-                <IconButton className="rz-send" disabled={readOnly || !canSend} onClick={() => void submit()}>
-                  {sending ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={18} />}
-                </IconButton>
-              </span>
-            </Tooltip>
-          )}
+          {!floatingActions && actionButtons}
         </div>
       </div>
     </div>

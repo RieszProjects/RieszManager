@@ -84,6 +84,8 @@ interface UiStore {
   showArchived: boolean;
   /** Fold completed turns' execution details into collapsible rows (per device, off by default). */
   foldTurns: boolean;
+  /** Larger hit targets, floating top-right composer actions, and compact edge doll (per device, off by default). */
+  seniorMode: boolean;
   toasts: Toast[];
 
   navigate: (route: Route, replace?: boolean) => void;
@@ -108,6 +110,7 @@ interface UiStore {
   setRenameTarget: (target: UiStore["renameTarget"]) => void;
   setShowArchived: (show: boolean) => void;
   setFoldTurns: (fold: boolean) => void;
+  setSeniorMode: (on: boolean) => void;
   toast: (message: string, severity?: Toast["severity"]) => void;
   dismissToast: (id: number) => void;
 }
@@ -177,6 +180,15 @@ function commitRoute(set: UiSet, route: Route, replace: boolean): void {
   set({ route, subagent: null, leftOpen: false, rightOverlay: false });
 }
 
+function applySeniorBodyClass(on: boolean): void {
+  if (typeof document !== "undefined") {
+    document.body?.classList.toggle("rz-senior", on);
+  }
+}
+
+const initialSeniorMode = storage.get("seniorMode", false);
+applySeniorBodyClass(initialSeniorMode);
+
 export const useUi = create<UiStore>((set, get) => ({
   route: parseRoute(window.location.pathname),
   contextProject: null,
@@ -198,6 +210,7 @@ export const useUi = create<UiStore>((set, get) => ({
   renameTarget: null,
   showArchived: storage.get("showArchived", false),
   foldTurns: storage.get("foldTurns", false),
+  seniorMode: initialSeniorMode,
   toasts: [],
 
   navigate: (route, replace = false) => {
@@ -284,6 +297,11 @@ export const useUi = create<UiStore>((set, get) => ({
   setFoldTurns: (foldTurns) => {
     storage.set("foldTurns", foldTurns);
     set({ foldTurns });
+  },
+  setSeniorMode: (seniorMode) => {
+    storage.set("seniorMode", seniorMode);
+    applySeniorBodyClass(seniorMode);
+    set({ seniorMode });
   },
   toast: (message, severity = "info") =>
     set((s) => ({ toasts: [...s.toasts, { id: ++toastId, message, severity }] })),
