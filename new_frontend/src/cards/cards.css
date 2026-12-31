@@ -100,42 +100,85 @@ canvas.id-portrait {
 }
 
 .id-choices button { flex: 1 0 auto; }
-.id-state { color: var(--muted); font-size: 13px; }
-.id-state[data-state=busy] { color: var(--green); }
-.id-state[data-state=waiting] { color: var(--red); }
-.id-state::before {
-  content: "";
-  display: inline-block;
-  margin-right: 6px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
+
+/* The editor fits the current set of options. Keep the first-time character sheet independent. */
+.id-editor .id-heading {
+  font-size: 19px;
+  margin-bottom: 8px;
 }
 
-.id-facts {
+.id-editor fieldset { gap: 14px; }
+.id-editor .id-summary { gap: 4cqi; }
+.id-editor .id-fields label { font-weight: 600; color: var(--green); }
+.id-editor .id-fields small {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.id-editor .id-fields input {
+  margin: 3px 0 8px;
+  padding: 6px 8px;
+  border: 2px solid #91754c;
+  border-radius: 3px;
+  background: #fffdf5;
+  box-shadow: inset 0 3px #eadbbf;
+  color: var(--ink);
+}
+
+.id-editor .id-categories {
+  background: #e2ead3;
+  border-block: 2px solid var(--green);
+  border-radius: 0;
+  gap: 8px 5px;
+  padding: 7px 4px 10px;
+}
+
+/* Keep three or four options per row, even when some labels are much shorter. */
+.id-editor .id-choices {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 7px 16px;
-  margin: 15px 0;
-  border-top: 1px solid var(--line);
-  padding: 14px 0 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 6px;
+  min-height: 0;
 }
 
-.id-facts dt, .id-ask small { color: var(--muted); }
-.id-facts dd { margin: 0; }
-.id-facts code { font-size: 13px; }
-.id-ask { display: grid; gap: 8px; margin-top: 12px; }
-.id-questions { display: flex; gap: 5px; flex-wrap: wrap; }
-.id-questions button { flex: 1 0 auto; min-height: 40px; padding: 6px 4px; font-size: 13px; }
-.id-ask small { font-size: 12px; }
-.id-reply {
-  padding: 12px;
-  background: var(--wash);
-  border-left: 3px solid var(--green);
-  border-radius: 4px;
-  white-space: pre-wrap;
+.id-editor .id-choices:has(> button:last-child:is(:nth-child(4), :nth-child(7))) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.id-consent {font-size:14px}
-.id-consent .id-actions button {flex:1}
-.id-reply {border:none;border-radius:14px 14px 14px 2px;padding:14px 16px}
+.id-editor .id-choices i {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #452f26;
+  box-shadow: inset 2px 2px #fff6, inset -2px -2px #46291a33;
+}
+
+.card .id-editor button[aria-pressed] {
+  padding-inline: 6px;
+  gap: 5px;
+}
+
+.card .id-editor .id-categories button[aria-pressed=false] {
+  --base: #64816a;
+  background: #f7f7df;
+  color: var(--rim);
+}
+
+.id-editor .id-actions { padding-top: 2px; }
+.id-editor .id-actions button[type=button] { flex-basis: 26%; }
+
+@container (max-width: 295px) {
+  .card .id-editor .id-choices button {
+    padding-inline: 2px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .id-editor .id-choices i { width: 12px; height: 12px; }
+}
+
+@media (max-height: 480px) {
+  .badge .card:has(.id-editor) {
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .id-editor fieldset { gap: 10px; }
+}

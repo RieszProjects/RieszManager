@@ -1,5 +1,5 @@
 export type Direction = 'up' | 'left' | 'down' | 'right'
-export type Pose = 'stand' | 'walk' | 'type' | 'drink' | 'read' | 'carry' | 'sit'
+export type Pose = 'stand' | 'walk' | 'type' | 'drink' | 'sip' | 'read' | 'carry' | 'sit'
 
 export const options: { name: string; values: string[] }[] = [
   { name: '肤色', values: ['暖瓷', '杏桃', '蜂蜜', '焦糖', '栗棕', '可可'] },

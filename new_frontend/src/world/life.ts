@@ -1,43 +1,38 @@
+import { hash } from './seed'
 import type { Person, Project } from '../data'
-import type { Identity, Profile } from '../cards/service'
-import { makeLook, type drawHuman } from '../art/human'
+import type { drawHuman } from '../art/human'
 import { distance, type Point } from './geometry'
-import { layout, wingAt, type Plan } from './plan'
+import { layout, wingAt, sceneAt, type Plan, type Spot } from './plan'
+import { locate } from './address'
+import { rebase } from './navigation'
+import { type Waypoint } from './stairs'
+import { commute, passVisitor } from './staffRoutes'
+import { Outings, assemble, pause, type Visit } from './outings'
 
 type Dir = Parameters<typeof drawHuman>[2]
 type Pose = Parameters<typeof drawHuman>[3]
-export type Actor = Point & { travel: number; dir: Dir; pose: Pose; path: Point[] }
+export type Actor = Point & {
+  level: number
+  travel: number
+  dir: Dir
+  pose: Pose
+  path: Waypoint[]
+  holding?: 'bun' | 'berry' | 'seed'
+}
 export type Worker = Actor & {
   key: number
   person: Person
-  action: 'work' | 'break' | 'leave' | 'errand'
+  action: 'work' | 'break' | 'leave' | 'errand' | 'visit'
+  visit?: Visit
+  snackUntil?: number
+  thanksUntil?: number
   until: number
   seated: number
   entering: number
 }
-export function actor(p: Point): Actor {
-  return { x: p.x, y: p.y, dir: 'down', pose: 'stand', travel: 0, path: [] }
+export function actor(p: Spot): Actor {
+  return { x: p.x, y: p.y, level: p.level ?? 1, dir: 'down', pose: 'stand', travel: 0, path: [] }
 }
-function hash(s: string) {
-  let n = 5381
-  for (const c of s) n = (Math.imul(n, 33) ^ c.charCodeAt(0)) >>> 0
-  return n
-}
-export function identity(p: Person, profile: Profile): Identity {
-  const entry = profile.people?.[p.id]
-  if (entry) return entry
-  const seed = hash(p.id),
-    look = makeLook(p.id)
-  const name =
-    '陈林苏叶夏周许乔陆程沈郑柳白宋韩顾万金杨'[seed % 20] +
-    '安晓若清映星可小雨嘉怀亦以思'[Math.floor(seed / 20) % 14] +
-    '远橙梨书禾川山野初竹白桥月然夏言'[Math.floor(seed / 280) % 16]
-  return {
-    name: p.intern ? name : p.title || '未命名会话',
-    look: p.intern ? look.slice(0, 5) + '5' + look.slice(6) : look,
-  }
-}
-
 export function face(a: Actor, dx: number, dy: number) {
   if (dx || dy) a.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
 }
@@ -49,15 +44,19 @@ export function walk(a: Actor, dx: number, dy: number) {
   a.pose = 'walk'
 }
 export function advance(a: Actor, budget: number) {
-  while (a.path.length && budget > 0) {
+  while (a.path.length && budget >= 0) {
     const next = a.path[0],
       d = distance(a, next)
     if (d) {
+      if (!budget) break
       const f = Math.min(1, budget / d)
       walk(a, (next.x - a.x) * f, (next.y - a.y) * f)
     }
     budget -= d
-    if (budget >= 0) a.path.shift()
+    if (budget >= 0) {
+      if (next.level !== undefined) a.level = next.level
+      a.path.shift()
+    }
   }
   if (!a.path.length) a.pose = 'stand'
 }
@@ -66,6 +65,12 @@ export class Life {
   plan: Plan = layout([], [])
   staff = new Map<string, Worker>()
   time = 0
+  occupancy = 0
+  private outings = new Outings()
+  private invite = (a: Worker, v: Visit) => this.move(a, 'visit', v)
+  meet(project: string) {
+    return assemble(this, project, this.invite)
+  }
   private shape = ''
   private arrived = false
   private order = new Map<string, number>()
@@ -77,12 +82,33 @@ export class Life {
     const roster = [...people].sort((a, b) => this.order.get(a.id)! - this.order.get(b.id)!)
     const shape = JSON.stringify([
       projects.map((p) => [p.id, p.name]).sort(),
-      roster.map((p) => [p.id, p.project, p.intern]),
+      roster.map((p) => [p.id, p.project, p.intern, p.mentor]),
     ])
     const changed = this.shape !== shape
+    const reroute = new Set<string>()
     if (changed) {
-      this.plan = layout(projects, roster, this.plan)
+      const old = this.plan
+      this.plan = layout(projects, roster, old)
       this.shape = shape
+      for (const [id, a] of this.staff) {
+        if (!this.plan.byProject.has(a.person.project) && !this.plan.seats.has(id)) {
+          this.staff.delete(id)
+          this.order.delete(id)
+          continue
+        }
+        rebase(old, this.plan, a)
+        const dest = this.destination(a.person, a.action, a.visit)
+        const end = a.path.at(-1) ?? a
+        if (
+          !dest ||
+          distance(end, dest) > 0.01 ||
+          (end.level ?? 1) !== (dest.level ?? 1) ||
+          !a.path.every((p, i) => p.stair || sceneAt(this.plan, p).floor.clear(a.path[i - 1] ?? a, p))
+        ) {
+          if (a.action === 'leave') this.move(a, 'leave')
+          else reroute.add(id)
+        }
+      }
     }
     const active = new Set(roster.map((p) => p.id))
     for (const [id, a] of this.staff)
@@ -97,14 +123,22 @@ export class Life {
       const old = this.staff.get(p.id)
       const goal = p.state === 'idle' ? 'break' : 'work'
       if (old) {
-        const update = old.person.state !== p.state || changed || old.action === 'leave'
+        const update =
+          old.person.state !== p.state ||
+          reroute.has(p.id) ||
+          old.action === 'leave' ||
+          old.person.project !== p.project
+        const stay = old.visit && old.person.state === p.state && old.person.project === p.project
         old.person = p
-        if (update) this.move(old, goal)
+        if (update) {
+          if (stay) this.move(old, 'visit', old.visit)
+          else this.move(old, goal)
+        }
         continue
       }
       const target = goal === 'work' ? seat.work : seat.tea
       const arriving = this.arrived && p.intern
-      const start = arriving ? this.gate(target, p.id) : target
+      const start = arriving ? this.gate(p) : target
       const entering = arriving ? Math.max(this.time, this.arrivals.get(p.project) ?? 0) : 0
       if (arriving) this.arrivals.set(p.project, entering + 0.72)
       const a: Worker = {
@@ -122,78 +156,70 @@ export class Life {
     this.arrived = true
     return changed
   }
-  private gate(p: Point, id: string) {
-    return { x: wingAt(this.plan, p.x).x + ((hash(id) % 3) - 1) * 8, y: 128 }
+  private gate(p: Person): Spot {
+    const wing = this.plan.byProject.get(p.project) ?? this.plan.wings[0]
+    return { x: wing.x + ((hash(p.id) % 3) - 1) * 8, y: 128, level: 1 }
   }
-  private move(a: Worker, action: Worker['action']) {
-    const seat = this.plan.seats.get(a.person.id)
-    const target =
-      action === 'leave'
-        ? this.gate(a, a.person.id)
-        : action === 'errand'
-          ? { x: wingAt(this.plan, a.x).x + (a.person.intern ? 216 : -88), y: a.person.intern ? -96 : -40 }
-          : action === 'work'
-            ? seat?.work
-            : seat?.tea
+  private destination(person: Person, action: Worker['action'], visit?: Visit): Spot | undefined {
+    if (visit) return locate(this.plan, visit.goal)
+    if (action === 'leave') return this.gate(person)
+    const seat = this.plan.seats.get(person.id)
+    if (!seat) return
+    if (action === 'errand') {
+      const { x } = wingAt(this.plan, seat.work.x)
+      return { x: x + (person.intern ? 216 : -88), y: person.intern ? -96 : -40, level: seat.level }
+    }
+    return action === 'work' ? seat.work : seat.tea
+  }
+  private move(a: Worker, action: Worker['action'], visit?: Visit) {
+    const target = this.destination(a.person, action, visit)
     if (!target) return
-    const f = this.plan.floor
-    if (!f.free(a)) Object.assign(a, f.nearest(a))
+    if (a.visit?.kind === 'shop' && action === 'break') a.snackUntil = this.time + 52
+    if (a.visit !== visit) this.occupancy++
+    const continuing = visit && a.visit === visit
+    a.visit = visit
     a.action = action
-    const points: Point[] = []
-    // Cross thresholds straight on. Turn in the hall, clear of the foreground wall.
-    const source = wingAt(this.plan, a.x)
-    const dest = wingAt(this.plan, target.x)
-    if (a.y < 0 && target.y > 96) {
-      const x = a.person.intern ? source.rooms.study.x : source.x
-      if (a.y < -96) points.push({ x, y: a.y + 8 })
-      points.push({ x, y: -40 }, { x, y: 40 })
-    }
-    if (a.y > 96 && a.x > source.x + 48 && target.y < 96) {
-      const x = source.rooms.tea.x
-      points.push({ x, y: 128 }, { x, y: 48 })
-    }
-    if (action === 'break' && (a.y < 96 || a.x < source.x + 48 || source !== dest)) {
-      const x = dest.rooms.tea.x
-      points.push({ x, y: 48 }, { x, y: 128 })
-    }
-    if (a.y > 96 && target.y < 0) {
-      const x = a.person.intern ? dest.rooms.study.x : dest.x
-      points.push({ x, y: 40 }, { x, y: -40 })
-    }
-    if (action === 'work' && distance(a, target) > 10) points.push({ x: target.x, y: target.y + 8 })
-    points.push(target)
-    a.path = []
-    for (const point of points) {
-      const from = a.path.at(-1) ?? a
-      if (distance(from, point) > 0) a.path.push(...f.route(from, point))
-    }
-    a.until = this.time + (action === 'errand' ? 5 : 14 + (a.key % 31))
+    commute(this.plan, a, target)
+    if (visit) {
+      // Start the visit on arrival. An unrelated roster change must not
+      // keep extending the meeting or turn a long walk into a zero-length stop.
+      if (!continuing) a.until = Infinity
+      if (!a.path.length && !Number.isFinite(a.until)) a.until = this.time + visit.duration
+    } else a.until = this.time + (action === 'errand' ? 5 : 14 + (a.key % 31))
     this.rest(a)
   }
   private rest(a: Worker) {
     if (a.path.length) return
-    if (a.action === 'work') {
+    if (a.visit) pause(a, a.visit, this.time)
+    else if (a.action === 'work') {
       a.dir = 'up'
       a.pose = a.person.state === 'waiting' ? 'sit' : 'type'
     } else if (a.action === 'break') {
-      a.dir = 'down'
       const period = (this.time + (a.key % 20)) % 18
-      a.pose = period < 5 ? 'drink' : period < 12 ? 'sit' : 'read'
+      a.pose = period < 4 ? 'drink' : period < 13 ? 'sit' : 'read'
+      const seat = this.plan.seats.get(a.person.id)
+      a.dir = a.pose === 'sit' && period < 10 && seat ? seat.loungeDir : 'down'
     } else {
       a.pose = 'carry'
       a.dir = 'down'
     }
   }
-  tick(dt: number) {
+  tick(dt: number, visitor?: Actor) {
     this.time += dt
+    this.outings.tick(this, this.invite)
     for (const [id, a] of this.staff) {
-      if (a.entering > this.time) continue
+      if (a.entering > this.time || (a.visit && a.visit.depart > this.time)) continue
       if (a.path.length) {
         if (a.seated > 0) {
           a.seated = Math.max(0, a.seated - dt * 5)
           continue
         }
+        if (visitor && visitor.pose !== 'walk') passVisitor(this.plan, a, visitor)
         advance(a, dt * 52)
+        if (!a.path.length && a.visit) {
+          this.occupancy++
+          a.until = this.time + a.visit.duration
+        }
       }
       if (!a.path.length && a.action === 'work') a.seated = Math.min(1, a.seated + dt * 5)
       if (a.path.length) continue
@@ -202,7 +228,8 @@ export class Life {
         continue
       }
       if (a.until < this.time) {
-        if (a.action === 'errand') this.move(a, 'work')
+        if (a.visit) this.move(a, a.person.state === 'idle' ? 'break' : 'work')
+        else if (a.action === 'errand') this.move(a, 'work')
         else if (a.action === 'work' && a.person.state === 'busy' && a.key % 3 === 0) this.move(a, 'errand')
       }
       this.rest(a)

@@ -29,10 +29,11 @@ export function useRoster(): Roster {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
-export async function excerptFor(person: Person): Promise<string> {
+export async function excerptFor(person: Person, cancel?: AbortSignal): Promise<string> {
   const child = person.agent ? `/subagents/${encodeURIComponent(person.agent)}` : "";
   const path = `sessions/${encodeURIComponent(person.session)}${child}/items`;
-  const signal = AbortSignal.timeout(15000);
+  const deadline = AbortSignal.timeout(15000);
+  const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
   let before: number | undefined;
   // A busy turn can end in several pages of tools. Bound the cost of a quick question.
   for (let page = 0; page < 3; page++) {

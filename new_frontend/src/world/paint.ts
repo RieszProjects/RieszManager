@@ -1,60 +1,18 @@
 import { Sprites } from './sprites'
 import { drawGarden } from '../art/garden'
 import { drawHuman } from '../art/human'
+import { carry, shadow, signal, ink } from '../art/activity'
 import { ground, noise } from '../art/interior'
 import { pixels, stamp } from '../art/gardenPixels'
 import type { Profile } from '../cards/service'
 import type { Point } from './geometry'
-import { identity, type Actor, type Life } from './life'
-import { areaAt, wallHeight, wingAt, type Plan } from './plan'
+import type { Actor, Life } from './life'
+import { identity } from './identity'
+import { areaAt, sceneAt, wallHeight, wingAt, type Scene } from './plan'
 import type { Animal } from './pets'
-import type { Target } from './targets'
+import { landingBlend } from './stairs'
+import { promptY, type Target } from './targets'
 
-type Context = CanvasRenderingContext2D
-
-const ink = { w: '#fff9e1', s: '#543c33', p: '#ef9475', y: '#f8c568', g: '#3d7460' }
-function shadow(c: Context, width: number, depth: number) {
-  const p = pixels(c, false)
-  for (let y = -depth; y <= depth; y++) {
-    const w = Math.round(width * Math.sqrt(1 - (y / depth) ** 2))
-    p('#28303724', -w + 2, y, w * 2)
-    if (w > 3) p('#422e2628', -w + 4, y - 1, w * 2 - 6)
-  }
-}
-
-function signal(c: Context, kind: string, t: number) {
-  const p = pixels(c, false)
-  const off = -Math.round(Math.sin(t * 4))
-  const rows =
-    kind === 'pet'
-      ? ['.ss..ss.', 'sppsspps', 'spwpppps', 'spppppps', '.spppps.', '..spps..', '...ss...']
-      : kind === 'file'
-        ? [
-            '.sssss....',
-            'syyyys....',
-            'sywwwssss.',
-            'sywwwwwws.',
-            'sssyyyyyys',
-            'syyyyyyyys',
-            'syyyyyyyys',
-            '.ssssssss.',
-          ]
-        : kind === 'wait'
-          ? ['.ssss.', 'syyyys', 'sywwys', 'sywwys', 'syyyys', 'sywwys', '.ssss.']
-          : kind === 'chat'
-            ? [
-                '..sssssss..',
-                '.swwwwwwws.',
-                'swwwwwwwwws',
-                'swgwgwgwwws',
-                'swwwwwwwwws',
-                '.sswwwssss.',
-                '..sws......',
-                '..ss.......',
-              ]
-            : ['..w..', '..w..', 'wwyww', '..w..', '..w..']
-  stamp(p, ink, -Math.floor(rows[0].length / 2), off - rows.length, rows)
-}
 export type Frame = {
   life: Life
   hero: Actor
@@ -70,8 +28,9 @@ type Layer = { y: number; draw: () => void }
 
 export class Painter {
   private tiles = new Map<string, HTMLCanvasElement>()
-  private last?: Plan
+  private last?: Scene
   private frame?: Frame
+  private adjacent?: Painter
   private sprites = new Sprites()
   scale = 2
   left = 0
@@ -97,9 +56,13 @@ export class Painter {
     if (this.frame) this.render(this.frame)
   }
   world(clientX: number, clientY: number) {
-    return { x: this.left + clientX / this.scale, y: this.top + clientY / this.scale }
+    const rect = this.canvas.getBoundingClientRect()
+    return {
+      x: this.left + ((clientX - rect.left) * this.canvas.width) / rect.width,
+      y: this.top + ((clientY - rect.top) * this.canvas.height) / rect.height,
+    }
   }
-  private floor(plan: Plan) {
+  private floor(plan: Scene) {
     if (plan !== this.last) {
       this.last = plan
       this.tiles.clear()
@@ -126,7 +89,7 @@ export class Painter {
     const { hero, life, profile, animals, focus, camera, anonymous, mobile, nearby = true } = frame
     const { canvas, c } = this,
       t = life.time,
-      plan = life.plan
+      plan = sceneAt(life.plan, hero)
     this.left = Math.round(camera.x - canvas.width / 2)
     this.top = Math.round(camera.y - canvas.height / 2)
     const visible = ({ x, y }: Point) =>
@@ -149,12 +112,18 @@ export class Painter {
     c.save()
     c.translate(-this.left, -this.top)
     this.floor(plan)
+    const people = [...life.staff.values()].filter(
+      (a) => a.level === plan.level && visible(a) && a.entering <= t && sceneAt(life.plan, a) === plan,
+    )
+    const participants = people.filter((a) => a.visit?.kind === 'meeting' && !a.path.length)
+    const meetings = new Set(participants.map((a) => a.person.project))
     for (const a of plan.items)
       if (visible(a)) {
         const { kind } = a
         const npc = a.owner ? life.staff.get(a.owner) : undefined
-        const occupied = !!npc && npc.seated > 0
         const chair = kind === 'chair'
+        const front = chair && !a.owner && participants.some((n) => n.dir === 'up' && n.x === a.x && n.y === a.y + 4)
+        const occupied = front || (!!npc && npc.seated > 0 && npc.level === plan.level)
         const seat = chair && npc && occupied ? Math.round((1 - npc.seated) * 8) : 0
         const passing = chair && npc?.path.length && !occupied && Math.hypot(npc.x - a.x, npc.y - a.y) < 24
         const shift = passing ? Math.round(Math.max(0, 24 - Math.hypot(npc.x - a.x, npc.y - a.y)) * 0.64) : 0
@@ -170,30 +139,39 @@ export class Painter {
             )
               c.globalAlpha = 0.55
             if (!chair || !occupied) shadow(c, Math.round(a.width * 0.53), kind === 'tree' ? 10 : 5)
-            this.sprites.draw(c, a, t, !!occupied || (!chair && a === focus))
+            const inUse =
+              occupied ||
+              (a.touchedUntil ?? 0) > t ||
+              ((kind === 'presentation' || kind === 'conference') && meetings.has(a.project))
+            const preview = a === focus && !chair && kind !== 'curio' && !a.owner
+            this.sprites.draw(c, a, t, inUse || preview)
           },
           chair && occupied ? seat + 1 : 0,
         )
       }
-    const people = [...life.staff.values()].filter((a) => visible(a) && a.entering <= t)
-    for (const a of people)
+    for (const a of people) {
+      const seatedHeight = participants.includes(a) && a.dir === 'up' ? 6 : Math.round(8 * a.seated)
       layer(
         a,
         () => {
-          c.translate(0, -Math.round(8 * a.seated))
-          if (!a.seated) shadow(c, 9, 3)
+          c.translate(0, -seatedHeight)
+          if (!seatedHeight) shadow(c, 9, 3)
           drawHuman(c, identity(a.person, profile).look, a.dir, a.pose, a.travel, t)
-          if (a.person.state === 'waiting') {
+          if ((a.snackUntil ?? 0) > t) carry(c, 'bun', a, t)
+          if ((a.thanksUntil ?? 0) > t) {
+            c.translate(0, -35)
+            signal(c, 'pet', t)
+          } else if (a.person.state === 'waiting') {
             c.translate(0, -36)
             signal(c, 'wait', t)
-          }
-          if (a.pose === 'read' && Math.sin(t * 0.85 + a.key) > 0.68) {
+          } else if (a.pose === 'read' && (a.visit || Math.sin(t * 0.85 + a.key) > 0.68)) {
             c.translate(5, -33)
             signal(c, 'chat', t * 0.5)
           }
         },
-        -Math.round(8 * a.seated),
+        -seatedHeight,
       )
+    }
     for (const a of animals)
       if (visible(a))
         layer(a, () => {
@@ -213,22 +191,23 @@ export class Painter {
       layer(hero, () => {
         shadow(c, 10, 4)
         drawHuman(c, profile.player?.look ?? '12100213', hero.dir, hero.pose, hero.travel, t)
+        if (hero.holding) carry(c, hero.holding, hero, t)
         const bob = Math.round(Math.sin(t * 3))
         if (t < 4) stamp(p, ink, -3, -42 + bob, ['...s...', '..sws..', '.swyws.', '..sys..', '...s...'])
       })
       if (hero.path.length) {
-        const to = hero.path.at(-1)!
+        const to = hero.path.find((step) => step.stair) ?? hero.path.at(-1)!
         for (let i = 0; i < 8; i++)
           p(
             '#fff1b5',
-            to.x + Math.round(6 * Math.cos((i * Math.PI) / 4)),
-            to.y + Math.round(3 * Math.sin((i * Math.PI) / 4)),
+            Math.round(to.x + 6 * Math.cos((i * Math.PI) / 4)),
+            Math.round(to.y + 3 * Math.sin((i * Math.PI) / 4)),
             2,
           )
       }
     }
     // Repaint the foreground face of a partition over feet on its far side.
-    const behind = (w: Plan['walls'][number], a: Point) =>
+    const behind = (w: Scene['walls'][number], a: Point) =>
       a.y < w.y + w.h && a.y > w.y - 24 && a.x >= w.x - 8 && a.x < w.x + w.w + 8
     const walls = plan.walls.filter(
       (w) =>
@@ -267,10 +246,10 @@ export class Painter {
         pet = 'moving' in focus
       const file = !person && focus.kind === 'bookcase'
       const x = Math.round(focus.x),
-        y = Math.round(focus.y) - (person ? 36 + Math.round(8 * focus.seated) : pet ? 20 : file ? 48 : 34)
+        y = promptY(focus, hero)
       c.save()
       c.translate(x, y)
-      signal(c, person ? 'chat' : file ? 'file' : 'glow', t)
+      signal(c, person ? 'chat' : file ? 'file' : pet ? 'pet' : 'glow', t)
       if (nearby && !mobile)
         stamp(p, ink, 8, -8, [
           '.sssss.',
@@ -286,5 +265,18 @@ export class Painter {
       c.restore()
     }
     c.restore()
+    // Both staircases share a landing. Blend live scenes by distance across
+    // it, so a dropped frame or paused walk cannot separate the two views.
+    const blend = landingBlend(hero.path, hero.x - wingAt(plan, hero.x).x)
+    if (blend?.alpha) {
+      const adjacent = (this.adjacent ??= new Painter(document.createElement('canvas')))
+      if (adjacent.canvas.width !== canvas.width) adjacent.canvas.width = canvas.width
+      if (adjacent.canvas.height !== canvas.height) adjacent.canvas.height = canvas.height
+      adjacent.render({ ...frame, hero: { ...hero, path: [], level: blend.level }, focus: undefined })
+      c.save()
+      c.globalAlpha = blend.alpha
+      c.drawImage(adjacent.canvas, 0, 0)
+      c.restore()
+    }
   }
 }

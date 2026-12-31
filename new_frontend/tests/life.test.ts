@@ -1,3 +1,4 @@
+import { sceneAt } from '../src/world/plan'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Person } from '../src/data'
@@ -26,17 +27,16 @@ test('workers enter through the doorway and clear the painted tabletops on both 
   for (const count of [4, 15]) {
     const life = new Life()
     life.sync(projects, roster(count, 'waiting'))
-    const { floor, items, seats } = life.plan
+    const { items, seats } = life.plan
     const tables = items.filter((p) => p.kind === 'table')
     for (const state of ['idle', 'waiting'] as const) {
       life.sync(projects, roster(count, state))
       for (let frame = 0; frame < 1500; frame++) {
         life.tick(1 / 60)
         for (const a of life.staff.values()) {
-          assert.ok(floor.free(a))
+          assert.ok(sceneAt(life.plan, a).floor.free(a))
           if (Math.abs(a.y - 96) < 24) assert.equal(a.x, 168)
-          for (const t of tables)
-            if (a.y >= t.y - 22 && a.y < t.y) assert.ok(Math.abs(a.x - t.x) >= t.width / 2 + 5)
+          for (const t of tables) if (a.y >= t.y - 22 && a.y < t.y) assert.ok(Math.abs(a.x - t.x) >= t.width / 2 + 5)
         }
       }
       for (const [id, seat] of seats)

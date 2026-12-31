@@ -54,7 +54,7 @@ export async function profile(patch?: Partial<Profile>): Promise<Profile> {
 function redact(text: string, limit: number) {
   const clean = text
     .replace(/```[\s\S]*?(?:```|$)/g, "[代码]")
-    .replace(/(?:https?:\/\/|\/|[A-Z]:\\)\S+/gi, "[地址]")
+    .replace(/(?:https?:\/\/|[A-Z]:\\|(?<![\p{L}\p{N}])\/|\/(?=[^\s/]+\/))\S+/giu, "[地址]")
     .replace(/\S+@\S+|[A-Za-z0-9_=-]{20,}/g, "[隐去]")
     .replace(/(?:密钥|口令|密码|secret|token|password|api.?key|authorization).*$/gim, "[隐去]");
   return Array.from(clean).slice(0, limit).join("");
@@ -69,7 +69,7 @@ export async function ask(
   const data = await campus(
     "ask",
     {
-      question,
+      question: redact(question, 2000),
       status,
       name: redact(name, 256),
       title: redact(title, 1024),

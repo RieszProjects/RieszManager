@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Play, type Event } from '../src/world/play'
-import { areaAt, wingAt, layout, wallHeight, type Area } from '../src/world/plan'
+import { areaAt, wingAt, sceneAt, layout, wallHeight, type Area } from '../src/world/plan'
 import { distance, type Point } from '../src/world/geometry'
 import type { Person } from '../src/data'
 import { gait } from '../src/art/humanLegs'
@@ -36,40 +36,44 @@ function run(game: Play, frames: number) {
 test('keyboard alone crosses thresholds into every room, retraces and reaches another project', () => {
   const g = new Play(() => {})
   g.sync(projects, team)
-  function hold(key: string, n: number, area: Area) {
+  function walkTo(key: string, goal: number, area: Area) {
+    const axis = key === 'a' || key === 'd' ? 'x' : 'y'
     g.keys.add(key)
-    run(g, n)
+    for (let i = 0; i < 600 && Math.abs(g.hero[axis] - goal) > 1; i++) run(g, 1)
     g.keys.clear()
+    assert.ok(Math.abs(g.hero[axis] - goal) <= 1, `${axis}=${g.hero[axis]}, expected ${goal}`)
     assert.equal(place(g), area)
   }
-  hold('s', 130, 'hall')
-  hold('a', 210, 'hall')
-  hold('w', 58, 'archive')
-  hold('s', 58, 'hall')
-  hold('d', 420, 'hall')
-  hold('w', 58, 'study')
-  hold('s', 58, 'hall')
-  hold('a', 52, 'hall')
-  hold('s', 72, 'tea')
-  hold('w', 72, 'hall')
-  hold('a', 315, 'hall')
-  hold('s', 72, 'lobby')
-  hold('w', 72, 'hall')
-  hold('d', 157, 'hall')
-  hold('s', 300, 'garden')
-  hold('w', 300, 'hall')
-  hold('d', 540, 'hall')
-  hold('w', 100, 'work')
+  walkTo('s', 40, 'hall')
+  walkTo('a', -224, 'hall')
+  walkTo('w', -24, 'archive')
+  walkTo('s', 40, 'hall')
+  walkTo('d', 224, 'hall')
+  walkTo('w', -24, 'study')
+  walkTo('s', 40, 'hall')
+  walkTo('a', 168, 'hall')
+  walkTo('s', 116, 'tea')
+  walkTo('w', 40, 'hall')
+  walkTo('a', -168, 'hall')
+  walkTo('s', 116, 'lobby')
+  walkTo('w', 40, 'hall')
+  walkTo('d', 0, 'hall')
+  walkTo('s', 360, 'garden')
+  walkTo('w', 40, 'hall')
+  walkTo('d', 576, 'hall')
+  walkTo('w', -68, 'work')
   assert.equal(wingAt(g.plan, g.hero.x).project.id, '夏')
 })
 test('every work and break position reachable, including extended rows', () => {
   for (const count of [1, 8, 25, 50]) {
-    const { floor, seats } = layout(
+    const plan = layout(
       projects,
       Array.from({ length: count }, (_, i) => employee(i)),
     )
-    assert.equal(seats.size, count)
-    for (const [id, a] of seats) {
+    assert.equal(plan.seats.size, count)
+    for (const [id, a] of plan.seats) {
+      const { floor } = sceneAt(plan, a.work)
+      assert.equal(floor, sceneAt(plan, a.tea).floor)
       assert.ok(floor.free(a.work) && floor.free(a.tea), 'seat ' + id + '/' + count)
       const route = floor.route(a.tea, a.work)
       assert.ok(route.length && distance(route.at(-1)!, a.work) < 1, 'walk ' + id + '/' + count)
@@ -212,20 +216,24 @@ test('directory trips clear occupied sofas and take the corridor between project
 
 test('furniture and shadows stay clear of the entire south wall when either lounge grows', () => {
   for (const n of [0, 1, 5, 6, 7, 11, 12, 13, 50, 101]) {
-    const plan = layout(projects, Array.from({length:n},(_,i)=>employee(i)))
+    const plan = layout(
+      projects,
+      Array.from({ length: n }, (_, i) => employee(i)),
+    )
     for (const a of plan.items) {
       const wing = wingAt(plan, a.x)
       if (a.y < 96 || a.y > wing.bottom) continue
-      assert.ok(a.y + 6 <= wing.bottom + 6 - wallHeight, JSON.stringify({n, a}))
+      assert.ok(a.y + 6 <= wing.bottom + 6 - wallHeight, JSON.stringify({ n, a }))
     }
   }
 })
 
 test('visitors stop at the outside armrest and cannot walk into either sitter', () => {
-  const g = new Play(() => {})
   const resting = Array.from({ length: 8 }, (_, i) => ({ ...employee(i), state: 'idle' as const }))
-  g.sync(projects, resting)
-  for (const a of g.life.staff.values()) {
+  for (const p of resting) {
+    const g = new Play(() => {})
+    g.sync(projects, resting)
+    const a = g.life.staff.get(p.id)!
     Object.assign(g.hero, g.plan.wings[0].rooms.tea)
     const seat = g.plan.seats.get(a.person.id)!
     g.go(a.person.id)

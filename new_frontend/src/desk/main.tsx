@@ -80,7 +80,9 @@ function Standalone() {
   );
 }
 
-setupBackStack();
+// The preloaded archive survives closing. Its previews use the host's Back
+// entry so a hidden file cannot consume the next visit's navigation.
+if (!repository || parent === window || !params.has("fold")) setupBackStack();
 if (workbench) startWorkbench();
 
 const root = createRoot(document.getElementById("root")!);

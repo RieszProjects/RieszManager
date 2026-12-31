@@ -1,0 +1,264 @@
+/* The stage shows through the spaces between bubbles. Only the log scrolls vertically. */
+.sidechat {
+  --sc-rim: #214a3c;
+  --sc-gold: #e7b869;
+  --sc-shadow: 0 3px #24392842, 2px 6px 12px #30241338;
+  position: relative;
+  isolation: isolate;
+  width: clamp(272px, 23vw, 350px);
+  max-height: min(78dvh, 660px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 5px 8px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+/* Fade the room only behind the conversation. The halo never intercepts stage clicks. */
+.sidechat::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -42px -36px;
+  background: #123b31a6;
+  backdrop-filter: blur(2px);
+  mask-image: radial-gradient(ellipse closest-side, #000 30%, #000b 62%, transparent);
+}
+
+.sidechat :is(.sc-log, .sc-choices, textarea) {
+  scrollbar-color: #a78a58 transparent;
+  overscroll-behavior: contain;
+}
+
+.sidechat .sc-log {
+  overflow: auto;
+  position: relative;
+  padding: 6px 10px 10px;
+  overflow-wrap: anywhere;
+}
+
+.sidechat .sc-log:empty { display: none; }
+
+.sidechat :where(.sc-bubble, .sc-entry) {
+  --fill: #fff9eb;
+  position: relative;
+  border-radius: 7px;
+  border: 2px solid var(--sc-rim);
+  background: var(--fill);
+  box-shadow: inset 0 -2px #a16b292b, inset 0 2px #ffffff42, var(--sc-shadow);
+}
+
+.sidechat .sc-bubble {
+  width: fit-content;
+  max-width: 94%;
+  padding: 8px 12px 10px;
+  white-space: pre-wrap;
+  animation: sc-arrive .18s steps(4) both;
+}
+
+.sidechat .sc-bubble + .sc-bubble { margin-top: 10px; }
+.sidechat .sc-mine { --fill: var(--green); color: #fffdf2; margin-right: auto; }
+.sidechat .sc-theirs { margin-left: auto; }
+
+/* Stepped tails use the bubble's paper colour, with a second silhouette for the ink. */
+.sidechat .sc-bubble::before,
+.sidechat .sc-bubble::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: -10px;
+  width: 12px;
+  height: 12px;
+  background: var(--sc-rim);
+  clip-path: polygon(0 0,100% 0,100% 100%,66.67% 100%,66.67% 66.67%,33.33% 66.67%,33.33% 33.33%,0 33.33%);
+}
+
+.sidechat .sc-bubble::after {
+  background: var(--fill);
+  top: 12px;
+  left: -6px;
+}
+
+.sidechat .sc-theirs::before,
+.sidechat .sc-theirs::after {
+  left: auto;
+  right: -10px;
+  transform: scaleX(-1);
+}
+
+.sidechat .sc-theirs::after { right: -6px; }
+
+/* Authorization is a separate slip, with no speaker or speech tail. */
+.sidechat .sc-notice {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid #76542b;
+  border-radius: 3px;
+  background: linear-gradient(#fffcef, #fff3d9);
+  box-shadow: inset 0 0 0 2px #ffe0a7, 0 2px #bc8f4d, var(--sc-shadow);
+  font-size: 13px;
+}
+
+.sidechat .sc-notice strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--green);
+  font-size: 14px;
+}
+
+.sidechat .sc-notice > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px dashed #be9b5f;
+  margin-top: 7px;
+  padding-top: 7px;
+}
+
+.sidechat .sc-notice button {
+  padding: 6px 10px;
+  min-height: 36px;
+  border-radius: 4px;
+  box-shadow: 0 2px #b18552;
+}
+
+.sidechat .sc-notice .primary { box-shadow: 0 2px var(--sc-rim); }
+
+.sidechat .sc-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 4px 6px;
+  color: var(--red);
+}
+
+.sidechat .sc-progress button {
+  flex: none;
+  color: var(--green);
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.sidechat .sc-progress span { display: flex; gap: 4px; }
+.sidechat .sc-progress i {
+  width: 5px;
+  height: 5px;
+  background: var(--green);
+  animation: sc-dot .9s steps(3) infinite;
+}
+.sidechat .sc-progress i:nth-child(2) { animation-delay: .12s; }
+.sidechat .sc-progress i:nth-child(3) { animation-delay: .24s; }
+
+.sidechat .sc-choices {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: safe center;
+  gap: 7px;
+  padding: 4px 3px 12px;
+}
+
+.sidechat .sc-choices button {
+  flex: none;
+  min-height: 36px;
+  border: 1px solid #845b2e;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--sc-gold) 4px, #fff3ce 4px);
+  box-shadow: inset 0 2px #fff8, 0 2px #bd8b48, 1px 4px 6px #172c2466;
+  color: var(--sc-rim);
+  padding: 5px 7px 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  animation: sc-arrive .18s steps(4) backwards;
+}
+
+.sidechat .sc-choices button:nth-child(2) { animation-delay: .04s; }
+.sidechat .sc-choices button:nth-child(3) { animation-delay: .08s; }
+.sidechat .sc-choices button:hover { filter: brightness(1.06); translate: 0 -2px; }
+.sidechat button:enabled:active { translate: 0 2px; }
+
+.sidechat .sc-entry:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  flex: none;
+}
+
+.sidechat .sc-entry:focus-within { outline: 2px solid var(--sc-gold); }
+.sidechat textarea {
+  field-sizing: content;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  resize: none;
+  outline: none;
+  color: var(--ink);
+  font: inherit;
+  line-height: 22px;
+  padding: 6px;
+  max-height: 78px;
+}
+
+.sidechat textarea::placeholder { color: var(--muted); }
+.sidechat small { color: var(--muted); }
+.sidechat textarea[aria-invalid=true] + small { color: var(--red); }
+.sidechat .sc-entry button {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--sc-rim);
+  background: #f5e9cc;
+}
+
+.sidechat .sc-toggle[aria-expanded=true] { background: #f5cc81; }
+.sidechat .sc-send:enabled {
+  background: var(--green);
+  box-shadow: inset 0 -3px var(--sc-rim);
+}
+
+.sidechat .sc-send:disabled {
+  opacity: 1;
+  background: #789785;
+}
+
+@keyframes sc-arrive {
+  from { transform: translateY(6px); opacity: .3; }
+}
+
+@keyframes sc-dot {
+  30% { transform: translateY(-4px); background: var(--sc-gold); }
+  60% { transform: none; }
+}
+
+@media (max-width: 759px), (max-height: 480px) {
+  .sidechat textarea { font-size: 16px; max-height: 56px; }
+}
+
+@media (max-width: 759px) {
+  .sidechat {
+    width: 100%;
+    max-height: min(350px, max(156px, calc(var(--sheet-height, 100dvh) * .4)));
+    flex: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .sidechat .sc-choices { gap: 4px; }
+  .sidechat .sc-choices button { font-size: 12px; padding-inline: 7px 4px; }
+}
+
+/* Leave room for retry even when the draft spans multiple lines. */
+@media (max-height: 530px) {
+  .sidechat textarea { max-height: 38px; }
+  .sidechat .sc-notice { padding-block: 6px 8px; }
+}

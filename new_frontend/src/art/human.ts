@@ -17,10 +17,12 @@ export function drawHuman(
 ) {
   ctx.save()
   const style = appearance(look)
+  const standingDrink=pose==='sip'
+  if(standingDrink)pose='drink'
   if (pose === 'type') dir = 'up'
   if (pose === 'drink' || pose === 'read') dir = 'down'
   const back = dir === 'up'
-  const seated = pose === 'sit' || pose === 'type' || pose === 'drink' || pose === 'read'
+  const seated = !standingDrink && (pose === 'sit' || pose === 'type' || pose === 'drink' || pose === 'read')
   const short = style.suit === 5
   const b = brush(ctx, style.colors, dir === 'left')
   const t = time + style.offset
@@ -31,7 +33,7 @@ export function drawHuman(
   const shoulder = y + 14 - breath
   const sway = motion.moving ? Math.sign(swing) : Number(Math.sin(t * 2 + 1) > 0.85)
   const blink = t % 4.7 < 0.13 || t % 7.2 < 0.12 || (pose === 'drink' && Math.cos(t * 1.65) > 0.86)
-  const carrying = pose === 'carry'
+  const carrying = pose === 'carry'||standingDrink
   if (!back && (side || style.cut !== 4)) hairEnds(b, style, side, y, sway)
   if (!seated) legs(b, dir, motion, short)
   if (pose === 'type') typing(b, t)

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { drawHuman } from "../art/human";
 
-export function Portrait({ look }: { look: string }) {
+export function Portrait({ look, still = false }: { look: string; still?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const ctx = canvas.current?.getContext("2d");
@@ -14,9 +14,9 @@ export function Portrait({ look }: { look: string }) {
       ctx.restore();
     };
     paint();
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (still || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(paint, 100);
     return () => window.clearInterval(timer);
-  }, [look]);
+  }, [look, still]);
   return <canvas ref={canvas} className="id-portrait" width={36} height={36} aria-hidden="true" />;
 }

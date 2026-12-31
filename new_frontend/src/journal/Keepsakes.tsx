@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef } from "react"
 import { ChevronRight, IdCard, LogOut, Music2, PanelsTopLeft } from "lucide-react"
 import { drawFurniture } from "../art/furniture"
 import { drawGarden } from "../art/garden"
+import { drawSocial } from "../art/social"
 import type { JournalProps } from "./Journal"
 import "./keepsakes.css"
 
 const seals = [
   ["cat", "橘猫", 24, 14], ["rabbit", "白兔", 22, 20], ["fountain", "喷泉", 66, 58],
   ["coffee", "手冲咖啡", 38, 32], ["bird", "麻雀", 16, 10], ["printer", "打印机", 34, 28],
+  ["market", "猫店长", 88, 68],
 ] as const
 
 function Seal({ entry, collected }: { entry: typeof seals[number]; collected: boolean }) {
@@ -19,6 +21,7 @@ function Seal({ entry, collected }: { entry: typeof seals[number]; collected: bo
     ctx.save()
     ctx.translate(size / 2, (size + height) / 2)
     if (kind === "printer" || kind === "coffee") drawFurniture(ctx, kind, 1, 0, false)
+    else if (kind === "market") drawSocial(ctx, kind, 1, 0, true)
     else drawGarden(ctx, kind, 1, 0, false)
     ctx.restore()
   }, [kind, size, height])

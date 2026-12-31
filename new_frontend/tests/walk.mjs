@@ -1,6 +1,7 @@
 // Opt in only with an isolated gateway backed by an echo CLI. This sends a test message.
 import { strict as assert } from 'node:assert'
 import { chromium } from 'playwright-core'
+import { mockSideChat } from './sidechat.mjs'
 const { LAB_ORIGIN, LAB_USER, LAB_PASSWORD, LAB_SESSION, LAB_FILE, CHROME_BIN } = process.env
 assert.match(LAB_ORIGIN || '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert(LAB_SESSION && LAB_FILE && LAB_USER && LAB_PASSWORD && CHROME_BIN)
@@ -40,6 +41,7 @@ try {
     const bag = page.locator('.journal-bag')
     const arrive = (name) => page.locator(`canvas.world[aria-label$="${name}"]`).waitFor()
     const opened = page.locator('.reading:not(.stored)').locator('iframe').contentFrame()
+    const sideChat = await mockSideChat(page)
     await page.goto(LAB_ORIGIN + '/')
     await page.getByLabel('用户名').fill(LAB_USER)
     await page.locator('input[name=password]').fill(LAB_PASSWORD)
@@ -70,15 +72,25 @@ try {
     }
     await page.keyboard.press('e')
     await opened.getByText(LAB_FILE, { exact: true }).first().click()
-    assert.equal(
-      await initial.evaluate((el) => el === document.querySelector('.reading:not(.stored) iframe')),
-      true,
-    )
+    assert.equal(await initial.evaluate((el) => el === document.querySelector('.reading:not(.stored) iframe')), true)
     await opened.locator('.rz-fileviewer-body').waitFor()
     await opened.locator('.rz-fileviewer-md').waitFor()
     assert.equal(page.url(), LAB_ORIGIN + '/')
+    if (narrow) {
+      // Closing the whole archive must keep the preview but remove its history entry.
+      await button('收起').click()
+      await bag.waitFor()
+      await bag.tap()
+      await page.locator('.jn-book').waitFor()
+      await page.evaluate(() => history.back())
+      await bag.waitFor()
+      await page.locator('.nametag').filter({ hasText: '查阅文件' }).waitFor()
+      await page.keyboard.press('e')
+      await opened.locator('.rz-fileviewer-md').waitFor()
+    }
     await opened.locator('.rz-fileviewer-md').click()
-    await page.keyboard.press('Escape')
+    if (narrow) await page.evaluate(() => history.back())
+    else await page.keyboard.press('Escape')
     await opened.locator('.rz-fileviewer-md').waitFor({ state: 'hidden' })
     await opened.locator('.rz-tree-row').first().focus()
     await page.keyboard.press('Escape')
@@ -91,15 +103,18 @@ try {
     await bag.click()
     if (narrow) await button('通讯录').click()
     const location = await canvas.getAttribute('aria-label')
+    const journal = await page.locator('.jn-book').elementHandle()
     await page.locator('.jn-person .jn-line').filter({ hasText: LAB_SESSION }).first().click()
     await page.locator('.id-facts').waitFor()
     assert.equal(await canvas.getAttribute('aria-label'), location)
     await button('关闭').click()
-    await bag.click()
-    if (narrow) await button('通讯录').click()
+    await page.locator('.jn-book').waitFor()
+    assert.equal(await journal.evaluate((el) => el === document.querySelector('.jn-book')), true)
     await button('步行去找' + LAB_SESSION).click()
     await page.locator('.id-facts').waitFor()
     assert.notEqual(await canvas.getAttribute('aria-label'), location)
+    const card = await page.locator('.id-facts').elementHandle()
+    await sideChat.ask()
     await button('查看屏幕').click()
     const text = '演练 ' + Date.now()
     await opened.locator('.rz-composer textarea').first().fill(text)
@@ -110,15 +125,18 @@ try {
       .waitFor()
     if (!narrow) {
       // Observe the same resize delivery as the renderer, before another animation frame can mask a clear.
-      const resized = canvas.evaluate((el) => new Promise((resolve) => {
-        const observer = new ResizeObserver(() => {
-          if (el.clientWidth !== 390) return
-          observer.disconnect()
-          const pixels = el.getContext('2d').getImageData(0, 0, el.width, 20).data
-          resolve(pixels.some((v, i) => i % 4 !== 3 && v > 0))
-        })
-        observer.observe(el)
-      }))
+      const resized = canvas.evaluate(
+        (el) =>
+          new Promise((resolve) => {
+            const observer = new ResizeObserver(() => {
+              if (el.clientWidth !== 390) return
+              observer.disconnect()
+              const pixels = el.getContext('2d').getImageData(0, 0, el.width, 20).data
+              resolve(pixels.some((v, i) => i % 4 !== 3 && v > 0))
+            })
+            observer.observe(el)
+          }),
+      )
       await page.setViewportSize({ width: 390, height: 844 })
       assert.equal(await resized, true)
       await page.setViewportSize({ width: 1280, height: 788 })
@@ -131,6 +149,10 @@ try {
     }
     await opened.locator('.rz-composer textarea').first().focus()
     await page.keyboard.press('Escape')
+    await page.locator('.id-facts').waitFor()
+    assert.equal(await card.evaluate((el) => el === document.querySelector('.id-facts')), true)
+    await sideChat.verifyReturn()
+    await button('关闭').click()
     await bag.waitFor()
     assert.equal(await node.evaluate((el) => el === document.querySelector('.world')), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)

@@ -46,6 +46,8 @@ test("交接后按当前父会话归属，子会话保留自己的目录和权�
   ]);
   const [main, native, , , child] = result.people;
   assert.equal(main.title, "画稿");
+  assert.equal(native.mentor, "a");
+  assert.equal(child.mentor, "a");
   assert.equal(native.model, "mini");
   assert.deepEqual([native.harness, native.effort, native.cwd, native.access], ["", "", "", ""]);
   assert.equal(result.people[3].model, "");

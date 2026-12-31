@@ -183,6 +183,24 @@
 .jn-book .jn-visit { color: var(--green); min-height: 44px; align-self: center; border-radius: 40%; }
 .jn-book .jn-visit:hover { background: #31664c12; }
 .jn-line strong { font-size: 16px; }
+.jn-person strong span {flex:1; min-width:0}
+.jn-book canvas.jn-crest, .jn-book .id-portrait {
+  flex: none;
+  image-rendering:pixelated;
+  width:32px;
+  height:32px;
+}
+.jn-book .id-portrait {background:#cbb58235; border-radius:50%}
+.jn-person .jn-line {content-visibility:auto;contain-intrinsic-size:auto 92px}
+.jn-person .jn-line small[data-state]::before {
+  display:inline-block;
+  content:"";
+  width:6px;
+  height:6px;
+  background:currentColor;
+  border-radius:50%;
+  margin:0 4px 2px 0;
+}
 .jn-line svg { vertical-align: middle; }
 .jn-line small[data-state] { flex-shrink: 0; }
 .jn-line [data-state=waiting] { color: var(--red); font-weight: 600; }
@@ -201,7 +219,7 @@
   .jn-book { width: min(460px,100%,calc(100vw - 20px)); grid-template-columns: minmax(0,1fr); padding: 8px 8px 12px; }
   .jn-binding { display: none; }
   .jn-page { padding: 18px 16px; border-radius: 4px; --side: right; }
-  .jn-tabs { left: 6px; right: 44px; gap: 3px; }
+  .jn-tabs { left: 6px; right: 56px; gap: 3px; }
   .jn-tabs .jn-tab-contacts { display: inline-flex; }
   .jn-tabs button { font-size: 14px; flex: auto; padding: 0 3px 4px; gap: 3px; }
   .jn-book .jn-close { right: 4px; }

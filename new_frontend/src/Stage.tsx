@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { Profile } from './cards/service'
-import { identity } from './world/life'
-import { describe } from './world/targets'
+import { displayName } from './world/identity'
+import { describe, promptY } from './world/targets'
 import { Play } from './world/play'
 import { Painter } from './world/paint'
 import type { Point } from './world/geometry'
@@ -14,8 +14,10 @@ export function Stage(props: Props) {
   const current = useRef(props)
   useLayoutEffect(() => {
     current.current = props
-    if (props.overlay) props.game.reset()
   }, [props])
+  useLayoutEffect(() => {
+    if (props.overlay) props.game.reset()
+  }, [props.overlay, props.game])
   const game = props.game
   useLayoutEffect(() => {
     const el = canvas.current!,
@@ -25,7 +27,7 @@ export function Stage(props: Props) {
     observer.observe(el)
     resize()
     let hover: Point | undefined,
-      drag: Point | undefined,
+      drag: (Point & { origin: ReturnType<Play['press']> }) | undefined,
       moved = false,
       raf = 0,
       then = 0
@@ -64,7 +66,8 @@ export function Stage(props: Props) {
     const start = (e: PointerEvent) => {
       if (current.current.overlay || !e.isPrimary || e.button !== 0) return
       leave()
-      drag = { x: e.clientX, y: e.clientY }
+      // Keep the ground under the pointer even while the camera is following a walk.
+      drag = { x: e.clientX, y: e.clientY, origin: game.press(painter.world(e.clientX, e.clientY)) }
       moved = false
       el.setPointerCapture(e.pointerId)
       el.focus({ preventScroll: true })
@@ -90,19 +93,16 @@ export function Stage(props: Props) {
     }
     const end = (e: PointerEvent) => {
       if (!drag || !e.isPrimary) return
-      if (!moved) game.point(painter.world(e.clientX, e.clientY))
+      if (!moved && !current.current.overlay) game.point(drag.origin)
       drag = undefined
       game.stick = { x: 0, y: 0 }
       thumb.current!.hidden = true
     }
     function loop(now: number) {
       const { overlay, anonymous, profile } = current.current
-      // Advance a planned route in small simulation steps when the renderer drops frames.
-      // Never replay held keys or background-tab time against the new location.
-      const maxDelta = game.hero.path.length && !overlay ? 1.5 : 0.16
-      const dt = then ? Math.min(maxDelta, (now - then) * 0.001) : 1 / 60
+      const dt = then ? (now - then) * 0.001 : 1 / 60
       raf = requestAnimationFrame(loop)
-      if (dt < (overlay ? 1 / 31 : 1 / 65)) return
+      if (then && dt < (overlay ? 1 / 31 : 1 / 65)) return
       then = now
       const mobile = el.clientWidth < 760
       if (anonymous) {
@@ -114,10 +114,9 @@ export function Stage(props: Props) {
         const offset = { x: 0, y: 0 }
         if (overlay === 'person' || overlay === 'desk' || overlay === 'files') {
           if (mobile) offset.y = el.height * (overlay === 'person' ? 0.29 : 0.36)
-          else offset.x = overlay === 'person' ? 200 / painter.scale : el.width * 0.36
+          else offset.x = overlay === 'person' ? Math.min(el.width * 0.31, 350 / painter.scale) : el.width * 0.36
         }
-        const steps = Math.ceil(dt * 30)
-        for (let i = 0; i < steps; i++) game.tick(dt / steps, !!overlay, offset)
+        game.tick(dt, !!overlay, offset)
       }
       if (el.ariaLabel !== game.location) el.ariaLabel = game.location
       if (hover && (overlay || game.hero.path.length)) leave()
@@ -138,12 +137,12 @@ export function Stage(props: Props) {
       const label = tag.current!
       label.hidden = !f
       if (f) {
-        const text = describe(f, game.life.staff, (who) => identity(who.person, profile).name)
+        const text = describe(f, game.life.staff, (who) => displayName(who.person, profile, game.life.staff))
         if (label.textContent !== text) label.textContent = text
-        const lift = 'person' in f ? 48 + f.seated * 8 : 'moving' in f ? 32 : f.kind === 'bookcase' ? 60 : 46
-        label.style.left =
-          Math.max(84, Math.min(el.clientWidth - 84, (f.x - painter.left) * painter.scale)) + 'px'
-        label.style.top = Math.max(34, (f.y - painter.top - lift) * painter.scale) + 'px'
+        const y = promptY(f, game.hero) - 12
+        const pad = label.offsetWidth / 2 + 8
+        label.style.left = Math.max(pad, Math.min(el.clientWidth - pad, (f.x - painter.left) * painter.scale)) + 'px'
+        label.style.top = Math.min(el.clientHeight - 6, Math.max(34, (y - painter.top) * painter.scale)) + 'px'
       }
     }
     raf = requestAnimationFrame(loop)

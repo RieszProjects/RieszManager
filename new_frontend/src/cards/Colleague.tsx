@@ -1,158 +1,134 @@
-import { useEffect, useRef, useState } from 'react'
-import { IdCard, Monitor, Pencil } from 'lucide-react'
+import { Fragment, type ReactNode } from 'react'
 import { useSessionSettings } from '../data/settings'
-import { excerptFor, useRoster, type Person } from '../data'
-import { Badge } from './Badge'
+import { useRoster, type Person } from '../data'
 import { Portrait } from './Portrait'
-import { ask, type Identity } from './service'
+import { BrassClip, Monitor, Pencil, WindowPane } from './EmployeeArt'
+import type { Identity } from './service'
+import './employee.css'
 
 const states = { busy: '工作中', waiting: '等待确认', idle: '空闲' }
-const questions = ['你在做什么？', '进展怎么样？', '需要我帮忙吗？']
 
 type Props = {
   person: Person
   identity: Identity
-  askEnabled: boolean
-  save: (value: Identity) => Promise<void>
+  floor?: number
+  affiliation?: string
+  speaking?: boolean
+  edit: () => void
   view: () => void
 }
 
-function QuickAsk({ person, name }: { person: Person; name: string }) {
-  const [pending, setPending] = useState('')
-  const [consent, confirm] = useState('')
-  const [reply, setReply] = useState('')
-  const [error, setError] = useState('')
-  const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [])
+// Keep separators as text so copying a wrapped path or model ID preserves every character.
+function Segments({ text }: { text: string }) {
+  return text.split(/(?<=[/\\])/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
+}
 
-  async function send(question: string) {
-    if (request.current) return
-    request.current = new AbortController()
-    const { signal } = request.current
-    setPending(question)
-    setReply('')
-    setError('')
-    try {
-      const excerpt = await excerptFor(person)
-      if (signal.aborted) return
-      const answer = await ask({ question, name, title: person.title, status: states[person.state], excerpt }, signal)
-      if (!signal.aborted) setReply(answer)
-    } catch (err) {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : '提问失败，请重试')
-    } finally {
-      request.current = null
-      if (!signal.aborted) setPending('')
-    }
-  }
-
+// Keep the complete text in the disclosure, including when closed. Only the preview is clamped.
+function Fold({ text, children }: { text: string; children: ReactNode }) {
+  if (text.length <= 48) return children
   return (
-    <div className="id-ask">
-      <div className="id-questions">
-        {questions.map((q) => (
-          <button
-            key={q}
-            disabled={!!pending}
-            onClick={() => (sessionStorage.getItem('studio-ask') ? void send(q) : confirm(q))}
-          >
-            {pending === q ? '正在回答…' : q}
-          </button>
-        ))}
-      </div>
-      {consent && (
-        <div className="id-consent">
-          <p>允许本标签页内将姓名、任务标题、状态和最近回复的摘录发给 DeepSeek？</p>
-          <div className="id-actions">
-            <button onClick={() => confirm('')}>取消</button>
-            <button
-              className="primary"
-              onClick={() => {
-                sessionStorage.setItem('studio-ask', '1')
-                confirm('')
-                void send(consent)
-              }}
-            >
-              允许并提问
-            </button>
-          </div>
-        </div>
-      )}
-      {error && <div role="alert">{error}</div>}
-      {reply && (
-        <div className="id-reply" role="status">
-          {reply}
-        </div>
-      )}
-    </div>
+    <details className="id-fold">
+      <summary>{children}</summary>
+    </details>
   )
 }
 
-function Employee({ person, identity, askEnabled, save, view }: Props) {
+function WorkFacts({ person, identity, floor }: Pick<Props, 'person' | 'identity' | 'floor'>) {
   const project = useRoster().projects.find((p) => p.id === person.project)
-  const [editing, setEditing] = useState(false)
-  if (editing)
-    return (
-      <Badge
-        initial={identity}
-        cancel={() => setEditing(false)}
-        save={async (value) => {
-          await save(value)
-          setEditing(false)
-        }}
-      />
-    )
-
   return (
-    <section className="id-card">
-      <h2 className="id-heading">
-        <IdCard size={22} />
-        {person.intern ? '实习生' : '员工'}
-      </h2>
-      <div className="id-summary">
-        <div className="id-photo">
-          <Portrait look={identity.look} />
+    <dl className="id-facts">
+      {/* The unedited name of a session is already its full task title. */}
+      {person.title !== identity.name && (
+        <div className="id-task">
+          <dt>任务</dt>
+          <dd>
+            <Fold text={person.title}>
+              <span>{person.title}</span>
+            </Fold>
+          </dd>
         </div>
-        <div>
-          <span className="id-state" data-state={person.state}>
-            {states[person.state]}
-          </span>
-          <h3>{identity.name}</h3>
-          <button className="icon" onClick={() => setEditing(true)}>
-            <Pencil size={15} />
-            编辑工牌
-          </button>
-        </div>
-      </div>
-      <dl className="id-facts">
-        {person.title !== identity.name && (
-          <>
-            <dt>任务</dt>
-            <dd>{person.title}</dd>
-          </>
-        )}
+      )}
+      <div className="id-project">
         <dt>所属项目</dt>
-        <dd>{project?.name || person.project}</dd>
+        <dd>
+          <span>{project?.name || person.project}</span>
+          {floor !== undefined && <strong>{floor} 楼</strong>}
+        </dd>
+      </div>
+      <div className="id-left">
         <dt>工具</dt>
         <dd>{person.harness || '未报告'}</dd>
+      </div>
+      <div>
         <dt>模型</dt>
-        <dd>{person.model || '未报告'}</dd>
+        <dd>
+          <Segments text={person.model || '未报告'} />
+        </dd>
+      </div>
+      <div className="id-left">
         <dt>推理强度</dt>
         <dd>{person.effort || '未报告'}</dd>
-        <dt>工作目录</dt>
-        <dd>
-          <code>{person.cwd || '未报告'}</code>
-        </dd>
+      </div>
+      <div>
         <dt>访问权限</dt>
         <dd>{person.access || '未报告'}</dd>
-      </dl>
+      </div>
+      <div className="id-path">
+        <dt>工作目录</dt>
+        <dd>
+          <code>
+            <Segments text={person.cwd || '未报告'} />
+          </code>
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+function Employee({ person, identity, affiliation = '', floor, speaking, edit, view }: Props) {
+  return (
+    <section className="id-card id-employee">
+      <BrassClip />
+      <div className="id-details">
+        <header className="id-summary" data-state={person.state}>
+          <div className="id-window" data-speaking={speaking}>
+            <WindowPane />
+            <Portrait look={identity.look} />
+            <i aria-hidden="true" />
+          </div>
+          <div>
+            <div className="id-rank">
+              <h2 data-intern={person.intern}>{person.intern ? '实习生' : '员工'}</h2>
+              <span className="id-state">{states[person.state]}</span>
+            </div>
+            <Fold text={identity.name + affiliation}>
+              <h3>
+                {identity.name}
+                {affiliation && <small>{affiliation}</small>}
+              </h3>
+            </Fold>
+            <button onClick={edit}>
+              <Pencil />
+              编辑工牌
+            </button>
+          </div>
+        </header>
+        <WorkFacts person={person} identity={identity} floor={floor} />
+      </div>
       <button className="primary" onClick={view}>
-        <Monitor size={18} />
+        <Monitor />
         查看屏幕{person.agent && ' · 只读'}
       </button>
-      {askEnabled && <QuickAsk person={person} name={identity.name} />}
     </section>
   )
 }
 
+// Native agents have read-only transcripts. Managed interns still have their own session settings.
 function SessionCard(props: Props) {
   const person = useSessionSettings(props.person)
   return <Employee {...props} person={person} />

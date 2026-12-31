@@ -1,0 +1,123 @@
+.folio {
+  --frame:var(--paper);
+  --trim:var(--green);
+  position: relative;
+  width: min(76vw, 1520px);
+  height: calc(100dvh - 46px);
+  display: flex;
+  flex-direction: column;
+  padding: 0 7px 7px;
+  overflow: hidden;
+  border: 2px solid #423c2c;
+  border-radius: 10px;
+  background:var(--frame);
+  color:var(--trim);
+  box-shadow:0 4px #443a2b,0 18px 44px var(--shadow),inset 0 0 0 1px #efd9a1;
+}
+.folio.workbench {
+  --frame:#27483e;
+  --trim:#fff4d4;
+}
+.folio.expanded {
+  width: 100%;
+  height: 100%;
+}
+.folio header {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  gap: 8px;
+  min-height: 42px;
+}
+.folio header strong {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  flex:1;
+  font-family:var(--serif);
+}
+.folio .monitor-trim {
+  flex:1;
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.monitor-trim::before {
+  content:'';
+  width:7px;
+  height:7px;
+  background:#f6ca77;
+  box-shadow:0 0 0 2px #684623,0 0 5px 2px #ffd5706b;
+}
+.monitor-trim::after {
+  content:'';
+  width:40px;
+  height:8px;
+  background:repeating-linear-gradient(90deg,#132e29 0 2px,#6c8471 2px 3px,transparent 3px 6px);
+}
+.folio header .icon {
+  color:inherit;
+  width:38px;
+  height:36px;
+  border-radius:4px;
+}
+.folio header .icon:hover {background:#bd995648}
+.folio header .icon:active {transform:translateY(2px)}
+.folio iframe {
+  border:1px solid #594a3261;
+  border-radius:4px;
+  flex:1;
+  min-height:0;
+  width:100%;
+  background:var(--paper);
+}
+.opening {
+  position:absolute;
+  inset:42px 7px 7px;
+  display:grid;
+  place-items:center;
+  color:var(--green);
+  border-radius:4px;
+  background:
+    radial-gradient(ellipse at center, #fff6d6b0,transparent 62%),
+    repeating-linear-gradient(0deg,#49633e0b 0 1px,transparent 1px 5px),
+    var(--paper);
+}
+.boot {
+  display:grid;
+  gap:10px;
+  justify-items:center;
+  max-width:80%;
+}
+.boot .id-portrait {
+  width:clamp(72px, 16vh, 144px);
+  image-rendering:pixelated;
+  filter:drop-shadow(0 4px 0 #9a6f4126);
+}
+.boot strong {
+  max-width:100%;
+  font:600 20px/1.4 var(--serif);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.boot i {
+  width:60px;
+  height:5px;
+  background:repeating-linear-gradient(90deg,#a07335 0 7px,transparent 7px 13px);
+  animation: boot 1.2s steps(5,end) infinite;
+}
+.reading.stored {
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  animation:none;
+}
+@keyframes boot {
+  from {clip-path:inset(0 85% 0 0)}
+  to {clip-path:inset(0)}
+}
+@media (max-width:759px) {
+  .folio {width:100%;height:75dvh;padding:0 4px 4px}
+  .folio.expanded {height:calc(100dvh - 14px - env(safe-area-inset-bottom) - env(safe-area-inset-top))}
+}

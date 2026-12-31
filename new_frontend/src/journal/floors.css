@@ -1,0 +1,45 @@
+.jn-floors { flex: none; }
+.jn-bookmark {
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  color: var(--green);
+  background: linear-gradient(#faf0d4, #f4e4c1);
+  border-radius: 5px 5px 9px 9px;
+  box-shadow: 0 1px 2px var(--fold), inset 0 0 0 1px #af854044;
+}
+.jn-bookmark button, .jn-floor-list button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.jn-bookmark button[aria-expanded] { gap: 4px; padding-inline: 6px; }
+.jn-bookmark button[aria-expanded=true] > svg { transform: rotate(180deg); }
+.jn-bookmark b { font: 700 17px var(--serif); }
+.jn-bookmark small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-left: 1px dotted var(--brass);
+  padding-left: 10px;
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.jn-bookmark button:enabled:hover, .jn-floor-list button:hover { background: var(--fold); }
+.jn-floor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+  max-height: min(32dvh, 188px);
+  padding: 6px;
+  border-block: 1px dotted var(--line);
+}
+.jn-floor-list button[aria-pressed=true] { background: var(--green); color: var(--paper); }
+
+/* Leave space for the north stairs and the action row on a full-height page. */
+.jn-chart:has(.jn-floors) { gap: 6px; }
+.jn-floors + .jn-map { max-width: 330px; }

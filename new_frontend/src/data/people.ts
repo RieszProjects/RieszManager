@@ -10,6 +10,7 @@ export type Person = {
   project: string;
   title: string;
   intern: boolean;
+  mentor?: string;
   session: string;
   agent?: string;
   tool?: string;
@@ -35,17 +36,19 @@ export function access(harness: string, mode: string | null, options?: HarnessMo
 // Summaries are immutable. Reuse unchanged people across unrelated live updates.
 const cache = new WeakMap<SessionSummary, { person: Person; meta: ReturnType<typeof harnessMeta> }>();
 
-function person(s: SessionSummary, project: string, state: Person["state"], agent?: Agent): Person {
+function person(s: SessionSummary, project: string, state: Person["state"], mentor: string, agent?: Agent): Person {
   const harness = agent ? agent.harness || "" : s.harness || "claude";
   const meta = harnessMeta(harness);
   const prior = !agent && cache.get(s);
-  if (prior && prior.meta === meta && prior.person.state === state && prior.person.project === project) return prior.person;
+  if (prior && prior.meta === meta && prior.person.state === state && prior.person.project === project &&
+    (!prior.person.intern || prior.person.mentor === mentor)) return prior.person;
   // A native agent belongs to this session but can use different execution settings.
   const settings = agent ?? s;
   const result: Person = {
     id: agent ? `${s.sessionId}:${agent.agentId}` : s.sessionId,
     session: s.sessionId,
     intern: Boolean(agent || s.subagentOf),
+    ...(agent || s.subagentOf ? { mentor } : {}),
     ...(agent && { agent: agent.agentId }),
     ...(agent?.toolUseId && { tool: agent.toolUseId }),
     title: agent ? agent.description || agent.agentType || "子代理" : s.customTitle || sessionTitle(s),
@@ -119,7 +122,7 @@ export function collect(
     const id = s.sessionId;
     const info = live[id];
     const state = info?.waiting ? "waiting" : info?.busy || running.has(id) ? "busy" : "idle";
-    if (!s.subagentOf || visible(state !== "idle", s.mtime)) people.push(person(s, project, state));
+    if (!s.subagentOf || visible(state !== "idle", s.mtime)) people.push(person(s, project, state, parent.sessionId));
 
     // Managed children are already sessions. Only look up parents with native or missing children.
     if (!s.subagents && !s.runningChildren?.length && !info?.agents?.length && !s.subagentsActive) continue;
@@ -148,9 +151,9 @@ export function collect(
           ...s, sessionId: a.sessionId, subagentOf: id, title: a.description || a.agentType,
           customTitle: null, firstPrompt: null, harness: a.harness, model: a.model || null,
           cwd: a.cwd ?? null, effort: a.effort ?? null, permissionMode: a.permissionMode ?? null,
-        }, project, busy ? "busy" : "idle"));
+        }, project, busy ? "busy" : "idle", parent.sessionId));
       } else {
-        people.push(person(s, project, busy ? "busy" : "idle", a));
+        people.push(person(s, project, busy ? "busy" : "idle", parent.sessionId, a));
       }
     }
   }

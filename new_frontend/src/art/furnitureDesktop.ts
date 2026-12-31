@@ -1,3 +1,4 @@
+import {drawDeskToy} from './curios'
 import { mug, type Brush, type Painter } from './furniturePixels'
 
 export function pens({ sprite }: Brush, x: number, y: number) {
@@ -78,7 +79,7 @@ type Arrangement = { display: Display; cream?: boolean; decorate: Painter }
 export const arrangements: Arrangement[] = [
   {
     display: 20,
-    decorate: (pen, _v, _time, on) => {
+    decorate: (pen, v, time, on) => {
       pen.sprite(
         1,
         2,
@@ -100,13 +101,14 @@ export const arrangements: Arrangement[] = [
         on ? undefined : { Y: 'h', W: 'P' },
       )
       pen.sprite(3, 14, ['PPPPPpt..', 'WtttPPt~.', 'WPPPrrt~~', 'pPPpptb~~'])
-      succulent(pen, 37, 3)
+      if(v%12===0)drawDeskToy(pen,41,12,Math.floor(v/6),time)
+      else succulent(pen, 37, 3)
       pen.sprite(38, 12, ['.uRRRru.', '.rPPPPu~', 'CccccCC~', 'nWPPppC~', 'NNNNNNN~'])
     },
   },
   {
     display: 'laptop',
-    decorate: (pen) => {
+    decorate: (pen,v,time) => {
       pen.sprite(3, 1, [
         '....Rr...',
         '...gYug..',
@@ -122,7 +124,8 @@ export const arrangements: Arrangement[] = [
         '..sCCnn~~',
       ])
       notebook(pen, 5, 13)
-      photo(pen, 34, 5)
+      if(v%12===7)drawDeskToy(pen,38,13,Math.floor(v/6),time)
+      else photo(pen, 34, 5)
       mug(pen, 39, 13, true)
     },
   },

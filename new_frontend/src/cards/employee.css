@@ -1,0 +1,302 @@
+/* The dossier and its editor live in separate dialogs. Onboarding and login share only the base card. */
+.veil .card:has(.id-employee, .id-editor) {
+  --rim: #214a3c;
+  --gold: #e7b869;
+  --bronze: #885629;
+  border: 3px solid var(--rim);
+  border-radius: 5px;
+  background:
+    repeating-linear-gradient(135deg, #ba8b3e09 0 2px, transparent 2px 7px),
+    linear-gradient(#fffdf2, var(--paper) 68%, #f9edcf);
+  box-shadow:
+    inset 0 0 0 2px #f9df9c, inset 0 0 0 3px var(--green),
+    0 3px #c19251, 0 5px var(--rim),
+    3px 7px #24392845, 0 12px 28px var(--shadow);
+  scrollbar-color: #aa905e transparent;
+  overscroll-behavior: contain;
+}
+
+.card :is(.id-employee, .id-editor) {
+  position: relative;
+  padding: 34px clamp(16px, 5vw, 24px) 24px;
+  container-type: inline-size;
+}
+
+.card :is(.id-employee, .id-editor)::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: 1px dashed #b39967;
+  pointer-events: none;
+}
+
+.card .id-clip {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 36px);
+}
+
+/* The primary action and close button stay within reach while long records scroll. */
+.person .card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.card .id-employee {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 14px;
+}
+.id-employee .id-details {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-inline: -5px;
+  padding: 2px 5px;
+  scrollbar-color: #a78a58 transparent;
+}
+.id-employee .primary { flex: none; }
+.id-employee .id-summary {
+  align-items: start;
+  gap: 5cqi;
+}
+
+.card .id-window {
+  width: 116px;
+  aspect-ratio: 1;
+  position: relative;
+  border: 2px solid var(--rim);
+  padding: 2px;
+  background: #fbe8b0;
+  box-shadow: 0 3px #b39a70;
+}
+
+.card .id-window svg {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+}
+
+.id-window .id-portrait {
+  position: relative;
+  aspect-ratio: 1;
+  height: auto;
+}
+
+.id-employee .id-window i {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--rim);
+  outline: 2px solid var(--paper);
+  background: #a3aba4;
+  box-shadow: inset 2px 2px #fff8, inset -2px -2px #33231338;
+}
+
+.id-employee [data-state=busy] i { background: #4ed283; }
+.id-employee [data-state=waiting] i { background: #ff7450; }
+.id-employee [data-state=busy] .id-state { color: var(--green); }
+.id-employee [data-state=waiting] .id-state { color: var(--red); }
+
+.id-employee .id-rank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding-right: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.id-employee .id-rank h2 {
+  font: 700 14px/1.35 var(--serif);
+  letter-spacing: .08em;
+  color: var(--green);
+  background: #eef1dc;
+  border: 2px solid;
+  box-shadow: inset 0 0 0 1px var(--paper), inset 0 0 0 2px #34685355;
+  padding: 2px 8px;
+  margin: 0;
+}
+
+.id-employee .id-rank h2[data-intern=true] {
+  color: var(--bronze);
+  background: #ffedc1;
+  box-shadow: inset 0 0 0 1px var(--paper), inset 0 0 0 2px #a2723f55;
+}
+
+.id-employee .id-summary h3 {
+  font-size: 21px;
+  margin: 6px 0 9px;
+}
+
+.id-employee .id-summary h3 small {
+  display: block;
+  font: 500 14px/1.5 system-ui, sans-serif;
+  color: var(--muted);
+}
+
+.id-fold summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.id-fold summary::-webkit-details-marker { display: none; }
+.id-fold summary::after {
+  content: '展开全文 ▾';
+  display: block;
+  color: var(--green);
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.id-fold[open] summary::after { content: '收起 ▴'; }
+.id-fold:not([open]) summary > * {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.id-employee .id-summary .id-fold h3 { font-size: 16px; margin-bottom: 0; }
+.id-employee .id-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  margin: 18px 0 0;
+  border-block: 2px solid var(--green);
+  background: #fffdf6a6;
+}
+
+.id-employee .id-facts > div {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.id-employee .id-facts .id-left {
+  border-right: 1px solid var(--line);
+}
+
+.id-employee .id-facts dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.id-employee .id-facts dd { margin: 0; font-weight: 600; }
+.id-employee .id-facts code {
+  font-size: 13px;
+  font-weight: 400;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.id-employee .id-facts .id-path { grid-column: 1 / -1; border: 0; }
+
+.id-employee .id-facts :is(.id-task, .id-project) {
+  grid-column: 1 / -1;
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 8px;
+}
+
+.id-employee .id-project { background: #e7ecd9; }
+.id-employee .id-project dd { display: flex; align-items: baseline; gap: 8px; }
+.id-employee .id-project strong {
+  white-space: nowrap;
+  padding: 0 6px;
+  border: 1px solid #809b78;
+  color: var(--green);
+  background: var(--paper);
+  font-size: 12px;
+}
+
+/* Key tops move independently of the outer drawer. */
+.card :is(.id-employee, .id-editor) button,
+.card:has(.id-employee, .id-editor) .dismiss {
+  --base: var(--bronze);
+  --bevel: inset 0 2px #fff8, inset 0 -2px #d0884438;
+  min-height: 38px;
+  padding: 5px 10px;
+  border: 2px solid var(--base);
+  border-radius: 4px;
+  box-shadow: var(--bevel), 0 3px var(--base);
+  background: #ffeab9;
+  color: #663e20;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.card:has(.id-employee, .id-editor) .dismiss {
+  background: #ffdab6;
+  color: #8c3928;
+  padding: 0;
+  top: 12px;
+}
+
+.card :is(.id-employee, .id-editor) :is(.primary, button[aria-pressed=true]) {
+  --base: #173f36;
+  --bevel: inset 0 0 0 2px var(--gold), inset 0 4px #ffffff26, inset 0 -5px #12382944;
+  color: var(--paper);
+  background: var(--green);
+}
+
+.card :is(.id-employee, .id-editor) .primary {
+  min-height: 48px;
+  gap: 10px;
+  font: 700 17px/1.4 var(--serif);
+}
+
+.card :is(.id-employee, .id-editor) button:enabled:active,
+.card:has(.id-employee, .id-editor) .dismiss:active {
+  transform: translateY(2px);
+  box-shadow: var(--bevel), 0 1px var(--base);
+}
+
+@container (max-width: 329px) {
+  .card .id-window { width: 80px; }
+  .id-employee .id-summary h3 { font-size: 18px; }
+  .id-employee .id-rank { column-gap: 6px; }
+  .id-employee .id-rank h2 { padding-inline: 5px; }
+  .id-employee .id-facts > div { padding-inline: 6px; }
+  .id-employee .id-facts .id-task { display: block; }
+}
+
+@media (max-height: 700px) {
+  .card .id-employee { padding-block: 27px 17px; gap: 8px; }
+  .id-employee .id-window { width: 80px; }
+  .id-employee .id-summary h3 { font-size: 18px; margin: 2px 0 4px; }
+  .id-employee .id-facts { margin-top: 10px; line-height: 1.35; }
+  .id-employee .id-facts > div { padding-block: 4px; }
+  .card .id-employee .primary { min-height: 42px; }
+}
+
+@media (min-width: 760px) and (max-height: 450px) {
+  .id-employee .id-facts :is(dt, dd) { display: inline; }
+  .id-employee .id-facts dt { margin-right: 6px; }
+  .id-employee .id-facts > div { padding-block: 3px; }
+  .id-employee .id-summary > div:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 6px;
+  }
+  .id-employee .id-rank { grid-column: 1 / -1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .id-employee [data-state=busy] i { animation: id-glow 1.6s ease-in-out infinite alternate; }
+  .id-employee [data-state=waiting] i { animation: id-hop 1.8s ease-in-out infinite; }
+  .id-employee [data-speaking=true] canvas { animation: id-hop .55s ease-out; }
+}
+
+@keyframes id-glow {
+  to { filter: brightness(1.24) drop-shadow(0 0 3px #43d87b); }
+}
+
+@keyframes id-hop {
+  0%, 30%, 55%, 100% { transform: translateY(0); }
+  15%, 43% { transform: translateY(-3px); }
+}

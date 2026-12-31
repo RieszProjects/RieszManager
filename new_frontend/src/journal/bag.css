@@ -37,7 +37,12 @@ button.icon.journal-bag:active { transform: translateY(2px); }
   45% { opacity: .95; transform: scale(1.6); }
 }
 @media (max-width: 600px), (max-height: 470px) {
-  button.icon.journal-bag { top: calc(env(safe-area-inset-top) + 4px); right: calc(env(safe-area-inset-right) + 6px); }
+  button.icon.journal-bag {
+    top: calc(env(safe-area-inset-top) + 4px);
+    right: calc(env(safe-area-inset-right) + 6px);
+    width: 54px;
+    height: 54px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .journal-bag span { display: none; }

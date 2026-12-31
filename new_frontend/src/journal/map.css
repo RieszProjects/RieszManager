@@ -29,3 +29,7 @@
 
 .jn-count { font: 600 14px sans-serif; fill: var(--green); }
 .jn-study .jn-count { font-size: 12px; }
+.jn-stairs { color: var(--brass); }
+.jn-court { --wash: var(--water); color: #477487; }
+.jn-court .jn-walls { fill-opacity: .34; stroke-width: 1.4; }
+.jn-court:is(:hover, :focus-visible) .jn-walls { fill-opacity: .68; stroke-width: 2; }
