@@ -1,21 +1,25 @@
+import { sceneScale } from './zoom'
 import { Sprites } from './sprites'
 import { drawGarden } from '../art/garden'
+import { koi } from '../art/waterGarden'
+import { handTool, paperGlider } from '../art/workMotions'
 import { drawHuman } from '../art/human'
 import { carry, shadow, signal, ink } from '../art/activity'
+import { foregroundAlpha, revealPassage } from '../art/cutaway'
 import { ground, noise } from '../art/interior'
 import { pixels, stamp } from '../art/gardenPixels'
 import type { Profile } from '../cards/service'
 import type { Point } from './geometry'
-import type { Actor, Life } from './life'
+import type { Actor, Life, Worker } from './life'
 import { identity } from './identity'
-import { areaAt, sceneAt, wallHeight, wingAt, type Scene } from './plan'
+import { areaAt, sceneAt, wingAt, type Scene } from './plan'
 import type { Animal } from './pets'
 import { landingBlend } from './stairs'
 import { promptY, type Target } from './targets'
 
 export type Frame = {
   life: Life
-  hero: Actor
+  hero: Actor & { stride?: number }
   profile: Profile
   animals: Animal[]
   focus?: Target
@@ -33,6 +37,8 @@ export class Painter {
   private frame?: Frame
   private adjacent?: Painter
   private sprites = new Sprites()
+  private preferred?: number
+  people: Worker[] = []
   scale = 2
   left = 0
   top = 0
@@ -40,13 +46,14 @@ export class Painter {
     readonly canvas: HTMLCanvasElement,
     private c = canvas.getContext('2d', { alpha: false })!,
   ) {}
+  zoom(step: number) {
+    this.preferred = step ? this.scale + step / window.devicePixelRatio : undefined
+    this.resize()
+    if (step) this.preferred = this.scale
+  }
   resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas
-    const ratio = window.devicePixelRatio
-    this.scale = Math.max(1, Math.round(Math.min(w / 492, h / 290)))
-    if (w < 620) this.scale = w < 340 ? 1 : 2
-    const k = Math.max(1, Math.round(this.scale * ratio))
-    this.scale = k / ratio
+    this.scale = sceneScale(w, h, window.devicePixelRatio, this.preferred)
     const width = Math.ceil(w / this.scale)
     const height = Math.ceil(h / this.scale)
     if (width === this.canvas.width && height === this.canvas.height) return
@@ -69,6 +76,10 @@ export class Painter {
       this.tiles.clear()
     }
     const size = 256
+    const limit = Math.max(
+      54,
+      (Math.ceil(this.canvas.width / size) + 2) * (Math.ceil(this.canvas.height / size) + 2),
+    )
     for (let x = Math.floor(this.left / size) * size; x < this.left + this.canvas.width; x += size)
       for (let y = Math.floor(this.top / size) * size; y < this.top + this.canvas.height; y += size) {
         const k = x + '|' + y
@@ -79,7 +90,7 @@ export class Painter {
           const ctx = tile.getContext('2d')!
           ctx.translate(-x, -y)
           ground(ctx, plan, { x, y, w: size, h: size })
-          if (this.tiles.size >= 54) this.tiles.delete(this.tiles.keys().next().value!)
+          if (this.tiles.size >= limit) this.tiles.delete(this.tiles.keys().next().value!)
           this.tiles.set(k, tile)
         }
         this.c.drawImage(tile, x, y)
@@ -113,9 +124,17 @@ export class Painter {
     c.save()
     c.translate(-this.left, -this.top)
     this.floor(plan)
+    const p = pixels(c, false)
+    for (const pool of plan.pools)
+      if (
+        Math.abs(pool.x - camera.x) < canvas.width / 2 + pool.width &&
+        Math.abs(pool.y - camera.y) < canvas.height / 2 + pool.depth
+      )
+        koi(p, pool, t)
     const people = [...life.staff.values()].filter(
       (a) => a.level === plan.level && visible(a) && a.entering <= t && sceneAt(life.plan, a) === plan,
     )
+    this.people = people
     const participants = people.filter((a) => a.visit?.kind === 'meeting' && !a.path.length)
     const meetings = new Set(participants.map((a) => a.person.project))
     for (const a of plan.items)
@@ -133,20 +152,17 @@ export class Painter {
           a,
           () => {
             c.translate(shift, seat)
-            if (
-              a.y > hero.y &&
-              a.y - hero.y < 40 &&
-              Math.abs(a.x - hero.x) < a.width / 2 + 5 &&
-              ['tree', 'bookcase', 'board'].includes(kind)
-            )
-              c.globalAlpha = 0.55
+            if (!anonymous) c.globalAlpha = foregroundAlpha(a, hero)
             if (!chair || !occupied) shadow(c, Math.round(a.width * 0.53), kind === 'tree' ? 10 : 5)
             const inUse =
-              occupied ||
+              (occupied && (chair || npc?.person.state === 'busy')) ||
               (a.touchedUntil ?? 0) > t ||
-              ((kind === 'presentation' || kind === 'conference') && meetings.has(a.project))
+              ((kind === 'presentation' || kind === 'conference') &&
+                life.plan.byProject.get(a.project)?.common.projects.some((id) => meetings.has(id)) === true)
             const preview = a === focus && !chair && kind !== 'curio' && !a.owner
             this.sprites.draw(c, a, t, inUse || preview)
+            if (npc && !chair && npc.finished !== undefined && t - npc.finished < 1.65)
+              paperGlider(c, t - npc.finished, npc.key)
           },
           chair && occupied ? seat + 1 : 0,
         )
@@ -159,6 +175,10 @@ export class Painter {
           c.translate(0, -seatedHeight)
           if (!seatedHeight) shadow(c, 9, 3)
           drawHuman(c, identity(a.person, profile).look, a.dir, a.pose, a.travel, t)
+          if (a.pose === 'type' && a.action === 'work' && a.seated === 1) {
+            const wing = life.plan.byProject.get(a.person.project)
+            if (wing) handTool(c, wing.theme, t, a.key)
+          }
           if ((a.snackUntil ?? 0) > t) carry(c, 'bun', a, t)
           if ((a.thanksUntil ?? 0) > t) {
             c.translate(0, -35)
@@ -188,7 +208,6 @@ export class Painter {
           }
           drawGarden(c, a.kind, Number(a.right), t, a.moving)
         })
-    const p = pixels(c, false)
     if (!anonymous) {
       const pin = frame.landing
       if (pin && pin.level === hero.level && t - pin.time < 0.42) {
@@ -207,7 +226,7 @@ export class Painter {
       }
       layer(hero, () => {
         shadow(c, 10, 4)
-        drawHuman(c, profile.player?.look ?? '12100213', hero.dir, hero.pose, hero.travel, t)
+        drawHuman(c, profile.player?.look ?? '12100213', hero.dir, hero.pose, hero.stride ?? hero.travel, t)
         if (hero.holding) carry(c, hero.holding, hero, t)
         const bob = Math.round(Math.sin(t * 3))
         if (t < 4) stamp(p, ink, -3, -42 + bob, ['...s...', '..sws..', '.swyws.', '..sys..', '...s...'])
@@ -223,33 +242,7 @@ export class Painter {
           )
       }
     }
-    // Repaint the foreground face of a partition over feet on its far side.
-    const behind = (w: Scene['walls'][number], a: Point) =>
-      a.y < w.y + w.h && a.y > w.y - 24 && a.x >= w.x - 8 && a.x < w.x + w.w + 8
-    const walls = plan.walls.filter(
-      (w) =>
-        w.h === 12 &&
-        w.x < this.left + canvas.width &&
-        w.x + w.w > this.left &&
-        w.y > this.top - 10 &&
-        w.y < this.top + canvas.height + 32,
-    )
-    for (const w of walls) {
-      const concealed = behind(w, hero) || people.some((a) => behind(w, a))
-      if (!concealed) continue
-      layers.push({
-        y: w.y + w.h,
-        draw: () => {
-          c.save()
-          c.beginPath()
-          c.rect(w.x, w.y + w.h - wallHeight, w.w, wallHeight)
-          c.clip()
-          c.globalAlpha = 0.38
-          this.floor(plan)
-          c.restore()
-        },
-      })
-    }
+    revealPassage(c, plan, anonymous ? undefined : hero, people)
     layers.sort((a, b) => a.y - b.y)
     for (const layer of layers) layer.draw()
     const room = areaAt(wingAt(plan, camera), camera)

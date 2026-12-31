@@ -42,4 +42,3 @@
 
 /* Leave space for the north stairs and the action row on a full-height page. */
 .jn-chart:has(.jn-floors) { gap: 6px; }
-.jn-floors + .jn-map { max-width: 330px; }

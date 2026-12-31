@@ -2,7 +2,8 @@ import { MiniMap, type MiniHandle } from './map/MiniMap'
 import { useLayoutEffect, useRef } from 'react'
 import type { Profile } from './cards/service'
 import { displayName } from './world/identity'
-import { describe, promptY } from './world/targets'
+import { describe, nameAnchor } from './world/targets'
+import { wheelSteps } from './world/zoom'
 import { Play } from './world/play'
 import { Painter } from './world/paint'
 import type { Point } from './world/geometry'
@@ -46,13 +47,17 @@ export function Stage(props: Props) {
       thumb.current!.hidden = true
     }
     resetInput.current = reset
+    const wheel = wheelSteps((step) => painter.zoom(step))
+    const scroll = (event: WheelEvent) => {
+      if (!current.current.overlay && !drag) wheel(event)
+    }
     const key = (e: KeyboardEvent) => {
       if (current.current.overlay || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
       leave()
       const k = e.key.toLowerCase()
       if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return
       if (['w', 's', 'a', 'd', 'arrowleft', 'arrowdown', 'arrowright', 'arrowup', 'shift'].includes(k)) {
-        game.keys.add(k)
+        if (!e.repeat) game.keys.add(k)
         e.preventDefault()
       }
       if (e.repeat) return
@@ -60,6 +65,7 @@ export function Stage(props: Props) {
         game.interact()
         e.preventDefault()
       }
+      if (k === '0') painter.zoom(0)
       if (k === 'g') {
         game.emit({ type: 'atlas' })
         e.preventDefault()
@@ -75,11 +81,14 @@ export function Stage(props: Props) {
     const start = (e: PointerEvent) => {
       if (current.current.overlay || !e.isPrimary || e.button !== 0) return
       leave()
-      // Keep the ground under the pointer even while the camera is following a walk.
-      drag = { x: e.clientX, y: e.clientY, origin: game.press(painter.world(e.clientX, e.clientY)) }
-      moved = false
-      el.setPointerCapture(e.pointerId)
       el.focus({ preventScroll: true })
+      el.setPointerCapture(e.pointerId)
+      const origin = game.press(painter.world(e.clientX, e.clientY))
+      // Mouse commands replace the route immediately. A finger or pen
+      // can still turn a tap into a joystick drag before release.
+      if (e.pointerType === 'mouse') return game.point(origin, 'dash')
+      drag = { x: e.clientX, y: e.clientY, origin }
+      moved = false
     }
     const move = (e: PointerEvent) => {
       if (!drag || !e.isPrimary) {
@@ -116,7 +125,7 @@ export function Stage(props: Props) {
       const mobile = el.clientWidth < 760
       if (anonymous) {
         game.life.time += dt
-        game.animals = game.garden.visible(game.plan, game.life.time, game.camera)
+        game.animals = game.garden.visible(game.plan, game.life.time)
         game.camera.x = game.plan.court.x + Math.round(Math.sin(now / 14000) * 24)
         game.camera.y = game.plan.court.y + 18
       } else {
@@ -148,19 +157,30 @@ export function Stage(props: Props) {
       const label = tag.current!
       label.hidden = !f
       if (f) {
-        const text = describe(f, game.life.staff, (who) => displayName(who.person, profile, game.life.staff))
+        const action = describe(f, game.life.staff, (who) => displayName(who.person, profile, game.life.staff))
+        const host = game.host(f)
+        const text = host ? action + ' · ' + host.name : action
         if (label.textContent !== text) label.textContent = text
-        const y = promptY(f, game.hero) - 12
-        const pad = label.offsetWidth / 2 + 8
-        label.style.left =
-          Math.max(pad, Math.min(el.clientWidth - pad, (f.x - painter.left) * painter.scale)) + 'px'
-        label.style.top = Math.min(el.clientHeight - 6, Math.max(34, (y - painter.top) * painter.scale)) + 'px'
+        const view = { x: painter.left, y: painter.top, w: el.width, h: el.height }
+        const sx = el.clientWidth / el.width,
+          sy = el.clientHeight / el.height
+        const mark = nameAnchor(
+          f,
+          game.hero,
+          painter.people,
+          view,
+          label.offsetWidth / sx,
+          label.offsetHeight / sy,
+        )
+        label.style.left = (mark.x - view.x) * sx + 'px'
+        label.style.top = (mark.y - view.y) * sy + 'px'
       }
     }
     raf = requestAnimationFrame(loop)
     window.addEventListener('keydown', key)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', reset)
+    el.addEventListener('wheel', scroll, { passive: false })
     el.addEventListener('pointerdown', start)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', end)
@@ -173,6 +193,7 @@ export function Stage(props: Props) {
       window.removeEventListener('keydown', key)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', reset)
+      el.removeEventListener('wheel', scroll)
       el.removeEventListener('pointerdown', start)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', end)

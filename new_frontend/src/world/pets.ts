@@ -1,26 +1,37 @@
 import type { Point } from './geometry'
 import type { Plan } from './plan'
 
-export type Animal = Point & { kind: 'cat' | 'rabbit' | 'bird'; moving: boolean; right: boolean; affection?: number }
+export type Animal = Point & {
+  kind: 'cat' | 'rabbit' | 'bird'
+  moving: boolean
+  right: boolean
+  affection?: number
+}
+const meal = 7
 export class Garden {
-  private friend?: { at: number; pet: Animal; fed: boolean }
+  private friends = new Map<Animal['kind'], { at: number; pet: Animal; fed: boolean }>()
   touch(pet: Animal, visitor: Point, at: number, fed = false) {
-    this.friend = { at, fed, pet: { ...pet, affection: undefined, moving: false, right: visitor.x > pet.x } }
+    const prior = this.friends.get(pet.kind)
+    if (prior?.fed && !fed && at - prior.at < meal) return
+    this.friends.set(pet.kind, {
+      at,
+      fed,
+      pet: { ...pet, affection: undefined, moving: false, right: visitor.x > pet.x },
+    })
   }
-  visible(plan: Plan, t: number, camera: Point) {
+  visible(plan: Plan, t: number) {
     const pets: Animal[] = []
     const { x, y } = plan.court
-    if (Math.abs(x - camera.x) > 800 || Math.abs(y - camera.y) > 850) return pets
     for (const [kind, u, v, range, k] of [
       ['cat', 56, 95, 31, 0],
       ['rabbit', -55, 104, 29, 1.7],
       ['bird', -34, -5, 25, 4],
     ] as const) {
-      const friend = this.friend
+      const friend = this.friends.get(kind)
       let time = t * 0.65 + k
-      if (friend && kind === friend.pet.kind && Math.abs(friend.pet.x - x) < 225) {
+      if (friend && Math.abs(friend.pet.x - x) < 225 && Math.abs(friend.pet.y - y) < 165) {
         const since = t - friend.at
-        const duration = friend.fed ? 7 : 2.5
+        const duration = friend.fed ? meal : 2.5
         if (since < duration) {
           pets.push({ ...friend.pet, affection: since })
           if (friend.fed && kind === 'bird') {

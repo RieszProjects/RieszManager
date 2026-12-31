@@ -1,3 +1,4 @@
+import { workshopWall } from './workshopWall'
 import type { Decor } from './decor'
 import { miniature } from './decorGallery'
 import { curtains, wallpaper, wainscot } from './decorWall'
@@ -41,13 +42,14 @@ export function partition(p: Plot, a: Rect, theme: Decor, foot = true) {
   }
 }
 
-export function wall(p: Plot, a: Rect, tall: boolean, theme: Decor) {
+export function wall(p: Plot, a: Rect, tall: boolean, theme: Decor, kind = 6) {
   const { nut, oak, trim, lip } = theme.panel
   const { x, w } = a
   const foot = a.y + a.h
   const top = foot - (tall ? 49 : wallHeight)
   p(dark, x, top, w, foot - top)
-  wallpaper(p, x + 5, top + 7, w - 10, foot - top - 18, theme)
+  if (kind < 6) workshopWall(p, x + 5, top + 7, w - 10, foot - top - 18, kind, theme)
+  else wallpaper(p, x + 5, top + 7, w - 10, foot - top - 18, theme)
   wainscot(p, x, foot, w, theme)
   p(oak, x + 1, top + 1, w - 2, 4)
   p(trim, x + 1, top + 1, w - 2, 2)

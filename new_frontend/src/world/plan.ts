@@ -1,3 +1,5 @@
+import { bayAt, gather, type Bay, type Commons } from './commons'
+import { identities, type Assignments } from './register'
 import { allot, columnX, depth, rowAt, streets, type Campus, type Lot, type Row } from './campus'
 import { projectSeeds } from './studios'
 import type { Project, Person } from '../data'
@@ -7,7 +9,7 @@ import type { SocialKind } from '../art/social'
 import { Floor, type Point, type Rect } from './geometry'
 import { allocate, type Team } from './levels'
 import { buildRooms, buildShop, fit } from './rooms'
-import { furnishCourt } from './courtyard'
+import { furnishCourt, type Pool } from './courtyard'
 import type { Stair } from './stairs'
 
 export { span } from './campus'
@@ -32,7 +34,7 @@ export type Item = Spot & {
   variant: number
   width: number
   compact?: boolean
-  tableStyle?: number
+  trade?: number
   touchedUntil?: number
 }
 export type Seat = {
@@ -46,7 +48,7 @@ export type Seat = {
   loungeDir: 'left' | 'right'
 }
 export type Portal = Point & { side: number }
-export type Door = Point & { area: Area; project: string }
+export type Door = Point & { area: Area; project: string; half: number }
 // x,y are the office doorway in world space. Room anchors are absolute;
 // the four building extents describe the floor plan relative to that door.
 export type Wing = Point & {
@@ -57,6 +59,10 @@ export type Wing = Point & {
   internCapacity: number
   members: string[]
   seed: number
+  badge: number
+  theme: number
+  common: Commons
+  bays: Bay[]
   top: number
   west: number
   east: number
@@ -66,6 +72,7 @@ export type Wing = Point & {
 export type Wall = Rect & { wing?: Wing; outer?: boolean }
 export type Scene = {
   campus: Campus
+  pools: Pool[]
   level: number
   floor: Floor
   wings: Wing[]
@@ -102,15 +109,15 @@ export function areaAt(wing: Wing, p: Point): Area {
     v = p.y - wing.y
   if (wing.level === 1) {
     const shop = wing.rooms.shop
-    if (Math.abs(p.x - shop.x) <= 144 && p.y >= shop.y && p.y <= shop.y + 176) return 'shop'
+    if (Math.abs(p.x - shop.x) <= 144 && p.y >= shop.y - 34 && p.y <= shop.y + 142) return 'shop'
     const roof = u < -152 ? wing.west : u > 152 ? wing.east : wing.top
     if (Math.abs(u) > 288 || v < roof || v >= wing.bottom) return 'garden'
   }
   if (v < 0) return u < -152 ? (wing.level > 1 ? 'tea' : 'archive') : u > 152 ? 'study' : 'work'
   if (v < 96) return 'hall'
-  if (Math.abs(u) < 48) return 'garden'
-  if (u < 0 && v >= 216) return 'meeting'
-  return u < 0 ? 'lobby' : 'tea'
+  const bay = bayAt(wing, p.x)
+  if (!bay || v >= bay.bottom) return 'garden'
+  return bay.kind === 'lobby' && v >= 216 ? 'meeting' : bay.kind
 }
 
 function scene(wings: Wing[], campus: Campus): Scene {
@@ -124,7 +131,20 @@ function scene(wings: Wing[], campus: Campus): Scene {
     const top = u < -152 ? wing.west : u > 152 ? wing.east : wing.top
     return Math.abs(u) <= 288 && v >= top && v < 0
   })
-  return { campus, level, floor, wings, items: [], walls: [], portals: [], doors: [], stairs: [], court, shop }
+  return {
+    campus,
+    pools: [],
+    level,
+    floor,
+    wings,
+    items: [],
+    walls: [],
+    portals: [],
+    doors: [],
+    stairs: [],
+    court,
+    shop,
+  }
 }
 
 function makeWing(
@@ -135,6 +155,8 @@ function makeWing(
   index: number,
   court: Spot,
   seed: number,
+  identity: Pick<Wing, 'badge' | 'theme'>,
+  common: Commons,
 ): Wing {
   const level = index + 1
   const interns = teams[index].interns.length
@@ -148,6 +170,9 @@ function makeWing(
     project,
     level,
     seed,
+    ...identity,
+    common,
+    bays: index ? [] : [common.lobby, common.tea].filter((b) => b.host === project.id),
     total: teams.length,
     internCapacity: interns,
     members,
@@ -157,11 +182,11 @@ function makeWing(
       work: { x, y: y - 88, level },
       archive: { x: x - 248, y: y - 48 },
       study: { x: x + 224, y: y - 40, level },
-      lobby: { x: x - 168, y: y + 136 },
+      lobby: { x: common.lobby.x, y: y + 136 },
       hall: { x, y: y + 40 },
-      tea: index ? { x: x - 208, y: y - 80, level } : { x: x + 168, y: y + 136 },
+      tea: index ? { x: x - 208, y: y - 80, level } : { x: common.tea.x, y: y + 142 },
       garden: { x, y: row.path },
-      meeting: { x: x - 168, y: y + 248 },
+      meeting: { x: common.lobby.x, y: y + 248 },
       shop: { x: court.x, y: court.y + 218 },
     },
   }
@@ -169,7 +194,7 @@ function makeWing(
 
 // Ground floors share the hall and garden. Every upper floor is a separate
 // scene with its own walls, furniture and collision grid.
-export function layout(projects: Project[], people: Person[], previous?: Plan): Plan {
+export function layout(projects: Project[], people: Person[], previous?: Plan, saved?: Assignments): Plan {
   const byId = new Map(projects.map((p) => [p.id, p]))
   const order: Project[] = []
   for (const w of previous?.wings ?? []) {
@@ -186,18 +211,37 @@ export function layout(projects: Project[], people: Person[], previous?: Plan): 
     if (!groups.has(p.project)) groups.set(p.project, [])
     groups.get(p.project)!.push(p)
   }
-  const teams = order.map(({ id }) => allocate(id, groups.get(id) ?? [], previous))
-  const lots = allot(order, previous)
-  const seeds = projectSeeds(order, previous)
+  const teams = order.map(({ id }) => allocate(id, groups.get(id) ?? [], previous, saved))
+  const lots = allot(order, previous, saved)
+  const seeds = projectSeeds(order, previous, saved)
+  const badges = identities(order, previous, saved)
+  const commons = gather(
+    lots,
+    order.map((p) => p.id),
+    teams,
+    lots.map((l) => columnX(l.column)),
+    previous,
+  )
   const campus = streets(
     lots,
     teams,
     order.map((p) => seeds.get(p.id)!),
+    commons,
     previous,
   )
   const rows = lots.map((lot) => campus.rows[lot.row - campus.rows[0].index])
   const build = (i: number, level: number) =>
-    makeWing(order[i], lots[i], rows[i], teams[i], level, campus.court, seeds.get(order[i].id)!)
+    makeWing(
+      order[i],
+      lots[i],
+      rows[i],
+      teams[i],
+      level,
+      campus.court,
+      seeds.get(order[i].id)!,
+      badges.get(order[i].id)!,
+      commons[i],
+    )
   const wings = order.map((_, i) => build(i, 0))
   wings.forEach((w, i) => rows[i].wings.push(w))
   for (const row of campus.rows) row.wings.sort((a, b) => a.x - b.x)
@@ -215,7 +259,7 @@ export function layout(projects: Project[], people: Person[], previous?: Plan): 
     upstairs.set(wing.project.id, others)
   }
   let variant = 0
-  furnishCourt(campus, (kind, x, y) => fit(ground, '', kind, x, y, variant++ % 12))
+  ground.pools = furnishCourt(campus, ground.floor, (kind, x, y) => fit(ground, '', kind, x, y, variant++ % 12))
   buildShop(ground)
   return { ...ground, byProject: new Map(wings.map((w) => [w.project.id, w])), upstairs, seats }
 }

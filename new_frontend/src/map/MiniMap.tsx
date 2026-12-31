@@ -1,3 +1,4 @@
+import { sharedRoom } from '../world/commons'
 import { useImperativeHandle, useRef, type Ref } from 'react'
 import type { Play } from '../world/play'
 import type { Painter } from '../world/paint'
@@ -92,7 +93,7 @@ function pen(game: Play, el: HTMLCanvasElement, label: HTMLSpanElement) {
     ctx.restore()
     const wing = wingAt(scene, hero)
     const area = areaAt(wing, hero)
-    const shared = area === 'garden' || area === 'shop'
+    const shared = area === 'garden' || sharedRoom(area, hero.level)
     const text = shared ? game.location : wing.project.name
     const floor = !shared && wing.total > 1 ? hero.level + 'F' : ''
     if (label.dataset.floor !== floor) label.dataset.floor = floor

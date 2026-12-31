@@ -117,7 +117,16 @@ export function awning(p: Plot, x: number, y: number) {
 
 // The south face looks onto the garden. Stone reveals and a continuous
 // copper drip edge distinguish it from the wallpaper on the room side.
-export function facade(p: Plot, r: Rect, height: number) {
+const masonry = [
+  ['#7a7695', '#6d6b88', '#8880a3', '#b7a7bf', '#534861'],
+  ['#95ad9f', '#8eaa99', '#9bb7a6', '#d1e2bb', '#52796f'],
+  ['#bf805c', '#b77355', '#c18a67', '#efbc8e', '#824738'],
+  ['#995b4a', '#924e41', '#aa674e', '#d4946e', '#653d35'],
+  ['#e4d7ba', '#ded0b5', '#ebe1c6', '#f6efd8', '#b8ac9a'],
+  ['#7f8986', '#788380', '#8e9993', '#b5bca3', '#565758'],
+]
+export function facade(p: Plot, r: Rect, height: number, kind = 2) {
+  const [light, mid, warm, grout, seam] = masonry[kind] ?? masonry[2]
   const { x, w } = r
   const top = r.y + r.h - height
   p('#5c4738', x, top, w, height)
@@ -127,9 +136,9 @@ export function facade(p: Plot, r: Rect, height: number) {
       const width = Math.min(w - 1, u + 14) - start
       if (width <= 0) continue
       const ink = noise(x + u, y)
-      p(ink > 0.55 ? '#bf805c' : ink > 0.18 ? '#b77355' : '#c18a67', x + start, top + y, width, 6)
-      p('#efbc8e', x + start, top + y, width, 1)
-      p('#824738', x + start, top + y + 1, 1, 5)
+      p(ink > 0.55 ? light : ink > 0.18 ? mid : warm, x + start, top + y, width, 6)
+      p(grout, x + start, top + y, width, 1)
+      p(seam, x + start, top + y + 1, 1, 5)
     }
   }
   p('#69766a', x, top + 1, w, 2)

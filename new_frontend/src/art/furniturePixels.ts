@@ -68,7 +68,19 @@ export function stained(pen: Brush, tint: Tint): Brush {
     sprite: (x, y, rows, local) => pen.sprite(x, y, rows, local ? { ...tint, ...local } : tint),
   }
 }
-export type Painter = (pen: Brush, variant: number, time: number, active: boolean) => void
+const finish: Tint[] = [
+  { H: 'S', h: 's', o: 'n', b: 'n', m: 'N', d: 'D' },
+  { H: 'I', h: 'P', o: 'S', b: 's', m: 'j', d: 'k' },
+  { H: 'Y', h: 'h', o: 'o', b: 'a', m: 'm' },
+  { H: 'h', h: 'o', o: 'b', b: 'm', m: 'd', d: 'D' },
+  { H: 'P', h: 'p', o: 't', b: 'e', m: 'j', d: 'k' },
+  { H: 'P', h: 'S', o: 's', b: 'n', m: 'N', d: 'D' },
+]
+
+export function workshopWood(pen: Brush, trade: number) {
+  return stained(pen, finish[trade])
+}
+export type Painter = (pen: Brush, variant: number, time: number, active: boolean, trade?: number) => void
 
 export function drawer({ box, sprite }: Brush, x: number, y: number, w: number, h: number) {
   box('d', x, y, w, h)

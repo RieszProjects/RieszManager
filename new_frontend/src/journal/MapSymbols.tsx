@@ -1,106 +1,111 @@
-import type { ReactNode } from "react"
-import type { Spot, Wing } from "../world/plan"
+import { useLayoutEffect, useRef } from "react"
+import { noise } from "../art/interiorFloor"
+import { pixels, type Plot } from "../art/gardenPixels"
+import { house, estate } from "../map/houses"
+import { tree, basin, shopfront } from "../map/symbols"
+import type { Wing } from "../world/plan"
 
-export function Destination({
-  kind,
-  label,
-  current,
-  visit,
-  children,
-}: {
-  kind: string
-  label: string
-  current?: boolean
-  visit: () => void
-  children: ReactNode
-}) {
-  return (
-    <g
-      role="button"
-      tabIndex={0}
-      aria-label={label}
-      aria-current={current ? "location" : undefined}
-      className={`jn-room jn-${kind}`}
-      onClick={visit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault()
-          visit()
-        }
-      }}
-    >
-      {children}
-    </g>
-  )
+// A tiny print of the registered roof, used on the thumb index.
+export function Postage({ wing }: { wing: Wing }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const c = ref.current!.getContext("2d")!
+    c.clearRect(0, 0, 76, 56)
+    const p = pixels(c, false)
+    estate(p, { ...wing, west: Math.max(-319, wing.west), east: Math.max(-319, wing.east) }, 38, 49, 0.12)
+    tree(p, 8, 50, wing.seed % 3)
+  }, [wing])
+  return <canvas width={76} height={56} aria-hidden ref={ref} className="guide-estate" />
 }
 
-export function Stairs({ x, target, up, go }: { x: number; target: Wing; up: boolean; go: (point: Spot) => void }) {
-  const direction = up ? "上楼" : "下楼"
-  return (
-    <Destination kind="stairs" label={`${direction}到 ${target.level} 楼办公室`} visit={() => go(target.rooms.work)}>
-      <g transform={`translate(${x} -19)`}>
-        <path className="jn-walls" d="M-46 26V-13Q-46 -24 -35 -24H35Q46 -24 46 -13V26" />
-        <g stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" fill="none">
-          <path fill="var(--paper)" d="M-36 13l5 -25h15l5 25Z" />
-          <path d="M-35 7h23m-22 -5h21m-20 -5h19m-18 -5h17" />
-          <path
-            d="M-23 8V-7m-5 5 5 -5 5 5"
-            transform={up ? undefined : "scale(1 -1)"}
-            stroke="var(--red)"
-            strokeWidth="2.6"
-          />
-        </g>
-        <text x="15" y="6">
-          {direction}
-        </text>
-      </g>
-    </Destination>
-  )
+function lane(p: Plot, x: number, y: number, width: number, height: number) {
+  p("#a08854", x - 1, y - 1, width + 2, height + 2)
+  p("#f9edc3", x, y, width, height)
+  p("#efdaa4", x + 1, y + 1, width - 2, height - 2)
+  for (let i = 0; i < width; i += 6)
+    for (let j = 0; j < height; j += 6) p("#fff0bf", x + i, y + j, Math.min(5, width - i), Math.min(5, height - j))
 }
 
-function Tree({ x, y }: { x: number; y: number }) {
-  return (
-    <g transform={`translate(${x} ${y})`} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-      <path
-        fill="var(--foliage)"
-        d="M-4 -3 Q-16 -4 -11 -15 Q-14 -22 -7 -23 C-7 -34 7 -36 8 -23 Q15 -21 11 -13 C16 -7 7 0 -4 -3Z"
-      />
-      <path fill="none" d="M0 4V-21M0 -10l-6 -6M0 -15l5 -5M-5 4h11" />
-    </g>
-  )
+function garden(p: Plot, west: number, east: number) {
+  lane(p, west - 4, 94, 8, 103)
+  lane(p, east - 4, 96, 8, 114)
+  lane(p, 116, 92, 8, 95)
+  lane(p, 35, 200, 170, 7)
+  for (let j = -22; j <= 23; j++) {
+    const w = Math.floor(Math.sqrt(550 - j * j) * 1.37)
+    p("#5b8164", east - w - 2, 194 + j, 2 * w + 5)
+    p("#85c3b1", east - w, 194 + j, 2 * w + 1)
+    if (j % 5 === 0) p("#cbeac2", east - w + 7, 194 + j, 7)
+  }
+  lane(p, east - 4, 168, 8, 51)
+  for (const u of [east - 6, east + 4]) {
+    p("#8d3e25", u, 170, 3, 47)
+    for (let j = 0; j < 6; j++) p("#fed478", u, 171 + 9 * j, 3, 2)
+  }
+  for (const [x, y, i] of [
+    [81, 135, 1],
+    [88, 139, 0],
+    [149, 123, 0],
+    [143, 131, 2],
+    [144, 182, 1],
+    [154, 185, 0],
+    [96, 173, 2],
+    [103, 177, 0],
+    [east - 21, 188, 1],
+    [east + 16, 195, 2],
+    [east - 12, 201, 0],
+  ])
+    tree(p, x, y, i)
+  house(p, west - 27, 107, 54, 34, 3)
+  house(p, west - 32, 171, 64, 36, 0)
+  house(p, east - 26, 110, 52, 32, 6)
+  p("#8c5041", east + 8, 101, 6, 15)
+  p("#ffe0a5", east + 7, 102, 8, 3)
+  basin(p, 120, 134)
+  house(p, 94, 172, 52, 35, 2)
+  shopfront(p, 120, 193)
 }
 
-export function Garden() {
-  return (
-    <g className="jn-garden" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-      <path d="M173 170h15m-17 9h16m-13 10h15m-17 11h15m-13 10h15m-18 11h17m-16 12h15m-13 11h14" opacity=".5" />
-      <Tree x={321} y={337} />
-      <Tree x={342} y={352} />
-      <path d="M173 251h15m-17 9h16m-13 10h15m-17 11h15m-13 10h15" />
-      <path className="jn-dashes" d="M5 352H205M303 352H355M180 321h22" />
-      <path d="M13 346l-7 6 7 6m334 -12 7 6-7 6" />
-    </g>
-  )
-}
-
-export function Court({ visit }: { visit: () => void }) {
-  return (
-    <Destination kind="court" label="中央庭院" visit={visit}>
-      <rect className="jn-walls" x="207" y="252" width="94" height="65" rx="14" />
-      <g
-        className="jn-fountain"
-        transform="translate(170 47) scale(.78)"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      >
-        <ellipse cx="107" cy="292" rx="24" ry="7" fill="var(--water)" />
-        <path d="M83 292c0 15 48 15 48 0m-27 0 2-9h2l2 9zM95 278q12 13 24 0ZM107 278v-14m-3 11q-5 -15 -11 -3m17 3q4 -16 11 -4m-17 15q-10 -7 -13 3m19 -3q10 -7 13 3" />
-      </g>
-      <text x="254" y="309">
-        中央庭院
-      </text>
-    </Destination>
-  )
+// The ground-floor drawing is a folded route diagram. The two shared
+// pavilions appear on their actual sides of the courtyard.
+export function RoomSketch({ wing }: { wing: Wing }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const height = wing.level === 1 ? 238 : 116
+  useLayoutEffect(() => {
+    const c = ref.current!.getContext("2d")!
+    const p = pixels(c, false)
+    p("#bfca86", 0, 0, 240, height)
+    for (let i = 0; i < 420; i++) {
+      const x = Math.floor(noise(i, 0) * 238),
+        y = Math.floor(noise(1, i) * height)
+      p(i % 2 ? "#cdda90" : "#a1bc73", x, y, 3)
+      if (i % 9 === 0) p(i % 3 ? "#f6bfb5" : "#fff3ba", x + 1, y - 1, 2, 2)
+    }
+    for (let j = 8; j < height; j += 10) for (const d of [5, 234]) tree(p, d, j, j % 3)
+    for (let i = 3; i <= 239; i += 12) for (const y of [7, height - 2]) tree(p, i, y, (i + Math.floor(i / 12)) % 3)
+    for (const [x, y] of [
+      [16, 28],
+      [80, 43],
+      [167, 28],
+      [225, 33],
+      [68, 28],
+      [216, 22],
+    ])
+      tree(p, x, y, (x + y) % 3)
+    lane(p, 0, 78, 240, 14)
+    for (const x of [42, 120, 198]) lane(p, x - 5, 51, 10, 35)
+    for (const sign of [-1, 1]) {
+      const x = 120 + 78 * sign
+      const dy = Math.min(15, Math.round((sign < 0 ? wing.west : wing.east) / 24) + 16)
+      house(p, x - 28, 22 + dy, 56, 35 - dy, sign > 0 ? wing.theme : wing.level > 1 ? 6 : 3)
+      tree(p, x + 23, 67, 1)
+      tree(p, x - 25, 62, 2)
+    }
+    house(p, 80, 20, 80, 37, wing.theme, true)
+    if (wing.level === 1) {
+      const left = wing.common.lobby.x < wing.common.tea.x
+      garden(p, left ? 42 : 198, left ? 198 : 42)
+    }
+  }, [wing, height])
+  return <canvas width={240} height={height} className="jn-plan" aria-hidden ref={ref} />
 }

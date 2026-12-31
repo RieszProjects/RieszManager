@@ -185,3 +185,55 @@ export function decor(seed: number, level: number): Decor {
     variation: (seed + Math.imul(level - 1, 101)) >>> 0,
   }
 }
+
+// The trade sets the main finishes. The seed still selects the textiles,
+// timber, prints and framed works within that set of materials.
+const finishes = [
+  {
+    panel: panel('#34324f', '#57517b', '#9180aa', '#f4cf85'),
+    paper: '#bfc6dc',
+    curtain: lilac,
+    runner: blue,
+    carpet: lilac,
+  },
+  {
+    panel: panel('#28544c', '#488878', '#9cbfa2', '#ede8b5'),
+    paper: '#e3eedf',
+    curtain: olive,
+    runner: teal,
+    carpet: olive,
+  },
+  {
+    panel: panel('#683d28', '#ad6242', '#d69a57', '#f5d087'),
+    paper: '#e6b990',
+    curtain: honey,
+    runner: brick,
+    carpet: honey,
+  },
+  {
+    panel: panel('#54332b', '#764431', '#ad7544', '#eac276'),
+    paper: '#e8cb93',
+    curtain: clay,
+    runner: pine,
+    carpet: brick,
+    floor: styles[5].floor,
+  },
+  {
+    panel: panel('#364951', '#527573', '#91b3a6', '#f5e3b6'),
+    paper: '#fcf0da',
+    curtain: teal,
+    runner: teal,
+    carpet: plum,
+  },
+  {
+    panel: panel('#3d3d45', '#63656b', '#a79c82', '#ffcc76'),
+    paper: '#c4ced0',
+    curtain: blue,
+    runner: honey,
+    carpet: clay,
+  },
+]
+export function workshopDecor(seed: number, level: number, kind: number): Decor {
+  const base = decor(seed, level)
+  return { ...base, ...finishes[kind] }
+}

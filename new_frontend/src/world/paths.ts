@@ -11,11 +11,18 @@ function access(plan: Plan, floor: Floor, p: Point, alongGarden: boolean): Acces
   const wing = wingAt(plan, p)
   const room = areaAt(wing, p)
   const row = rowAt(plan.campus, p.y)
-  if (room === 'shop') return [plan.court]
+  if (room === 'shop') {
+    const central = rowAt(plan.campus, plan.court.y)
+    if (central.path === plan.court.y) return [plan.court]
+    return [plan.court.x - span / 2, plan.court.x + span / 2].flatMap((x) => [
+      { x, y: central.y + 40 },
+      { x, y: central.path },
+    ])
+  }
   const inEntry =
     room === 'garden' && Math.abs(p.x - wing.x) < 48 && p.y >= wing.y + 96 && p.y < wing.y + wing.bottom
   if (room !== 'garden') {
-    if (alongGarden) return [{ x: wing.x, y: row.path }]
+    if (alongGarden && (room === 'work' || room === 'hall')) return [{ x: wing.x, y: row.path }]
     const door = room === 'meeting' ? 'lobby' : room
     return [{ x: room === 'hall' ? p.x : wing.rooms[door].x, y: row.y + 40 }]
   }
@@ -84,6 +91,14 @@ export function groundTrip(plan: Plan, floor: Floor, from: Point, to: Point): Wa
   if (floor.clear(from, to)) return [leg(plan, from, to)]
   const first = rowAt(plan.campus, from.y),
     last = rowAt(plan.campus, to.y)
+  // Neighbours share open courtyards. A local route here can use the
+  // bridges and garden doors instead of going out to the perimeter road.
+  if (
+    first === last &&
+    distance(from, to) < span * 1.5 &&
+    (areaAt(wingAt(plan, from), from) === 'garden' || areaAt(wingAt(plan, to), to) === 'garden')
+  )
+    return floor.route(from, to)
   const garden = first === last && Math.max(from.y, to.y) >= first.y + first.bottom
   const starts = access(plan, floor, from, garden),
     ends = access(plan, floor, to, garden)

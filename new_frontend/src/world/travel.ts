@@ -67,8 +67,44 @@ export function route(plan: Plan, from: Spot, to: Spot, floors?: Floors): Waypoi
   return path
 }
 
-export const walkSpeed = 120
-export const runSpeed = 168
+export const walkSpeed = 175
+export const runSpeed = 245
+
+// Give short mouse moves a few readable strides. Longer trips use the same
+// route at a capped speed. Never carry a dash through a stair landing.
+export function dashSpeed(from: Point, path: Waypoint[]) {
+  let length = 0
+  for (const to of path) {
+    if (!to.stair) length += distance(from, to)
+    from = to
+  }
+  return Math.min(1260, Math.max(walkSpeed, length / 0.16))
+}
+
+// Spend the remaining frame across short segments only when the line
+// between both displayed positions also clears every obstacle.
+export function dashStep(floor: Floor, start: Point, path: Waypoint[], budget: number) {
+  let used = 0,
+    from = start
+  for (const to of path) {
+    if (to.stair) break
+    const d = distance(from, to)
+    if (!d) continue
+    const step = Math.min(budget - used, d)
+    if (
+      used &&
+      !floor.clear(start, {
+        x: from.x + ((to.x - from.x) * step) / d,
+        y: from.y + ((to.y - from.y) * step) / d,
+      })
+    )
+      break
+    used += step
+    if (used >= budget) break
+    from = to
+  }
+  return used
+}
 
 export function pace(from: Point, path: Waypoint[]) {
   const next = path[0]
@@ -78,10 +114,10 @@ export function pace(from: Point, path: Waypoint[]) {
     // ordinary running speed so neither a doorway nor a corner is skipped.
     const left = distance(from, next)
     const ramp = Math.max(0, Math.min(left, next.expressLength - left))
-    return Math.min(1080, 175 + ramp * 1.5, 320 + next.expressLength * 0.21)
+    return Math.min(1080, walkSpeed + ramp * 1.5, 320 + next.expressLength * 0.21)
   }
   const remaining = distance(from, path.at(-1)!)
-  return Math.min(175, walkSpeed + remaining * 0.55)
+  return Math.min(walkSpeed, 120 + remaining * 0.55)
 }
 
 export function available(life: Life, spot: Spot) {
@@ -116,10 +152,7 @@ export function sitDown(life: Life, floor: Floor, from: Point, item: Item) {
 // Slide along a jamb towards the nearby opening when pushing straight into its edge.
 export function slide(scene: Scene, floor: Floor, point: Point, dy: number) {
   const door = scene.doors.find(
-    (d) =>
-      (d.y - point.y) * dy >= 0 &&
-      Math.abs(d.y - point.y) < 14 &&
-      Math.abs(d.x - point.x) < (d.area === 'garden' ? 54 : 34),
+    (d) => (d.y - point.y) * dy >= 0 && Math.abs(d.y - point.y) < 14 && Math.abs(d.x - point.x) < d.half + 10,
   )
   if (!door) return
   const x = point.x + Math.sign(door.x - point.x) * Math.abs(dy)

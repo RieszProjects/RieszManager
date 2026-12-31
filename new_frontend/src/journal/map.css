@@ -1,35 +1,202 @@
 .jn-map {
-  --foliage: #c1d6b6;
-  --water: #b4dce2;
   width: 100%;
-  max-width: 410px;
-  min-height: 0;
+  max-width: 400px;
   margin: auto;
-  display: block;
-  overflow: visible;
-  color: var(--green);
+  container-type: inline-size;
 }
-.jn-room { cursor: pointer; outline: 0; }
-.jn-walls { fill: var(--wash, var(--brass)); fill-opacity: .095; stroke: currentColor; stroke-width: 2; }
-.jn-room:hover .jn-walls, .jn-room:focus-visible .jn-walls { fill-opacity: .29; stroke-width: 3; }
-.jn-room text { font: 600 17px var(--serif); fill: var(--ink); text-anchor: middle; }
-.jn-work, .jn-garden { --wash: var(--green); }
-.jn-study, .jn-lobby { --wash: #477487; }
-.jn-tea { --wash: var(--red); }
-.jn-fountain { color: #477487; }
-.jn-hall .jn-walls, .jn-garden .jn-walls { stroke: none; }
-.jn-hall .jn-walls { fill-opacity: .02; }
-.jn-dashes { stroke: currentColor; stroke-dasharray: 4 4; opacity: .55; }
-.jn-room circle { stroke: var(--ink); stroke-width: 1.2; }
-.jn-off { fill: var(--paper); }
-.jn-lit { fill: var(--foliage); }
-.jn-amber { fill: #efb54b; }
-.jn-pin { fill: var(--red); stroke: var(--paper); }
-.jn-pin circle { stroke: var(--paper); fill: var(--paper); }
+.jn-plan-box {
+  position: relative;
+  isolation: isolate;
+  margin: 4px;
+  border: 2px solid #75522f;
+  box-shadow:
+    0 0 0 2px #e2c792,
+    0 0 0 3px #a3854f,
+    0 4px #79532a4a;
+}
+.jn-plan {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+.jn-plan-box .jn-room {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  transform: translate(-50%, -82%);
+  height: 25%;
+  width: 32%;
+  min-height: 38px;
+}
+.jn-plan-box .jn-hall {
+  height: 13%;
+  min-height: 30px;
+}
+.jn-room > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff2c9;
+  color: #453520;
+  white-space: nowrap;
+  font: 600 clamp(12px, 4.3cqi, 16px)/1.25 var(--serif);
+  padding: 2px 5px;
+  box-shadow:
+    0 2px #664526,
+    inset 0 1px #fffde7,
+    inset 0 -2px #e2c58e;
+  border: 1px solid #6a452c;
+}
+.jn-room > span small {
+  font: 600 0.84em/1.25 sans-serif;
+  margin-left: 4px;
+  color: inherit;
+  font-family: sans-serif;
+}
+.jn-room[aria-current] > span,
+.jn-room:hover > span,
+.jn-room:focus-visible > span {
+  background: #305244;
+  box-shadow:
+    0 2px #36402e,
+    inset 0 0 0 1px #d8b374;
+  color: #fff2cc;
+}
+.jn-plan-box .jn-room[aria-current] small {
+  color: inherit;
+}
+.jn-plan-box .icon-pin {
+  position: absolute;
+  bottom: 1.55em;
+  width: 20px;
+  filter: drop-shadow(0 1px 0 #fff6d9);
+}
+.jn-room[data-waiting='true'] span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: 1px solid #a1532a;
+  margin-right: 3px;
+  background: #ffc75a;
+  transform: rotate(45deg);
+}
+.jn-stairs {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.jn-stairs button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 35px;
+}
+.jn-book .jn-stairs button {
+  padding: 3px 12px;
+  color: #503523;
+  background: #eed599;
+  box-shadow:
+    inset 0 2px #fbeac0,
+    0 2px #946337;
+  border: 1px solid #936235;
+  font: 600 15px var(--serif);
+}
+.jn-book .jn-stairs button:hover {
+  background: #ffebbc;
+}
 
-.jn-count { font: 600 14px sans-serif; fill: var(--green); }
-.jn-study .jn-count { font-size: 12px; }
-.jn-stairs { color: var(--brass); }
-.jn-court { --wash: var(--water); color: #477487; }
-.jn-court .jn-walls { fill-opacity: .34; stroke-width: 1.4; }
-.jn-court:is(:hover, :focus-visible) .jn-walls { fill-opacity: .68; stroke-width: 2; }
+/* Use the second column for the controls when the chart has little height. */
+@media (orientation: landscape) and (min-width: 500px) and (max-height: 535px) {
+  .jn-page:has(.jn-chart) {
+    padding-inline: 12px;
+  }
+  .jn-book .jn-chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(114px, 34%, 148px);
+    grid-template-rows: repeat(3, auto);
+    align-items: center;
+    justify-items: center;
+    gap: 1px 5px;
+  }
+  .jn-chart .jn-map {
+    display: contents;
+  }
+  .jn-chart .jn-plan-box {
+    grid-area: 1/1/4/2;
+    width: min(100% - 8px, 100cqh - 10px);
+  }
+  .jn-chart .jn-plan-box .jn-room {
+    min-height: 23px;
+  }
+  .jn-chart .jn-room > span {
+    position: relative;
+    font-size: 12px;
+    padding: 1px 2px;
+  }
+  .jn-chart .jn-room[data-waiting='true'] span::before {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    box-shadow: 0 0 0 1px #ffebbb;
+  }
+  .jn-chart .jn-floors {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+  }
+  .jn-chart .jn-floor-list {
+    position: absolute;
+    inset: 100% 0 auto;
+    margin: 0;
+    background: var(--sheet);
+    box-shadow: 0 3px 5px #693d2350;
+    max-height: min(100cqh - 56px, 190px);
+  }
+  .jn-chart .jn-bookmark button {
+    min-width: 29px;
+    padding-inline: 0;
+  }
+  .jn-chart .jn-bookmark button[aria-expanded] {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 0;
+  }
+  .jn-chart .jn-bookmark small {
+    grid-column: 1 / -1;
+    font-size: 12px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    justify-content: center;
+  }
+  .jn-chart :is(.jn-stairs, .jn-actions) {
+    flex-direction: column;
+    margin: 0;
+    width: 100%;
+    justify-content: center;
+    gap: 4px;
+  }
+  .jn-chart .jn-actions {
+    min-height: 0;
+    font-size: 14px;
+    padding: 0;
+  }
+  .jn-chart .jn-actions button {
+    min-height: 34px;
+  }
+
+  @container folio (max-height: 196px) {
+    .jn-plan-box .jn-room > span small {
+      position: absolute;
+      top: -9px;
+      right: -3px;
+      min-width: 14px;
+      color: #fff7d4;
+      background: #385347;
+      border: 1px solid #ffe7af;
+      line-height: 13px;
+    }
+  }
+}

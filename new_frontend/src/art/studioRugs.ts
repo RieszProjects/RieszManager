@@ -40,7 +40,9 @@ function compass(p: Plot, x: number, y: number) {
 export function studioRugs(p: Plot, w: Wing, view: Rect, theme: Decor) {
   const { style, display } = studio(w)
   const { x } = w
-  rug(p, x + 162, -209, 112, 85, style % 2 === 0, view, theme)
+  const studyTop = Math.max(w.east + 22, -209)
+  if (w.east <= -200) rug(p, x + 162, studyTop, 112, -124 - studyTop, style % 2 === 0, view, theme)
+  else rug(p, x + 163, -82, 110, 43, style % 2 === 0, view, theme)
   if (style === 0) compass(p, x, -102)
   if (style === 2 || style === 4) rug(p, x + display.x - 30, display.y - 18, 60, 46, true, view, theme)
   if (style === 3) {

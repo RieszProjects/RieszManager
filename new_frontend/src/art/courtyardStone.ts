@@ -86,6 +86,36 @@ export function avenue(p: Plot, left: number, right: number, y: number, view: Re
   }
 }
 
+// A shallow curve of staggered stone joins the inner edge of each
+// entrance path. Its edging returns into the kerb at the two junctions.
+export function courtyardWalk(p: Plot, x: number, y: number, view: Rect) {
+  const span = 288 - 24
+  const left = Math.max(-span, view.x - x),
+    right = Math.min(span, view.x + view.w - x)
+  for (let u = left; u <= right; u++) {
+    const taper = Math.max(0, Math.abs(u) - span + 11)
+    const rise = Math.round(Math.sin((Math.PI * u) / span) ** 2 * 9)
+    const mid = y - 2 - rise
+    const half = 13 + Math.round((taper * taper) / 22)
+    const at = x + u
+    p('#836d49', at, mid - half, 1, 2 * half + 1)
+    p('#d3ab7b', at, mid - half + 1, 1, 2 * half - 1)
+    p('#ffdda0', at, mid - half + 1)
+    p('#f5d5a3', at, mid + half - 2)
+    if ((at + 5) % 11 === 0) for (const side of [-1, 1]) p('#99724d', at, mid + side * (half - 2), 1, 2)
+    p('#af9879', at, mid - 10, 1, 21)
+    for (const row of [-1, 0]) {
+      const shift = at + 9 * row,
+        v = mid + 10 * row
+      if (shift % 18 === 0) continue
+      const k = Math.floor(shift / 18)
+      p(limestone[Math.floor(noise(k, row) * limestone.length)], at, v + 1, 1, 9)
+      p('#fff0ce', at, v + 1)
+      if (shift % 18 === 4 && k & 1) p('#d4bd96', at, v + 5)
+    }
+  }
+}
+
 export function crossing(p: Plot, x: number, y: number) {
   rosette(p, x, y - 2)
   for (const u of [-27, 23]) {

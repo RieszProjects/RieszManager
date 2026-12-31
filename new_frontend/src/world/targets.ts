@@ -1,13 +1,55 @@
-import { distance, type Point } from './geometry'
-import type { Item } from './plan'
-import type { Worker } from './life'
+import { distance, type Floor, type Point, type Rect } from './geometry'
+import { sceneAt, type Item } from './plan'
+import type { Actor, Life, Worker } from './life'
 
 import type { Animal } from './pets'
 import type { Stair } from './stairs'
 export type Target = Worker | Item | Animal | Stair
-export function interactable(a: Item) {
-  return !['chair', 'lamp', 'flower', 'plant', 'tuft', 'bush', 'tree', 'fence', 'table'].includes(a.kind)
+export const goods = { market: 'bun', pastry: 'berry', produce: 'seed' } as const
+
+export function isCounter(target: Target): target is Item & { kind: keyof typeof goods } {
+  return 'width' in target && target.kind in goods
 }
+
+export function alreadyHolding(hero: Actor, target: Target) {
+  return isCounter(target) && goods[target.kind] === hero.holding
+}
+
+function interactable(a: Item) {
+  return ![
+    'chair',
+    'lamp',
+    'flower',
+    'plant',
+    'tuft',
+    'bush',
+    'tree',
+    'bamboo',
+    'rock',
+    'fence',
+    'table',
+  ].includes(a.kind)
+}
+export function nearbyTargets(life: Life, hero: Actor, floor: Floor, animals: Animal[], p: Point) {
+  const scene = sceneAt(life.plan, hero)
+  const targets: Target[] = []
+  const local = (a: Point) => Math.abs(p.x - a.x) <= 52 && Math.abs(p.y - a.y) <= 72
+  for (const a of life.staff.values())
+    if (local(a) && a.action !== 'leave' && a.entering <= life.time && sceneAt(life.plan, a) === scene)
+      targets.push(a)
+  return targets.concat(
+    animals,
+    scene.stairs,
+    scene.items.filter((a) => {
+      if (!local(a) || !interactable(a)) return false
+      if (a.kind !== 'seat' && a.kind !== 'sofa') return true
+      const offset = a.kind === 'sofa' ? 8 : 0
+      const empty = (x: number) => floor.free({ x, y: a.y + 3 })
+      return empty(a.x - offset) || empty(a.x + offset)
+    }),
+  )
+}
+
 export function reach(a: Target) {
   if ('kind' in a && a.kind === 'curio') return 38
   return 'width' in a ? (a.kind === 'bookcase' ? 40 : Math.max(a.width / 2 + 7, 25)) : 24
@@ -31,6 +73,42 @@ export function targetHeight(a: Target) {
 export function promptY(a: Target, player: Point) {
   const y = Math.round(a.y) - targetHeight(a) - 2
   return Math.abs(player.x - a.x) < 23 && y < player.y + 12 ? Math.min(y, Math.round(player.y) - 37) : y
+}
+
+// Anchor the name over its speaker. If a passer-by would lose their
+// face, keep the name beside the speech mark instead of over their head.
+export function nameAnchor(
+  focus: Target,
+  hero: Point,
+  people: Worker[],
+  view: Rect,
+  width: number,
+  height: number,
+) {
+  const pad = Math.min(width / 2 + 3, view.w / 2)
+  const clip = (x: number) => Math.max(view.x + pad, Math.min(view.x + view.w - pad, x))
+  const y = promptY(focus, hero)
+  const top = view.y + height + 1
+  const bottom = view.y + view.h - 2
+  const home = { x: clip(focus.x), y: Math.max(top, Math.min(y - 12, bottom)) }
+  const clear = ({ x, y }: Point) =>
+    !people.some((a) => {
+      if (a === focus || Math.abs(a.x - x) > width / 2 + 7) return false
+      const head = a.y - 25 - 6 * a.seated
+      return y >= head - 8 && y - height <= head + 8
+    })
+  if (clear(home)) return home
+  for (const offset of [-10 - pad, 18 + pad]) {
+    const x = clip(focus.x + offset)
+    if (Math.abs(x - focus.x) < pad + 6) continue
+    const at = { x, y: Math.min(bottom, Math.max(top, y + Math.min(height / 2, 4))) }
+    if (clear(at)) return at
+  }
+  for (let v = home.y - 6; v >= Math.max(top, home.y - 36); v -= 6) {
+    const at = { x: home.x, y: v }
+    if (clear(at)) return at
+  }
+  return home
 }
 
 export const exhibits = ['转动天球仪', '喂鱼', '寻找蝴蝶', '转动唱片', '看看雕像', '开动小火车']
@@ -85,6 +163,7 @@ export function describe(target: Target, staff: Map<string, Worker>, name: (work
     if (owner)
       return (owner.level !== (target.level ?? 1) || distance(owner, target) > 28 ? '去找' : '') + name(owner)
   }
-  if (target.kind === 'desk' && !target.project) return '工作台'
+  if ((target.kind === 'desk' || target.kind === 'bench' || target.kind === 'bookcase') && !target.project)
+    return '工作台'
   return actions[target.kind] ?? ''
 }

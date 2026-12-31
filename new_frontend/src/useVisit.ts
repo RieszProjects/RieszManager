@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { readLocal, writeLocal } from './storage'
-import { addressOf, type Address } from './world/address'
+import { addressOf, tenant, type Address } from './world/address'
 import { areas } from './world/plan'
 import { finishFlight } from './world/stairs'
 import type { Play } from './world/play'
@@ -22,6 +22,7 @@ export function resume(game: Play, record: string) {
   if (
     !address ||
     typeof address.project !== 'string' ||
+    (address.neighbor !== undefined && typeof address.neighbor !== 'string') ||
     typeof address.room !== 'string' ||
     (!Object.hasOwn(areas, address.room) && address.room !== 'court') ||
     !Number.isSafeInteger(address.level) ||
@@ -30,7 +31,8 @@ export function resume(game: Play, record: string) {
     !Number.isFinite(address.dy)
   )
     return false
-  const { project, level, room } = address
+  const { level, room } = address
+  const project = tenant(game.plan, address)
   const wing = game.plan.byProject.get(project)
   const shared = room === 'court' || room === 'shop'
   if (shared ? level !== 1 : !wing) return false
@@ -48,6 +50,8 @@ export function useVisit(game: Play, username: string | null, ready: boolean) {
     let last = readLocal(key)
     if (last) resume(game, last)
     const save = () => {
+      // A temporary empty catalogue must not replace a real saved visit.
+      if (!game.plan.wings[0].project.id) return
       const record = bookmark(game)
       if (last !== record && writeLocal(key, record)) last = record
     }

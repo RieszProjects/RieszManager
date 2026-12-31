@@ -1,3 +1,4 @@
+import type { Assignments } from './register'
 import type { Plan, Wing } from './plan'
 import type { Project } from '../data'
 import { hash } from './seed'
@@ -85,11 +86,11 @@ export function studio(w: Wing) {
 
 // Distribute new projects across the least-used interiors. Resolve ties by ID,
 // independently of server activity order, and keep existing rooms in place.
-export function projectSeeds(projects: Project[], previous?: Plan) {
+export function projectSeeds(projects: Project[], previous?: Plan, saved?: Assignments) {
   const counts = studios.map(() => 0)
   const seeds = new Map<string, number>()
   for (const { id } of projects) {
-    const existing = previous?.byProject.get(id)
+    const existing = previous?.byProject.get(id) ?? saved?.offices.get(id)
     if (existing) {
       seeds.set(id, existing.seed)
       counts[existing.seed % counts.length]++

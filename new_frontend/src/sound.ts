@@ -4,6 +4,7 @@ export class Sound {
   private track = new Audio()
   private context?: AudioContext
   private stepAt = -1
+  private doorAt = -1
   enabled = readLocal('studio-sound') !== 'off'
   constructor() {
     this.track.preload = 'none'
@@ -31,6 +32,10 @@ export class Sound {
   tap(kind: 'door' | 'step' | 'paper') {
     const c = this.context
     if (!this.enabled || !c || c.state !== 'running') return
+    if (kind === 'door') {
+      if (c.currentTime - this.doorAt < 0.28) return
+      this.doorAt = c.currentTime
+    }
     if (kind === 'step') {
       if (c.currentTime - this.stepAt < 0.135) return
       this.stepAt = c.currentTime

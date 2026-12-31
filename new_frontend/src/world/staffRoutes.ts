@@ -100,7 +100,7 @@ export function commute(plan: Plan, a: Worker, target: Spot) {
     const room = wingOn(plan, seat.project, seat.level)!
     const scene = sceneAt(plan, seat.work)
     const floor = new Floor(scene.floor)
-    for (const id of room.members) {
+    for (const id of (seat.level === 1 ? room.common.guests.keys() : room.members)) {
       if (id === a.person.id) continue
       const other = plan.seats.get(id)!
       floor.add({ x: other.work.x - 7, y: other.work.y - 6, w: 14, h: 12 })

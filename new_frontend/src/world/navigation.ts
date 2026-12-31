@@ -1,9 +1,9 @@
-import { addressOf, locate, inCourt, type Address } from './address'
+import { addressOf, locate, inCourt, tenant, type Address } from './address'
 import { distance, Floor, type Point } from './geometry'
 import type { Life } from './life'
 import { areaAt, sceneAt, wingAt, type Plan, type Spot } from './plan'
 import { finishFlight, type Waypoint } from './stairs'
-import { reach, type Target } from './targets'
+import { isCounter, reach, type Target } from './targets'
 import { floorOn, route, type Floors } from './travel'
 
 export function sameFloor(a: Spot, b: Spot) {
@@ -19,12 +19,13 @@ export function arrival(life: Life, floors: Floors, address: Address): Spot | un
   const scene = sceneAt(plan, requested)
   if (scene.level !== address.level) return
   const floor = floorOn(scene, floors)
+  const project = tenant(plan, address)
   const safe = new Floor((point) => {
     if (!floor.free(point)) return false
     const at = addressOf(plan, { ...point, level: scene.level })
     if (address.room === 'garden' && at.room === 'court') return at.project === address.project
     if (at.room !== address.room) return false
-    return at.room === 'shop' || at.room === 'court' || at.project === address.project
+    return at.room === 'shop' || at.room === 'court' || at.project === project || at.neighbor === project
   })
   for (const person of life.staff.values()) {
     if (person.entering > life.time || distance(person, requested) > 132 || sceneAt(plan, person) !== scene)
@@ -39,9 +40,35 @@ export function arrival(life: Life, floors: Floors, address: Address): Spot | un
 // A disappearing wing can remove the ground under a traveller without
 // removing their destination. Rebuild only the unusable part of the walk.
 export function rebase(old: Plan, plan: Plan, actor: Spot & { path: Waypoint[] }, camera?: Point) {
-  if (!old.wings[0].project.id) return
-  const here = locate(plan, addressOf(old, actor))
-  let point = here
+  const address = addressOf(old, actor)
+  // The empty studio is playable while waiting for the first real tenant.
+  // Its grounds and courtyard can move when a pair of offices arrives.
+  if (!address.project) address.project = (plan.wings.find((w) => w.lot.index === 0) ?? plan.wings[0]).project.id
+  let point = locate(plan, address)
+  // Preserve the lawn under a walker when a new room grows into the
+  // previous garden. A valid indoor tile is still the wrong place.
+  const source = wingAt(sceneAt(old, actor), actor)
+  const area = areaAt(source, actor)
+  if (area === 'garden') {
+    const garden = new Floor((p) => plan.floor.free(p) && areaAt(wingAt(plan, p), p) === 'garden')
+    const shift = (plan.byProject.get(source.project.id)?.y ?? source.y) - source.y
+    const anchor = { x: actor.x, y: actor.y + shift }
+    if (!point || (address.room !== 'court' && actor.y < source.y + source.bottom)) point = anchor
+    if (!garden.free(point)) {
+      actor.path = []
+      point = garden.nearest(point, false, 320) ?? plan.court
+    }
+  } else if (point && !actor.path[0]?.stair) {
+    // The host can change while a visitor is still in the lounge. Its
+    // replacement has the same room anchor but may use another arrangement.
+    const next = sceneAt(plan, point)
+    if (!next.floor.free(point) || (!source.project.id && areaAt(wingAt(next, point), point) !== area)) {
+      const room = new Floor((p) => next.floor.free(p) && areaAt(wingAt(next, p), p) === area)
+      const safe = room.nearest(point, false, 128) ?? next.floor.nearest(point)
+      actor.path = []
+      point = safe && { ...safe, level: next.level }
+    }
+  }
   if (!point || !sceneAt(plan, point).floor.contains(point)) {
     actor.path = []
     const wing = wingAt(plan, actor)
@@ -77,6 +104,7 @@ export function rendezvous(a: Target): Spot {
 
 export function canUse(life: Life, from: Spot, a: Target) {
   if ('person' in a && (a.entering > life.time || a.action === 'leave' || a.path[0]?.stair)) return false
+  if (isCounter(a) && from.y < a.y) return false
   if (!sameFloor(from, a) || distance(from, a) > reach(a)) return false
   const scene = sceneAt(life.plan, from)
   return scene === sceneAt(life.plan, a) && scene.floor.clear(a, from, true)
@@ -89,10 +117,22 @@ export function approach(life: Life, floors: Floors, from: Spot, target: Target)
     f = floorOn(scene, floors)
   const choices: Spot[] = []
   const range = reach(target)
+  const counter = isCounter(target)
+  // The line between the chair and a table is often narrower than the
+  // routing grid. Include aligned stops before considering grid nodes.
+  if ('person' in target && !target.path.length) {
+    for (const offset of [-20, 20])
+      for (const p of [
+        { x: to.x + offset, y: to.y },
+        { x: to.x, y: to.y + offset },
+      ])
+        if (f.free(p) && scene.floor.clear(to, p, true)) choices.push({ ...p, level: scene.level })
+  }
   const band = Math.floor(range / 8) * 8
   for (let x = -band; x <= band; x += 8)
     for (let y = -band; y <= band; y += 8) {
       const p = { x: Math.round(to.x / 8) * 8 + x, y: Math.round(to.y / 8) * 8 + y, level: scene.level }
+      if (counter && p.y < to.y) continue
       const d = distance(p, to)
       if (d >= 15 && d <= range && f.free(p) && scene.floor.clear(to, p, true)) choices.push(p)
     }
@@ -101,7 +141,9 @@ export function approach(life: Life, floors: Floors, from: Spot, target: Target)
   const cost = (p: Spot) => {
     const masksDisplay =
       'kind' in target && target.kind === 'curio' && Math.abs(p.x - to.x) < 29 && p.y - to.y < 34
-    return distance(p, from) + (masksDisplay ? 96 : 0)
+    const masksCounter =
+      counter && p.y - to.y < Math.min(28, range - 7) && Math.abs(p.x - to.x) < target.width / 2 + 6
+    return distance(p, from) + (masksDisplay || masksCounter ? 96 : 0)
   }
   choices.sort((a, b) => cost(a) - cost(b))
   if ('person' in target && target.action === 'break' && !target.path.length) {

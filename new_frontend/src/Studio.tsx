@@ -1,3 +1,4 @@
+import { Register } from './world/register'
 import { Atlas } from './map/Atlas'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -44,12 +45,12 @@ export function Studio() {
   const [sound] = useState(() => new Sound()),
     [enabled, enable] = useState(sound.enabled)
   const send = useRef<(e: Event) => void>(() => {})
+  const [register] = useState(() => (auth.username ? new Register(auth.username) : undefined))
   const [game] = useState(() => new Play((e) => send.current(e)))
   const [plan, setPlan] = useState<Plan>()
   const person = roster.people.find((p) => p.id === selected)
   const first = !info?.player
   const loading = !info || !plan
-  useVisit(game, auth.username, !loading && !first && roster.projects.length > 0)
   const open = (next: Record<string, string>) => {
     setPage(next)
     show('desk')
@@ -67,9 +68,10 @@ export function Studio() {
   }, [sound])
   useLayoutEffect(() => {
     if (roster.loading || (roster.error && !roster.projects.length)) return
-    game.sync(roster.projects, roster.people)
+    game.sync(roster.projects, roster.people, register)
     setPlan(game.plan)
-  }, [game, roster.projects, roster.people, roster.loading, roster.error])
+  }, [game, register, roster.projects, roster.people, roster.loading, roster.error])
+  useVisit(game, auth.username, !loading && !first && roster.projects.length > 0)
   useEffect(() => {
     if ((panel === 'person' || panel === 'edit') && !person) {
       pop()
@@ -96,11 +98,7 @@ export function Studio() {
     switch (e.type) {
       case 'area':
         zone(e.project)
-        if (
-          !game.hero.path.length ||
-          Math.hypot(game.hero.path.at(-1)!.x - game.hero.x, game.hero.path.at(-1)!.y - game.hero.y) < 288
-        )
-          setTitle(e.label)
+        setTitle(e.passing ? '' : e.label)
         return
       case 'person':
         select(e.id)
@@ -124,7 +122,6 @@ export function Studio() {
         found(e.label)
         return
       case 'discover':
-        found(e.label)
         if (!info?.stamps?.includes(e.kind)) void save({ stamps: [e.kind] }).catch((err) => found(err.message))
         break
       default:
@@ -135,12 +132,24 @@ export function Studio() {
   const overlay = loading ? 'loading' : first ? 'badge' : panel
   const active = info ?? blank
   const name = (p: (typeof roster.people)[number]) => displayName(p, active, game.life.staff)
-  // Let a quick pass through the corridor finish before loading another file tree.
+  // Indexing the hidden file tree also runs the workspace bundle on the
+  // main thread. Wait for a pause in travel. Opening a cabinet is immediate.
   const [archive, preload] = useState('')
   useEffect(() => {
-    const timer = setTimeout(() => preload(project), 380)
+    if (!project || archive === project || panel || loading || first) return
+    let timer: number
+    let travel = game.hero.travel
+    function whenStill() {
+      const hero = game.hero
+      if (!hero.path.length && hero.travel === travel && !document.hidden) preload(project)
+      else {
+        travel = hero.travel
+        timer = window.setTimeout(whenStill, 600)
+      }
+    }
+    timer = window.setTimeout(whenStill, 750)
     return () => clearTimeout(timer)
-  }, [project])
+  }, [game, project, archive, panel, loading, first])
   const currentProject = roster.projects.find((p) => p.id === (panel === 'files' ? project : archive))
   useEffect(() => {
     if (panel === 'files' && !currentProject) pop()

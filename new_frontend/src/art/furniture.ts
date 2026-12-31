@@ -31,12 +31,13 @@ export function drawFurniture(
   variant: number,
   time: number,
   active: boolean,
+  trade?: number,
 ) {
   const [width, height, paint] = items[kind]
   ctx.save()
   try {
     ctx.translate(-width / 2, -height)
-    paint(brush(ctx), Math.abs(variant), time, active)
+    paint(brush(ctx), Math.abs(variant), time, active, trade)
   } finally {
     ctx.restore()
   }

@@ -57,8 +57,8 @@ test('a stalled frame cannot skip the hall turn or jump through the study doorwa
 
 test('normal and fast movement keep the frame limit even after a pause', () => {
   for (const [keys, y, speed] of [
-    [['s'], 0, 120],
-    [['arrowdown', 'shift'], 0, 168],
+    [['s'], 0, 175],
+    [['arrowdown', 'shift'], 0, 245],
     [[], 0.5, 45],
     [[], 0.75, 91.875],
     [[], 1, 168],
@@ -88,7 +88,8 @@ test('a floor tap keeps its offset in C when B disappears before release or duri
     }
     g.sync([a, c, d], [])
     if (!releaseFirst) g.point(tap)
-    walk(g, dest)
+    const moved = g.plan.byProject.get(c.id)!
+    walk(g, { x: moved.x + 8, y: moved.y - 107 })
     assert.equal(wingAt(g.scene, g.hero).project.id, 'C')
   }
 })
@@ -121,12 +122,13 @@ test('the connected garden reaches the central court and the far wing without go
   const garden = g.plan.wings[0].rooms.garden
   g.go(garden)
   walk(g, garden)
-  for (const goal of [g.plan.court, g.plan.wings[1].rooms.garden]) {
-    g.go(goal)
-    walk(g, goal, 0.2, (a, b) => {
-      assert.ok(b.x > a.x)
-      assert.equal(b.y, garden.y)
-    })
-    if (goal === g.plan.court) assert.equal(g.location, '中央庭院')
-  }
+  const far = g.plan.wings[1].rooms.garden
+  g.go(far)
+  walk(g, far, 0.2, (a, b) => {
+    assert.ok(b.x > a.x)
+    assert.equal(b.y, garden.y)
+  })
+  g.go(g.plan.court)
+  walk(g, g.plan.court, 1 / 30, () => assert(['花园', '中央庭院'].includes(g.location)))
+  assert.equal(g.location, '中央庭院')
 })

@@ -1,0 +1,182 @@
+.guide-icon {
+  display: block;
+  width: 20px;
+  height: auto;
+  flex: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.icon-arrow {
+  width: 13px;
+}
+.guide-query {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  background: linear-gradient(#e4c88e66, #fff6da);
+  border: 1px solid #bf955b;
+  box-shadow:
+    inset 1px 2px #94622f28,
+    0 1px #fffdf4;
+  padding: 0 6px 0 9px;
+  border-radius: 3px;
+}
+.guide-query input {
+  border: 0;
+  border-radius: 0;
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  background: none;
+  padding: 4px 0;
+  font-size: 16px;
+  outline: none;
+}
+.guide-query:focus-within {
+  outline: 2px solid #b88c4b;
+}
+.guide-query input::placeholder {
+  color: #705639;
+}
+:is(.atlas, .jn-book) .guide-query button {
+  background: #946144;
+  width: 25px;
+  height: 25px;
+}
+.guide-query .icon-cross {
+  width: 15px;
+}
+:is(.atlas, .jn-book) .guide-back {
+  align-self: flex-start;
+  gap: 7px;
+  padding: 6px 20px 7px 9px;
+  min-height: 38px;
+  font: 600 15px var(--serif);
+  color: #fff1c9;
+  background: linear-gradient(
+    #204738 2px,
+    #dfb670 2px 3px,
+    #32614e 3px calc(100% - 3px),
+    #dfb670 calc(100% - 3px) calc(100% - 2px),
+    #204738 0
+  );
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 50%, 100% 100%, 0 100%);
+}
+.guide-card {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: 3px;
+  background: linear-gradient(90deg, transparent, #c0965b90 20%, #c0965b90 81%, transparent) bottom/100% 1px
+    no-repeat;
+}
+:is(.atlas, .jn-book) .guide-card > button:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: 1;
+  gap: 2px 9px;
+  align-items: center;
+  justify-items: start;
+  min-height: 60px;
+  text-align: left;
+  color: #324336;
+  padding: 7px 0 7px 3px;
+  overflow-wrap: anywhere;
+}
+.guide-card .guide-caption {
+  width: 100%;
+  min-width: 0;
+}
+.guide-card strong {
+  font: 600 16px/1.35 var(--serif);
+  display: block;
+  text-wrap: balance;
+}
+:is(.atlas, .jn-book) .guide-caption small {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  font-weight: 500;
+  color: #83542e;
+}
+:is(.atlas, .jn-book) .guide-card .jn-crest {
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 0 #7c532e4d);
+}
+.guide-card:is(:hover, :focus-within, [data-mark='true']) {
+  background: linear-gradient(90deg, #f2c56f30, #d6943642, transparent);
+}
+.guide-card:is(:hover, :focus-within) .jn-crest {
+  transform: translateY(-2px);
+}
+.guide-path {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.atlas .atlas-count {
+  gap: 0;
+  white-space: nowrap;
+  color: #724520;
+  min-width: 48px;
+  min-height: 42px;
+  font: 600 14px var(--serif);
+}
+.atlas-count span {
+  background: #f0d493;
+  border-block: 1px solid #bd884a;
+  box-shadow: 0 2px #b57b37;
+  padding: 1px 4px 2px;
+}
+.atlas-count:hover span {
+  background: #ffdfa1;
+}
+.guide-shelf .guide-card .icon-ribbon {
+  width: 25px;
+  align-self: start;
+}
+.guide-shelf .guide-card {
+  padding: 4px 7px;
+}
+.guide-shelf .guide-card > button:first-child {
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+}
+.guide-shelf .guide-caption strong {
+  font-size: 18px;
+}
+.guide-seal {
+  display: block;
+  position: relative;
+  width: 70px;
+  height: 56px;
+}
+.guide-seal .guide-estate {
+  image-rendering: pixelated;
+  width: 100%;
+  height: auto;
+}
+.jn-book .guide-shelf .guide-card > button:first-child {
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+}
+.jn-book .guide-shelf .guide-card .guide-seal .jn-crest {
+  position: absolute;
+  left: 3px;
+  top: -1px;
+  width: 27px;
+  height: 27px;
+}
+.jn-heading .jn-scope .icon-ribbon {
+  width: 17px;
+}
+.jn-book .guide-shelf .guide-card {
+  border-top: 1px solid #fff8cf;
+  border-bottom: 1px solid #debe85;
+  background-color: #f7e4b41a;
+}
+.guide-shelf .guide-card[data-mark='true'] {
+  box-shadow: inset 3px 0 #c45c38;
+  background-color: #f4d895;
+}

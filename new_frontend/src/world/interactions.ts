@@ -1,31 +1,30 @@
+import { areaAt } from './plan'
+import { sharedRoom } from './commons'
+import { meetingHost } from './outings'
 import type { Actor, Life } from './life'
 import type { Garden } from './pets'
-import type { Target } from './targets'
+import { goods, type Target } from './targets'
 
 export type Event =
   | { type: 'person'; id: string }
   | { type: 'files' | 'new'; project: string }
   | { type: 'atlas' | 'journal' | 'home' | 'badge' }
-  | { type: 'discover'; kind: string; label: string }
-  | { type: 'area'; label: string; project: string }
+  | { type: 'discover'; kind: string }
+  | { type: 'area'; label: string; project: string; passing: boolean }
   | { type: 'notice'; label: string }
   | { type: 'sound'; kind: 'step' | 'door' | 'paper' }
 
-const finds: Record<string, string> = {
-  cat: '橘猫蹭了蹭你的手',
-  rabbit: '白兔抖了抖耳朵',
-  fountain: '水池里闪过一枚硬币',
-  coffee: '手冲咖啡',
-  printer: '印出一张小猫照片',
-  bird: '麻雀歪了歪头',
-  water: '喝了杯凉水',
+// A shared reading shelf, front desk and whiteboard follow the visiting
+// team. During a meeting, its own board reports the group at the table.
+export function hostFor(life: Life, a: Target, visiting?: string) {
+  if (!('project' in a) || a.level !== 1) return
+  if (!['bookcase', 'desk', 'bench', 'conference', 'presentation'].includes(a.kind)) return
+  const w = life.plan.byProject.get(a.project)
+  if (!w || w.common.projects.length === 1 || !sharedRoom(areaAt(w, a), 1)) return
+  const meeting = a.kind === 'conference' || a.kind === 'presentation' ? meetingHost(life, a.project) : undefined
+  const id = meeting ?? (visiting && w.common.projects.includes(visiting) ? visiting : a.project)
+  return life.plan.byProject.get(id)?.project
 }
-
-const goods = {
-  market: ['bun', '肉桂卷 · 送给同事'],
-  pastry: ['berry', '草莓 · 喂白兔'],
-  produce: ['seed', '鸟食 · 喂麻雀'],
-} as const
 
 function conference(life: Life, project: string, invite: boolean) {
   const team = [...life.staff.values()].filter((s) => s.person.project === project && s.action !== 'leave')
@@ -39,7 +38,13 @@ function conference(life: Life, project: string, invite: boolean) {
 }
 
 // These encounters may change the scene or open a sheet. None sends a work message.
-export function encounter(life: Life, hero: Actor, garden: Garden, a: Target): Event | undefined {
+export function encounter(
+  life: Life,
+  hero: Actor,
+  garden: Garden,
+  a: Target,
+  visiting?: string,
+): Event | undefined {
   if ('person' in a) {
     if (a.action === 'leave' || a.entering > life.time) return
     if (hero.holding === 'bun') {
@@ -50,28 +55,38 @@ export function encounter(life: Life, hero: Actor, garden: Garden, a: Target): E
     return { type: 'person', id: a.person.id }
   }
   if ('project' in a) {
+    const host = hostFor(life, a, visiting)
+    const project = host?.id ?? a.project
     switch (a.kind) {
       case 'market':
       case 'pastry':
       case 'produce': {
-        const [item, label] = goods[a.kind]
-        hero.holding = item
+        hero.holding = goods[a.kind]
         a.touchedUntil = life.time + 3
-        return { type: 'discover', kind: 'market', label }
+        return { type: 'discover', kind: 'market' }
       }
+      case 'coffee':
+      case 'water':
+      case 'printer':
+      case 'fountain':
+        a.touchedUntil = life.time + 1.5
+        return { type: 'discover', kind: a.kind }
       case 'curio':
         a.touchedUntil = life.time + 6
         return { type: 'sound', kind: 'paper' }
       case 'presentation':
-      case 'conference':
+      case 'conference': {
         a.touchedUntil = life.time + 8
-        return { type: 'notice', label: conference(life, a.project, a.kind === 'conference') }
+        return {
+          type: 'notice',
+          label: (host ? host.name + ' · ' : '') + conference(life, project, a.kind === 'conference'),
+        }
+      }
       case 'bookcase':
-        if (a.project) return { type: 'files', project: a.project }
-        break
+        return project ? { type: 'files', project } : { type: 'home' }
       case 'desk':
       case 'bench':
-        return a.project ? { type: 'new', project: a.project } : { type: 'home' }
+        return project ? { type: 'new', project } : { type: 'home' }
       case 'clock':
         return {
           type: 'notice',
@@ -84,10 +99,7 @@ export function encounter(life: Life, hero: Actor, garden: Garden, a: Target): E
   if ('moving' in a) {
     const fed = (a.kind === 'rabbit' && hero.holding === 'berry') || (a.kind === 'bird' && hero.holding === 'seed')
     garden.touch(a, hero, life.time, fed)
-    if (fed) {
-      hero.holding = undefined
-      return { type: 'discover', kind: a.kind, label: a.kind === 'bird' ? '又飞来了几只麻雀' : '白兔接过了草莓' }
-    }
+    if (fed) hero.holding = undefined
+    return { type: 'discover', kind: a.kind }
   }
-  if (finds[a.kind]) return { type: 'discover', kind: a.kind, label: finds[a.kind] }
 }

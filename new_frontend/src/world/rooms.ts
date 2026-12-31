@@ -1,6 +1,7 @@
 import { internRow, studio } from './studios'
-import { loungeStride } from './campus'
-import type { Area, Item, Scene, Seat, Wing } from './plan'
+import { loungeStride } from './commons'
+import { walls, shopWalls } from './structure'
+import type { Item, Scene, Seat, Wing } from './plan'
 import { capacity, type Team } from './levels'
 import { installStairs } from './stairs'
 
@@ -23,6 +24,8 @@ const dimensions = {
   rabbit: 14,
   bird: 10,
   tree: 72,
+  bamboo: 28,
+  rock: 32,
   bush: 32,
   fountain: 64,
   seat: 44,
@@ -71,43 +74,53 @@ type Place = (kind: Item['kind'], u: number, y: number, owner?: string) => void
 type Rest = Pick<Seat, 'tea' | 'visitor' | 'loungeDir'>
 
 function groundLounge(wing: Wing, object: Place): Rest[] {
-  const { x, bottom } = wing
-  object('coffee', 96, 134)
-  object('water', 258, 120)
-  object('flower', 125, 134)
-  object('plant', 228, 122)
-  object('board', -92, 119)
-  const reception = wing.seed % 3
-  object(reception === 1 ? 'flower' : 'clock', -256, 121)
-  const counter = reception === 2 ? -119 : -204
-  object('desk', counter, 158)
-  object('chair', counter, 164)
-  object('lamp', counter + (reception === 2 ? 34 : -34), 154)
-  object('plant', reception === 2 ? -236 : -73, 160)
-  object('presentation', reception === 1 ? -99 : -240, 274)
-  object('plant', reception === 1 ? -240 : -73, 250)
-  object('conference', -168, 328)
-  for (const u of [-190, -146]) for (const v of [292, 338]) object('chair', u, v)
-  object('lamp', -255, 365)
-  object('bookcase', -88, 372)
+  const { x, common, project } = wing
+  const { tea, lobby } = common
+  if (lobby.host === project.id) {
+    const place: Place = (kind, u, v) => object(kind, lobby.x - x + u, v)
+    place('board', 76, 119)
+    const reception = wing.seed % 3
+    place(reception === 1 ? 'flower' : 'clock', -88, 121)
+    const counter = reception === 2 ? 49 : -36
+    place('desk', counter, 158)
+    place('chair', counter, 164)
+    place('lamp', counter + (reception === 2 ? 34 : -34), 154)
+    place('plant', reception === 2 ? -68 : 95, 160)
+    place('presentation', reception === 1 ? 69 : -72, 263)
+    place('plant', reception === 1 ? -72 : 95, 250)
+    place('conference', 0, 301)
+    for (const u of [-22, 22]) for (const v of [265, 311]) place('chair', u, v)
+    place('lamp', -87, 326)
+    place('bookcase', 80, 333)
+  }
+  // Both neighbours resolve their own seats against the same furniture.
+  // Only the host draws and installs its collision footprints.
+  const place: Place = (kind, u, v) => {
+    if (tea.host === project.id) object(kind, tea.x - x + u, v)
+  }
+  place('coffee', -72, 134)
+  place('water', 90, 120)
+  place('flower', -43, 134)
+  place('plant', 60, 122)
+  const { bottom } = tea
   // Keep an open grid row between the sofa and tabletop.
   const rests: Rest[] = []
-  for (let y = 178, row = 0; y + 78 <= bottom; y += loungeStride, row++) {
-    for (const u of [96, 168, 240]) {
-      // The second and third rows trade one pair of seats for reading corners.
-      if ((row === 1 || row === 2) && u === ((wing.seed + row) % 2 ? 96 : 240)) {
-        object(row === 1 ? 'bookcase' : 'plant', u, y + 13)
-        object(row === 1 ? 'flower' : 'table', u, y + 39)
+  for (let y = 174, row = 0; y + 78 <= bottom; y += loungeStride, row++) {
+    for (const u of [-72, 0, 72]) {
+      // A reading corner takes the place of one sofa.
+      if (row === 1 && u === ((tea.x / 8 + row) % 2 ? -72 : 72)) {
+        place('bookcase', u, y + 13)
+        place('flower', u, y + 39)
         continue
       }
-      const v = y + (u === 96 ? 0 : u === 168 ? 8 : -8) + 3
-      object('sofa', u, v)
-      object('table', u + 4, v + 33)
+      const v = y + (u === -72 ? 0 : u === 0 ? 8 : -8) + 3
+      place('sofa', u, v)
+      place('table', u + 4, v + 33)
       for (const side of [-1, 1])
         rests.push({
-          tea: { x: x + u + side * 8, y: wing.y + v + 3 },
+          tea: { x: tea.x + u + side * 8, y: wing.y + v + 3 },
           loungeDir: side < 0 ? 'right' : 'left',
-          visitor: { x: x + u + side * (dimensions.sofa / 2 + 5), y: wing.y + v + 3 },
+          visitor: { x: tea.x + u + side * (dimensions.sofa / 2 + 5), y: wing.y + v + 3 },
         })
     }
   }
@@ -137,82 +150,9 @@ function upperLounge(wing: Wing, object: Place): Rest[] {
   return rests
 }
 
-function walls(scene: Scene, wing: Wing) {
-  const { x, top, east, west, bottom, level } = wing
-  function wall(u: number, y: number, w: number, h: number) {
-    const b = { wing, x: x + u, y: wing.y + y, w, h, outer: h === 12 && (level > 1 || y === bottom - 6) }
-    scene.walls.push(b)
-    scene.floor.add(b)
-  }
-  function door(u: number, y: number, area: Area) {
-    scene.doors.push({ x: x + u, y: wing.y + y, project: wing.project.id, area })
-    const half = area === 'garden' ? 44 : 24
-    for (const side of [-1, 1])
-      scene.floor.add({ x: x + u + side * (half + 2) - 6, y: wing.y + y - 8, w: 12, h: 16 })
-  }
-  wall(-288, west - 8, 136, 8)
-  wall(-152, top - 8, 304, 8)
-  wall(152, east - 8, 136, 8)
-  wall(-288, west, 8, -west)
-  wall(280, east, 8, -east)
-  for (const u of [-152, 152]) {
-    const roof = u < 0 ? west : east
-    wall(u - 4, roof, 8, -112 - roof)
-    wall(u - 4, -72, 8, 72)
-  }
-  if (level > 1) {
-    wall(-288, -6, 576, 12)
-    return
-  }
-  let start = -288
-  for (const [u, area] of [
-    [-224, 'archive'],
-    [0, 'work'],
-    [224, 'study'],
-  ] as const) {
-    wall(start, -6, u - 24 - start, 12)
-    door(u, 0, area)
-    start = u + 24
-  }
-  wall(start, -6, 288 - start, 12)
-  for (const u of [-288, 280]) wall(u, 96, 8, bottom - 96)
-  for (const u of [-48, 48]) wall(u - 4, 96, 8, bottom - 96)
-  for (const sign of [-1, 1]) {
-    const left = sign < 0 ? -288 : 48
-    wall(left, 90, 96, 12)
-    wall(left + 144, 90, 96, 12)
-    door(sign * 168, 96, sign > 0 ? 'tea' : 'lobby')
-    wall(left, bottom - 6, 240, 12)
-  }
-  door(0, 96, 'garden')
-  wall(-288, 210, 96, 12)
-  wall(-144, 210, 96, 12)
-  door(-168, 216, 'meeting')
-  const row = scene.campus.rows[wing.lot.row - scene.campus.rows[0].index]
-  for (const side of [-1, 1]) {
-    if (row.wings.some((other) => other.x === wing.x + 576 * side)) continue
-    const x = wing.x + 288 * side,
-      y = wing.y + 40
-    scene.portals.push({ x, y, side })
-    scene.floor.add({ x: x - 6, y: wing.y, w: 12, h: 14 })
-    scene.floor.add({ x: x - 6, y: y + 28, w: 12, h: 28 })
-  }
-}
-
 export function buildShop(scene: Scene) {
   const { x, y } = scene.shop
-  function wall(u: number, v: number, w: number, h: number) {
-    const b = { x: x + u, y: y + v, w, h, outer: v === 170 }
-    scene.walls.push(b)
-    scene.floor.add(b)
-  }
-  wall(-144, -6, 120, 12)
-  wall(24, -6, 120, 12)
-  wall(-144, 0, 8, 176)
-  wall(136, 0, 8, 176)
-  wall(-144, 170, 288, 12)
-  scene.doors.push({ x, y, project: '', area: 'shop' })
-  for (const side of [-1, 1]) scene.floor.add({ x: x + side * 26 - 6, y: y - 8, w: 12, h: 16 })
+  shopWalls(scene)
   const stock: [Item['kind'], number, number][] = [
     ['market', 76, 72],
     ['pastry', -85, 68],
@@ -220,7 +160,7 @@ export function buildShop(scene: Scene) {
     ['flower', -41, 65],
     ['plant', -44, 141],
     ['table', 36, 142],
-    ['sofa', 92, 128],
+    ['sofa', 92, 136],
     ['lamp', -65, 136],
   ]
   stock.forEach(([kind, u, v], i) => fit(scene, '', kind, x + u, y + v, i))
@@ -237,7 +177,8 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
   const place: Place = (kind, u, y, owner) => {
     const v = variants.get(kind) ?? ((wing.seed >>> 8) + level * 7) % 30
     variants.set(kind, v + 1)
-    fit(scene, id, kind, x + u, wing.y + y, v, owner)
+    const item = fit(scene, id, kind, x + u, wing.y + y, v, owner)
+    if (kind === 'bookcase' && y < 0 && wing.theme !== 6) item.trade = wing.theme
   }
   walls(scene, wing)
   const { stations, display, style } = studio(wing)
@@ -253,7 +194,7 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
     place(style === 0 || style === 2 ? 'lamp' : 'flower', -69, 18)
     if (style % 2 === 0) place('board', 113, 16)
     place(style === 1 || style === 5 ? 'clock' : 'plant', 169, 16)
-    for (let y = -64, row = 0; y >= top + 20; y -= 64, row++) {
+    for (let y = -64, row = 0; y >= wing.west + 20; y -= 64, row++) {
       const alcove = (style + row) % 3
       const a = row > 0 && alcove === 1
       const b = row > 0 && alcove === 2
@@ -275,7 +216,7 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
       compact,
     )
     // An unused workbench has the same footprint as its future workstation.
-    if (!owner && kind === 'desk' && desk.variant % 3 !== 1) desk.tableStyle = style
+    if (wing.theme !== 6) desk.trade = wing.theme
     place('chair', u, y + 6, owner?.id)
     if (owner)
       seats.set(owner.id, {
@@ -284,18 +225,22 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
         slot: kind === 'desk' ? index : undefined,
         internSlot: kind === 'bench' ? index : undefined,
         work: { x: x + u, y: wing.y + y + 12, level },
-        ...rests[kind === 'desk' ? index : capacity + index],
+        ...rests[level === 1 ? wing.common.guests.get(owner.id)! : kind === 'desk' ? index : capacity + index],
       })
   }
-  fit(scene, id, 'curio', x + display.x, wing.y + display.y, style)
+  const exhibit = [0, 1, 5, 3, 4, 5, style][wing.theme]
+  fit(scene, id, 'curio', x + display.x, wing.y + display.y, exhibit)
   stations.forEach((p, i) => desk('desk', p.x, p.y, i, p.compact))
   const left = style % 2 === 0
   const reading = left ? 186 : 250
   const craft = left ? 252 : 182
-  place('sofa', reading, -185)
-  place('table', reading, -148)
-  place(style === 0 || style === 3 ? 'plant' : 'lamp', craft, -201)
-  fit(scene, id, 'bench', x + craft, wing.y - 156, level + style, undefined, true).tableStyle = style
-  place('chair', craft, -150)
+  if (wing.east <= -236) {
+    place('sofa', reading, -185)
+    place('table', reading, -148)
+    place(style === 0 || style === 3 ? 'plant' : 'lamp', craft, -201)
+    fit(scene, id, 'bench', x + craft, wing.y - 156, level + style, undefined, true).trade =
+      wing.theme === 6 ? undefined : wing.theme
+    place('chair', craft, -150)
+  }
   for (let i = 0; i < Math.max(2, team.interns.length); i++) desk('bench', i % 2 ? 248 : 184, internRow(i), i)
 }

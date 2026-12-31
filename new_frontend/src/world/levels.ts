@@ -1,3 +1,4 @@
+import type { Assignments } from './register'
 import type { Person } from '../data'
 import type { Plan } from './plan'
 
@@ -10,19 +11,24 @@ function team(): Team {
 
 // Keep occupied desks across live refreshes, filling vacancies before adding a floor.
 // Retain the stairs during a visit even if the last colleague upstairs leaves.
-export function allocate(project: string, members: Person[], previous?: Plan) {
+export function allocate(project: string, members: Person[], previous?: Plan, saved?: Assignments) {
   const count = previous?.byProject.get(project)?.total ?? 1
   const levels = Array.from({ length: count }, team)
   const assigned = new Map<string, Team>()
   const waiting: Person[] = []
   for (const person of members) {
     if (person.intern) continue
-    const seat = previous?.seats.get(person.id)
+    const seat = previous?.seats.get(person.id) ?? saved?.seats.get(person.id)
     if (!seat || seat.project !== project || seat.slot === undefined) {
       waiting.push(person)
       continue
     }
+    while (levels.length < seat.level) levels.push(team())
     const floor = levels[seat.level - 1]
+    if (floor.staff[seat.slot]) {
+      waiting.push(person)
+      continue
+    }
     floor.staff[seat.slot] = person
     assigned.set(person.id, floor)
   }
@@ -43,10 +49,16 @@ export function allocate(project: string, members: Person[], previous?: Plan) {
   for (const person of members) {
     if (!person.intern) continue
     const floor = assigned.get(person.mentor ?? person.session) ?? levels[0]
-    const seat = previous?.seats.get(person.id)
-    if (seat?.project === project && seat.internSlot !== undefined && levels[seat.level - 1] === floor)
+    const seat = previous?.seats.get(person.id) ?? saved?.seats.get(person.id)
+    if (
+      seat?.project === project &&
+      seat.internSlot !== undefined &&
+      levels[seat.level - 1] === floor &&
+      !floor.interns[seat.internSlot]
+    ) {
+      while (floor.interns.length <= seat.internSlot) floor.interns.push(undefined)
       floor.interns[seat.internSlot] = person
-    else queues.get(floor)!.push(person)
+    } else queues.get(floor)!.push(person)
   }
   for (const [level, queue] of queues) {
     let i = 0

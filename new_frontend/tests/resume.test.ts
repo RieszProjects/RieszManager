@@ -16,7 +16,7 @@ function enter(projects = list, count = 17) {
   return game
 }
 
-test('reopening a project after reordering preserves the floor and both local coordinates', () => {
+test('reopening a project after its neighbours close preserves the floor and both local coordinates', () => {
   const g = enter()
   const w = wingOn(g.plan, id, 2)!
   assert(g.arrive(addressOf(g.plan, w.rooms.work)))
@@ -25,7 +25,7 @@ test('reopening a project after reordering preserves the floor and both local co
   for (let i = 0; i < 6; i++) g.tick(0.016, false, zero)
   const record = bookmark(g)
   assert.deepEqual(Object.keys(JSON.parse(record)).sort(), ['dx', 'dy', 'level', 'project', 'room'])
-  const next = enter([list[2], ...list.filter((p) => p.id !== id)])
+  const next = enter(list.slice(2).reverse())
   assert(resume(next, record))
   const current = wingAt(next.scene, next.hero)
   assert.equal(current.project.id, id)

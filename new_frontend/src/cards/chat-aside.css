@@ -91,44 +91,6 @@
 
 .sidechat .sc-theirs::after { right: -6px; }
 
-/* Authorization is a separate slip, with no speaker or speech tail. */
-.sidechat .sc-notice {
-  margin-top: 10px;
-  padding: 10px 12px 12px;
-  border: 1px solid #76542b;
-  border-radius: 3px;
-  background: linear-gradient(#fffcef, #fff3d9);
-  box-shadow: inset 0 0 0 2px #ffe0a7, 0 2px #bc8f4d, var(--sc-shadow);
-  font-size: 13px;
-}
-
-.sidechat .sc-notice strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-  color: var(--green);
-  font-size: 14px;
-}
-
-.sidechat .sc-notice > div {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  border-top: 1px dashed #be9b5f;
-  margin-top: 7px;
-  padding-top: 7px;
-}
-
-.sidechat .sc-notice button {
-  padding: 6px 10px;
-  min-height: 36px;
-  border-radius: 4px;
-  box-shadow: 0 2px #b18552;
-}
-
-.sidechat .sc-notice .primary { box-shadow: 0 2px var(--sc-rim); }
-
 .sidechat .sc-progress {
   display: flex;
   align-items: center;
@@ -182,7 +144,7 @@
 .sidechat .sc-choices button:hover { filter: brightness(1.06); translate: 0 -2px; }
 .sidechat button:enabled:active { translate: 0 2px; }
 
-.sidechat .sc-entry:not([hidden]) {
+.sidechat .sc-entry {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -260,5 +222,4 @@
 /* Leave room for retry even when the draft spans multiple lines. */
 @media (max-height: 530px) {
   .sidechat textarea { max-height: 38px; }
-  .sidechat .sc-notice { padding-block: 6px 8px; }
 }

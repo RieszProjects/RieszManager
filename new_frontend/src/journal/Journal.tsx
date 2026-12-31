@@ -1,14 +1,14 @@
+import { OfficeIndex, SearchPage, findOffices } from "../map/Index"
+import { MapIcon } from "../map/MapIcon"
 import type { Worker } from "../world/life"
-import { sceneAt, type Area } from "../world/plan"
+import { sceneAt } from "../world/plan"
 import { useEffect, useState } from "react"
 import {
   Bookmark,
   BookUser,
-  Check,
   ChevronDown,
-  ChevronLeft,
   Footprints,
-  Map as MapIcon,
+  Map as JournalMap,
   MapPin,
   PenLine,
   Search,
@@ -18,7 +18,9 @@ import {
 import type { Person } from "../data"
 import { areaAt, areas, wingAt, wingOn, type Spot, type Plan, type Wing } from "../world/plan"
 import { FloorBookmark } from "./FloorBookmark"
-import { CampusMap } from "./Map"
+import { sharedRoom } from "../world/commons"
+import { inCourt } from "../world/address"
+import { CampusMap, type Landmark } from "./Map"
 import { Keepsakes } from "./Keepsakes"
 import { Portrait } from "../cards/Portrait"
 import { Crest } from "./Crest"
@@ -44,7 +46,7 @@ export type JournalProps = {
 }
 
 const tabs = [
-  ["map", MapIcon, "地图"],
+  ["map", JournalMap, "地图"],
   ["contacts", BookUser, "通讯录"],
   ["waiting", Bookmark, "待办"],
   ["keepsakes", Stamp, "随身"],
@@ -83,26 +85,16 @@ function Lookup({ label, value, change }: { label: string; value: string; change
 
 function Projects({ wings, selected, choose }: { wings: Wing[]; selected: Wing; choose: (wing: Wing) => void }) {
   const [query, search] = useState("")
-  const rows = wings.filter(({ project }) => matches(query, project.name, project.path))
+  const rows = findOffices(wings, query)
   return (
     <>
-      <button className="jn-title" onClick={() => choose(selected)}>
-        <ChevronLeft />
-        切换项目
+      <button className="guide-back" onClick={() => choose(selected)}>
+        <MapIcon kind="back" />
+        返回手帐
       </button>
-      <Lookup label="搜索项目或路径" value={query} change={search} />
-      <div className="jn-scroll" key={query}>
-        {rows.map((wing) => (
-          <button key={wing.project.id} className="jn-line" onClick={() => choose(wing)}>
-            <strong>
-              <Crest seed={wing.seed} />
-              {wing.project.name}
-              {wing.project.id === selected.project.id && <Check size={16} />}
-            </strong>
-            <small>{wing.project.path}</small>
-          </button>
-        ))}
-        {!rows.length && <p>没有匹配的项目</p>}
+      <SearchPage value={query} change={search} />
+      <div className="jn-scroll guide-shelf" key={query}>
+        <OfficeIndex wings={wings} matches={rows} selected={selected} query={query} visit={choose} />
       </div>
     </>
   )
@@ -119,7 +111,7 @@ function Directory({
   waiting: boolean
   selected: Wing
   book: JournalProps
-  roomsById: Map<string, Area>
+  roomsById: Map<string, Landmark>
 }) {
   const { plan, people, name, go } = book
   const [local, setLocal] = useState(!waiting)
@@ -129,7 +121,8 @@ function Directory({
     (p) =>
       (!waiting || p.state === "waiting") &&
       (!local || p.project === selected.project.id) &&
-      (!query || matches(query, name(p), p.title, projects.get(p.project) ?? "", p.cwd, p.harness, p.model, p.access)),
+      (!query ||
+        matches(query, name(p), p.title, projects.get(p.project) ?? "", p.cwd, p.harness, p.model, p.access)),
   )
   return (
     <section className="jn-page jn-right">
@@ -138,7 +131,7 @@ function Directory({
           {waiting ? "等待确认" : "通讯录"} <small>{rows.length}</small>
         </h2>
         <button className="jn-scope" aria-pressed={local} onClick={() => setLocal(!local)}>
-          {local && <Check size={15} />}只看本项目
+          {local && <MapIcon kind="ribbon" />}只看本项目
         </button>
       </div>
       <Lookup label={local ? "搜索姓名或任务" : "搜索姓名、任务或项目"} value={query} change={search} />
@@ -147,6 +140,7 @@ function Directory({
         {rows.map((p) => {
           const who = name(p)
           const level = book.staff.get(p.id)?.level ?? plan.seats.get(p.id)?.level
+          const room = roomsById.get(p.id) ?? "work"
           const details = [p.harness, p.model, p.effort, p.access].filter(Boolean)
           return (
             <div className="jn-person" key={p.id}>
@@ -159,8 +153,8 @@ function Directory({
                 {who !== p.title && <span>{p.title}</span>}
                 <small>
                   <MapPin size={13} /> {!local && `${projects.get(p.project)} · `}
-                  {level && `${level} 楼 · `}
-                  {areas[roomsById.get(p.id) ?? "work"]}
+                  {room !== "court" && level && !sharedRoom(room, level) && `${level} 楼 · `}
+                  {room === "court" ? "中央庭院" : areas[room]}
                   {p.intern && " · 实习生"}
                 </small>
                 {details.length > 0 && <small>{details.join(" · ")}</small>}
@@ -184,16 +178,25 @@ export function Journal(book: JournalProps) {
     const timer = setInterval(() => redraw((t) => t + 1), 1000)
     return () => clearInterval(timer)
   }, [])
-  const roomsById = new Map<string, Area>()
-  for (const [id, a] of book.staff) roomsById.set(id, areaAt(wingAt(sceneAt(plan, a), a), a))
+  const roomsById = new Map<string, Landmark>()
+  function place(p: Spot): Landmark {
+    const room = areaAt(wingAt(sceneAt(plan, p), p), p)
+    return room === "garden" && inCourt(plan, p) ? "court" : room
+  }
+  for (const [id, a] of book.staff) roomsById.set(id, place(a))
   const ground = wingAt(plan, position)
   const here = wingOn(plan, ground.project.id, position.level ?? 1) ?? ground
-  const area = areaAt(here, position)
+  const area = place(position)
   // Keep the preview independent of movement and resolve it against each new layout.
   const [preview, select] = useState({ project: here.project.id, level: here.level })
   const [picking, pick] = useState(false)
   const [tab, turn] = useState<Tab>("map")
   const wing = wingOn(plan, preview.project, preview.level) ?? plan.byProject.get(preview.project) ?? here
+  const samePlace =
+    here === wing ||
+    (wing.level === 1 &&
+      here.level === 1 &&
+      (area === "court" || area === "shop" || (sharedRoom(area, 1) && here.common === wing.common)))
   const view = (w: Wing) => select({ project: w.project.id, level: w.level })
   const pending = people.filter((p) => p.state === "waiting").length
   const team = people.filter((p) => p.project === wing.project.id)
@@ -233,8 +236,12 @@ export function Journal(book: JournalProps) {
               />
             ) : (
               <>
-                <button className="jn-title" onClick={() => pick(true)} aria-label={`切换项目，${wing.project.name}`}>
-                  <Crest seed={wing.seed} />
+                <button
+                  className="jn-title"
+                  onClick={() => pick(true)}
+                  aria-label={`切换项目，${wing.project.name}`}
+                >
+                  <Crest badge={wing.badge} />
                   <span>{wing.project.name}</span>
                   <ChevronDown size={20} />
                 </button>
@@ -250,16 +257,16 @@ export function Journal(book: JournalProps) {
                   <CampusMap
                     plan={plan}
                     wing={wing}
-                    current={here === wing ? area : undefined}
+                    current={samePlace ? area : undefined}
                     team={team.filter((p) => book.staff.get(p.id)?.level === wing.level)}
                     go={go}
                     roomsById={roomsById}
                   />
                   <div className="jn-actions">
-                    {here === wing ? (
+                    {samePlace ? (
                       <span>
                         <MapPin size={16} />
-                        {areas[area]}
+                        {area === "court" ? "中央庭院" : areas[area]}
                       </span>
                     ) : (
                       <button onClick={() => view(here)}>
@@ -267,9 +274,9 @@ export function Journal(book: JournalProps) {
                         我的位置
                       </button>
                     )}
-                    <button onClick={() => create(wing.project.id)}>
+                    <button onClick={() => (wing.project.id ? create(wing.project.id) : book.home())}>
                       <PenLine size={17} />
-                      新会话
+                      {wing.project.id ? "新会话" : "工作台"}
                     </button>
                   </div>
                 </div>

@@ -1,4 +1,5 @@
 import type { Target } from './targets'
+import { sharedRoom } from './commons'
 import type { Life } from './life'
 import type { Animal } from './pets'
 
@@ -6,11 +7,21 @@ import { areaAt, sceneAt, wingAt, wingOn, type Area, type Plan, type Spot } from
 
 // Indoor addresses follow their project. Shared facilities follow the centre
 // of the garden, which may be on the boundary between two projects.
-export type Address = { project: string; level: number; room: Area | 'court'; dx: number; dy: number }
+export type Address = {
+  neighbor?: string
+  project: string
+  level: number
+  room: Area | 'court'
+  dx: number
+  dy: number
+}
 
 export function inCourt(plan: Plan, p: Spot) {
   return (
-    (p.level ?? 1) === 1 && p.y >= plan.court.y - 64 && p.y < plan.shop.y && Math.abs(p.x - plan.court.x) < 166
+    (p.level ?? 1) === 1 &&
+    p.y >= Math.max(102, plan.court.y - 64) &&
+    p.y < plan.shop.y &&
+    Math.abs(p.x - plan.court.x) < 166
   )
 }
 
@@ -25,11 +36,30 @@ export function addressOf(plan: Plan, p: Spot): Address {
     else if (inCourt(plan, p) && p !== wing.rooms.garden) room = 'court'
   }
   const base = room === 'court' ? plan.court : local.rooms[room]
-  return { project: wing.project.id, level: local.level, room, dx: p.x - base.x, dy: p.y - base.y }
+  const address: Address = {
+    project: wing.project.id,
+    level: local.level,
+    room,
+    dx: p.x - base.x,
+    dy: p.y - base.y,
+  }
+  // The same pavilion can be approached from either office. Remember its
+  // other tenant if the physical host moves out before a visit finishes.
+  if (room !== 'court' && room !== 'shop' && sharedRoom(room, local.level))
+    address.neighbor = wing.common.projects.find((id) => id !== address.project)
+  return address
+}
+
+export function tenant(plan: Plan, address: Address) {
+  const { project, room, level, neighbor } = address
+  if (neighbor && level === 1 && room !== 'court' && sharedRoom(room, level) && !plan.byProject.has(project))
+    return neighbor
+  return project
 }
 
 export function locate(plan: Plan, address: Address): Spot | undefined {
-  const { room, project, level } = address
+  const { room, level } = address
+  const project = tenant(plan, address)
   const base =
     room === 'court'
       ? plan.court

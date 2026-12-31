@@ -16,13 +16,6 @@ export function useProfile() {
   }, [])
   useEffect(() => {
     void refresh()
-    return () => {
-      try {
-        sessionStorage.removeItem('studio-ask')
-      } catch {
-        /* Storage disabled. */
-      }
-    }
   }, [refresh])
   const save = async (patch: Partial<Profile>) => {
     const merged = await profile(patch)

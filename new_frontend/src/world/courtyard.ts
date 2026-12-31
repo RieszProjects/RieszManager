@@ -1,132 +1,138 @@
 import type { GardenKind } from '../art/garden'
+import type { Floor, Point } from './geometry'
 import { columnX, type Campus } from './campus'
 
 type Place = (kind: GardenKind, x: number, y: number) => void
+export type Pool = Point & { width: number; depth: number; bend: number; bridge: boolean }
 
-// 每组占半个翼楼的宽度。横坐标从靠近喷泉的一端算起，纵坐标从南墙算起。
-// 成对长椅、林间空地和独座错开，树冠最北端仍在横径以南。
-const groves: [GardenKind, number, number][][] = [
-  [
-    ['tree', 47, 169],
-    ['bush', 64, 183],
-    ['bush', 87, 124],
-    ['seat', 121, 126],
-    ['seat', 175, 126],
-    ['bush', 209, 124],
-    ['tree', 233, 190],
-    ['bush', 224, 205],
-    ['bush', 120, 204],
-  ],
-  [
-    ['bush', 33, 114],
-    ['tree', 62, 198],
-    ['bush', 37, 207],
-    ['tree', 139, 163],
-    ['bush', 161, 173],
-    ['tree', 239, 201],
-    ['bush', 218, 113],
-    ['bush', 248, 120],
-  ],
-  [
-    ['tree', 44, 201],
-    ['bush', 71, 205],
-    ['seat', 114, 166],
-    ['bush', 148, 164],
-    ['tree', 199, 169],
-    ['bush', 228, 186],
-    ['bush', 66, 117],
-    ['bush', 96, 113],
-  ],
-  [
-    ['bush', 40, 203],
-    ['tree', 74, 166],
-    ['bush', 52, 173],
-    ['tree', 151, 209],
-    ['bush', 177, 211],
-    ['bush', 175, 118],
-    ['seat', 209, 123],
-    ['bush', 244, 122],
-  ],
-]
+// The painter and the collision mesh sample the very same scalloped shoreline.
+// Keep the bridge clear across its entire length, including the stepping stones.
+export function bank(pool: Pool, v: number) {
+  const t = v / pool.depth
+  const half = Math.round(
+    pool.width * Math.sqrt(Math.max(0, 1 - t * t)) * (0.93 + 0.06 * Math.sin(t * 9 + pool.bend)),
+  )
+  const x = pool.x + Math.round((Math.sin(3 * t) * 0.14 + Math.sin(8 * t) * 0.05) * pool.width * pool.bend)
+  return [x - half, x + half]
+}
 
-export function furnishCourt(campus: Campus, place: Place) {
-  const { court: center, lanes, rows } = campus
-  const bottom = center.y - 64
-  place('fountain', center.x, bottom + 140)
-  // Keep the two street crossings and the entire north-south run free.
+export function furnishCourt(campus: Campus, floor: Floor, place: Place) {
+  const { court, lanes, rows, shop } = campus
+  const pools: Pool[] = []
+  function pool(x: number, y: number, width: number, depth: number, bend: number, bridge: boolean) {
+    const water = { x, y, width, depth, bend, bridge }
+    pools.push(water)
+    for (let v = -depth; v < depth; v += 4) {
+      const [l, r] = bank(water, v + 2)
+      function bar(a: number, b: number) {
+        if (b > a) floor.add({ x: a, y: y + v, w: b - a, h: 4 })
+      }
+      if (!bridge) bar(l, r)
+      else {
+        bar(l, Math.min(r, x - 16))
+        bar(Math.max(l, x + 16), r)
+      }
+    }
+  }
+  const center = court.y < 200
   for (const row of rows) {
     for (const x of lanes) {
-      for (let y = row.y - 224; y < row.path - 42; y += 112) {
-        if (Math.abs(y - row.y - 40) < 98) continue
+      for (let y = row.y - 212; y < row.path - 62; y += 126) {
+        if (Math.abs(y - row.y - 40) < 88) continue
         for (const side of [-1, 1]) {
-          const u = x + side * 50
-          place((y + row.index + side) % 3 ? 'bush' : 'tree', u, y)
-          place('tuft', u + 5, y + 12)
+          const u = x + side * 39
+          place((y + side + row.index) % 3 ? 'bamboo' : 'tree', u, y)
+          place('tuft', u, y + 9)
         }
       }
     }
-    for (const { x, y, east, west, seed } of row.wings) {
+    for (const { x, y, west, east, seed, bays } of row.wings) {
       for (const side of [-1, 1]) {
-        place('bush', x + side * 63, row.path - 37)
-        place('bush', x + side * 197, row.path - 40)
-        place('tree', x + side * (88 + (seed % 32)), y - 347)
-        place('bush', x + side * 203, y + (side < 0 ? west : east) - 53)
+        const roof = side < 0 ? west : east
+        place('bamboo', x + side * 200, y + roof - 57)
+        if (roof > -248) place('tree', x + side * 245, y + roof - 64)
+        const mid = x + side * 168
+        const bay = bays.find((b) => b.x === mid)
+        if (bay) {
+          for (const u of [-89, 74]) place('bush', mid + u, y + bay.bottom + 21)
+          if (row.path - y - bay.bottom > 144) {
+            place('seat', mid, y + bay.bottom + 80)
+            place('tree', mid + 57, y + bay.bottom + 74)
+            place('rock', mid - 78, y + bay.bottom + 78)
+          }
+          continue
+        }
+        if (center && row.index === 0 && Math.abs(mid - court.x) < 200) continue
+        // Small gardens open off the gallery: lotus steps, a reading
+        // corner or a dry rock garden. Both long axes remain unobstructed.
+        const mode = (seed + (side > 0 ? 1 : 0)) % 3
+        const h = y + 248
+        if (mode !== 1) pool(mid, h, 87, 62, side, mode === 0)
+        else {
+          place('tree', mid - 8, h + 8)
+          place('seat', mid + 28, h + 44)
+          place('bush', mid + 68, h + 38)
+          place('rock', mid - 48, h + 48)
+          place('tree', mid + 66, h - 18)
+        }
+        place('bamboo', mid - side * 79, h - 68)
+        place('rock', mid - side * 58, h - 79)
+        place('bush', mid + side * 47, h + 86)
+        place('tree', mid + side * 83, h + 75)
+        place('bush', mid + side * 96, h + 87)
+        if (mode !== 1) place('seat', mid + side * 51, h - 82)
       }
     }
     for (let col = campus.firstColumn; col <= campus.lastColumn; col++) {
       const x = columnX(col)
-      if (!row.wings.some((w) => w.x === x)) {
-        for (const d of [-1, 1]) {
-          place('tree', x + d * 170, row.y - 88)
-          place('tree', x + d * 94, row.y - 148)
-          place('bush', x + d * 104, row.y - 115)
-          place('seat', x + d * 69, row.y - 47)
-          place('bush', x + d * 102, row.y - 41)
-          place('tree', x + d * 147, row.y + 260)
-          place('bush', x + d * 124, row.y + 294)
-          place('bush', x + d * 84, row.y + 167)
-          place('tree', x + d * 204, row.y + 124)
+      if (row.wings.some((w) => w.x === x)) continue
+      for (const d of [-1, 1]) {
+        place('tree', x + d * 176, row.y - 92)
+        place('bamboo', x + d * 125, row.y - 179)
+        place('bush', x + d * 107, row.y - 115)
+        place('seat', x + d * 83, row.y - 48)
+        // A vacant parcel has one waterside and one wooded bank. The
+        // meander changes direction across rows without moving the path.
+        if (row.bottom < 350) continue
+        const wet = (col + row.index) % 2 ? -1 : 1
+        if (d === wet) {
+          pool(x + d * 129, row.y + 234, 108, 72, d, col % 2 === 0)
+          place('rock', x + d * 229, row.y + 284)
+          place('seat', x + d * 48, row.y + 156)
+        } else {
+          place('bamboo', x + d * 84, row.y + 230)
+          place('rock', x + d * 126, row.y + 232)
+          place('seat', x + d * 146, row.y + 295)
+          place('tree', x + d * 207, row.y + 249)
+          place('tree', x + d * 168, row.y + 231)
+          place('bush', x + d * 224, row.y + 257)
+          place('bush', x + d * 55, row.y + 272)
         }
-      }
-      for (const side of [-1, 1]) {
-        const mid = x + side * 144
-        if (!row.index && Math.abs(mid - center.x) < 288) continue
-        const list = groves[Math.abs(col * 3 + row.index + side) % groves.length]
-        for (const [kind, u, v] of list) place(kind, x + side * u, row.path - 64 + v)
+        place('tree', x + d * 191, row.y + 147)
+        place('bush', x + d * 204, row.y + 155)
       }
     }
   }
-  // Little orchards flank the shop. An open apron surrounds its door.
-  for (let col = campus.firstColumn; col <= campus.lastColumn; col++) {
-    const x = columnX(col)
-    if (Math.abs(x - center.x) < 300) continue
-    const sign = col < 0 ? -1 : 1
-    for (const [dx, dy] of [
-      [-190, 327],
-      [-128, 385],
-      [41, 353],
-      [161, 409],
-      [205, 334],
-    ]) {
-      place('tree', x + sign * dx, bottom + dy)
-      place('bush', x + sign * (dx + 24), bottom + dy + 13)
-    }
-    place('seat', x - sign * 44, bottom + 331)
-    place('bush', x + sign * 92, bottom + 416)
-  }
+  place('fountain', court.x, court.y + 76)
   for (const side of [-1, 1]) {
-    const add: Place = (kind, u, v) => place(kind, center.x + side * u, bottom + v)
-    add('seat', 104, 123)
-    add('bush', 139, 120)
-    add('bush', 54, 207)
-    add('bush', 84, 201)
-    add('tree', 170, side < 0 ? 183 : 166)
-    add('bush', 146, side < 0 ? 195 : 174)
-    add('tree', 234, side < 0 ? 164 : 207)
-    add('bush', 255, side < 0 ? 181 : 122)
-    add('bush', 224, side < 0 ? 202 : 117)
-    add('tree', 195, 347)
-    add('bush', 224, 355)
-    add('tree', 228, 397)
+    const add: Place = (kind, u, v) => place(kind, court.x + side * u, court.y + v)
+    add('seat', 104, 59)
+    add('bush', 139, 56)
+    add('bush', 58, 143)
+    add('bamboo', 92, 148)
+    add('rock', 120, 118)
+    add('tree', 173, side < 0 ? 115 : 94)
+    add('bush', 152, side < 0 ? 125 : 111)
+    add('bamboo', 218, 141)
+    if (center) {
+      pool(court.x + side * 209, shop.y + 91, 36, 84, side, false)
+      add('rock', 176, 347)
+      add('bamboo', 225, 362)
+    } else {
+      add('tree', 213, 258)
+      add('bush', 231, 267)
+      add('bamboo', 196, 324)
+    }
   }
+  return pools
 }

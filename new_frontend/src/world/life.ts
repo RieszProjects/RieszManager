@@ -1,3 +1,4 @@
+import type { Register } from './register'
 import { hash } from './seed'
 import type { Person, Project } from '../data'
 import type { drawHuman } from '../art/human'
@@ -24,6 +25,7 @@ export type Worker = Actor & {
   person: Person
   action: 'work' | 'break' | 'leave' | 'errand' | 'visit'
   visit?: Visit
+  finished?: number
   snackUntil?: number
   thanksUntil?: number
   until: number
@@ -49,16 +51,15 @@ export function advance(a: Actor, budget: number) {
       d = distance(a, next)
     if (d) {
       if (!budget) break
-      const f = Math.min(1, budget / d)
+      const f = d - budget < 1e-8 ? 1 : budget / d
       walk(a, (next.x - a.x) * f, (next.y - a.y) * f)
     }
     budget -= d
-    if (budget >= 0) {
+    if (budget >= -1e-8) {
       if (next.level !== undefined) a.level = next.level
       a.path.shift()
     }
   }
-  if (!a.path.length) a.pose = 'stand'
 }
 
 export class Life {
@@ -77,7 +78,7 @@ export class Life {
   private serial = 0
   private arrivals = new Map<string, number>()
 
-  sync(projects: Project[], people: Person[]) {
+  sync(projects: Project[], people: Person[], register?: Register) {
     for (const p of people) if (!this.order.has(p.id)) this.order.set(p.id, this.serial++)
     const roster = [...people].sort((a, b) => this.order.get(a.id)! - this.order.get(b.id)!)
     const shape = JSON.stringify([
@@ -88,7 +89,8 @@ export class Life {
     const reroute = new Set<string>()
     if (changed) {
       const old = this.plan
-      this.plan = layout(projects, roster, old)
+      this.plan = layout(projects, roster, old, register?.saved)
+      if (projects.length) register?.save(this.plan)
       this.shape = shape
       for (const [id, a] of this.staff) {
         if (!this.plan.byProject.has(a.person.project) && !this.plan.seats.has(id)) {
@@ -129,6 +131,8 @@ export class Life {
           old.action === 'leave' ||
           old.person.project !== p.project
         const stay = old.visit && old.person.state === p.state && old.person.project === p.project
+        if (old.person.state === 'busy' && p.state === 'idle' && old.seated > 0) old.finished = this.time
+        else if (p.state !== 'idle') old.finished = undefined
         old.person = p
         if (update) {
           if (stay) this.move(old, 'visit', old.visit)
@@ -173,13 +177,20 @@ export class Life {
   }
   private move(a: Worker, action: Worker['action'], visit?: Visit) {
     const target = this.destination(a.person, action, visit)
-    if (!target) return
+    if (!target) {
+      if (visit) this.move(a, a.person.state === 'idle' ? 'break' : 'work')
+      return
+    }
     if (a.visit?.kind === 'shop' && action === 'break') a.snackUntil = this.time + 52
     if (a.visit !== visit) this.occupancy++
     const continuing = visit && a.visit === visit
     a.visit = visit
     a.action = action
     commute(this.plan, a, target)
+    if (visit && !a.path.length && (distance(a, target) > 0.01 || a.level !== (target.level ?? 1))) {
+      this.move(a, a.person.state === 'idle' ? 'break' : 'work')
+      return
+    }
     if (visit) {
       // Start the visit on arrival. An unrelated roster change must not
       // keep extending the meeting or turn a long walk into a zero-length stop.

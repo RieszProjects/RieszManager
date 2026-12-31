@@ -174,7 +174,8 @@ test('closing a wing next to the courtyard keeps a visitor on the same shopping 
   const dx = member.x - game.plan.court.x,
     dy = member.y - game.plan.court.y
   const visitor = game.hero.x - game.plan.shop.x
-  const trip = member.visit
+  const trip = member.visit!
+  const target = { ...member.path.at(-1)! }
   game.sync(
     buildings.filter((p) => p.id !== 'c'),
     team.filter((p) => p.project !== 'c'),
@@ -187,5 +188,9 @@ test('closing a wing next to the courtyard keeps a visitor on the same shopping 
   run(16, () => !member.path.length)
   assert.equal(member.path.length, 0)
   assert.equal(member.visit?.kind, 'shop')
-  assert.equal(member.y, game.plan.shop.y + 94)
+  assert.equal(distance(member, target), 0)
+  const counter = game.plan.items.find((a) => a.kind === 'market')!
+  assert(member.y - 34 > counter.y && member.y - counter.y < 48)
+  assert(Math.abs(member.x - counter.x) <= counter.width / 2 + 8)
+  assert(game.scene.floor.free(member))
 })

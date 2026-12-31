@@ -9,7 +9,7 @@
   grid-template-columns: repeat(2,minmax(0,1fr));
   grid-template-rows: minmax(0,1fr);
   width: min(940px,100%,calc(100vw - 32px));
-  height: min(560px,calc(100dvh - 100px));
+  height: min(620px,calc(100dvh - 100px));
   margin: 42px 0 12px;
   padding: 10px 11px 14px;
   border-radius: 15px;
@@ -206,8 +206,9 @@
 .jn-line [data-state=waiting] { color: var(--red); font-weight: 600; }
 .jn-line [data-state=busy] { color: var(--green); }
 .jn-line:hover, .jn-item:hover { background: color-mix(in srgb,var(--green) 6%,transparent); }
-.jn-chart { display: flex; flex-direction: column; gap: 12px; }
-.jn-chart .jn-map { flex: none; }
+.jn-chart { container: folio / size; display: flex; flex-direction: column; gap: 12px; }
+.jn-chart .jn-map { flex: none; max-width: clamp(222px, calc(100cqh - 72px), 400px); }
+.jn-chart .jn-floors + .jn-map { max-width: clamp(220px, calc(100cqh - 158px), 346px); }
 .jn-actions { border-top: 1px solid var(--line); min-height: 45px; padding: 0 4px; }
 .jn-actions span { color: var(--red); }
 .jn-actions button { min-height: 40px; }

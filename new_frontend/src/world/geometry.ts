@@ -73,10 +73,10 @@ export class Floor {
         if (this.bins.get(key(x, y))?.some((r) => !(leaving && inside(a, r)) && crosses(a, b, r))) return false
     return true
   }
-  nearest(p: Point, visible = false) {
+  nearest(p: Point, visible = false, radius = 72) {
     let found: Point | undefined,
       best = Infinity
-    for (let r = 0; r <= 72; r += unit) {
+    for (let r = 0; r <= radius; r += unit) {
       for (let u = -r; u <= r; u += unit)
         for (let v = -r; v <= r; v += unit) {
           if (Math.max(Math.abs(u), Math.abs(v)) !== r) continue

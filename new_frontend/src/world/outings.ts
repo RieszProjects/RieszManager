@@ -16,7 +16,10 @@ function send(life: Life, people: Worker[], places: Spot[], kind: Visit['kind'],
   people.forEach((a, i) =>
     invite(a, {
       kind,
-      goal: addressOf(life.plan, places[i]),
+      goal:
+        kind === 'meeting' || kind === 'coffee'
+          ? { ...addressOf(life.plan, places[i]), project: a.person.project }
+          : addressOf(life.plan, places[i]),
       index: i,
       depart: life.time + i * 0.85,
       duration: kind === 'meeting' ? 21 : kind === 'coffee' ? 6 : 9 + i * 2,
@@ -24,25 +27,34 @@ function send(life: Life, people: Worker[], places: Spot[], kind: Visit['kind'],
   )
 }
 
+export function meetingHost(life: Life, project: string) {
+  const shared = life.plan.byProject.get(project)?.common
+  if (shared)
+    for (const a of life.staff.values())
+      if (a.visit?.kind === 'meeting' && shared.projects.includes(a.person.project)) return a.person.project
+}
+
 export function assemble(life: Life, project: string, invite: Invite) {
   const team = [...life.staff.values()].filter(
     (a) => a.person.project === project && a.person.state === 'busy' && a.action !== 'leave',
   )
-  if (team.some((a) => a.visit?.kind === 'meeting')) return false
+  const wing = life.plan.byProject.get(project)
+  if (!wing || meetingHost(life, project)) return false
   const people = team
     .filter((a) => !a.path.length && a.action === 'work')
     .sort((a, b) => Number(a.person.intern) - Number(b.person.intern) || a.level - b.level)
     .slice(0, 4)
   if (people.length < 2) return false
-  const { x, y } = life.plan.byProject.get(project)!
+  const { x } = wing.common.lobby
+  const y = wing.y + 301
   send(
     life,
     people,
     [
-      { x: x - 190, y: y + 296 },
-      { x: x - 146, y: y + 342 },
-      { x: x - 146, y: y + 296 },
-      { x: x - 190, y: y + 342 },
+      { x: x - 22, y: y - 32 },
+      { x: x + 22, y: y + 14 },
+      { x: x + 22, y: y - 32 },
+      { x: x - 22, y: y + 14 },
     ],
     'meeting',
     invite,
@@ -62,11 +74,19 @@ function refreshments(life: Life, stop: Room, turn: number, invite: Invite) {
   }
   if (members.length < 4) return
   const { x, y, west, level, seed } = room
+  if (
+    level === 1 &&
+    [...life.staff.values()].some(
+      (a) =>
+        a.visit?.kind === 'coffee' && a.visit.goal.level === 1 && room.common.projects.includes(a.person.project),
+    )
+  )
+    return
   const bar =
     level === 1
       ? [
-          { x: x + 78, y: y + 146 },
-          { x: x + 236, y: y + 142 },
+          { x: room.common.tea.x - 90, y: y + 146 },
+          { x: room.common.tea.x + 68, y: y + 142 },
         ]
       : [
           { x: x - 240, y: y + west + 38, level },
@@ -82,6 +102,8 @@ export class Outings {
   private nextBreak = 32
   private nextCoffee = 9
   private nextGroup = 0
+  private meetingRound = 0
+  private coffeeRound = 0
   private coffee: Room[] = []
   private meetings: string[] = []
   private turn = 0
@@ -90,15 +112,18 @@ export class Outings {
     // membership when it is their turn, after any status or layout changes.
     if (life.time >= this.nextCoffee && !this.coffee.length) {
       this.nextCoffee = life.time + 24
-      this.coffee = life.plan.wings
-        .flatMap((w) => Array.from({ length: w.total }, (_, i) => ({ project: w.project.id, level: i + 1 })))
-        .reverse()
+      this.coffee = life.plan.wings.flatMap((w) =>
+        Array.from({ length: w.total }, (_, i) => ({ project: w.project.id, level: i + 1 })),
+      )
+      if (this.coffeeRound++ % 2 === 0) this.coffee.reverse()
     }
     if (life.time >= this.nextMeeting && !this.meetings.length) {
       this.nextMeeting = life.time + 112
       const departments = new Set<string>()
       for (const a of life.staff.values()) if (a.person.state === 'busy') departments.add(a.person.project)
-      this.meetings = [...departments].reverse()
+      // Alternate first choice of shared seats on each round.
+      this.meetings = [...departments]
+      if (this.meetingRound++ % 2 === 0) this.meetings.reverse()
     }
     if (life.time >= this.nextGroup) {
       if (this.meetings.length) {
@@ -124,8 +149,8 @@ export class Outings {
     const stops =
       kind === 'shop'
         ? [
-            { x: x + 113, y: y + 94 },
-            { x: x - 52, y: y + 89 },
+            { x: x + 124, y: y + 112 },
+            { x: x - 52, y: y + 108 },
           ]
         : [
             { x: x - 60, y: y + 56 },

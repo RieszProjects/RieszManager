@@ -9,7 +9,7 @@ const limit = 400
 type Props = { person: Person; name: string; replied: () => void; onBack?: Ref<() => void> }
 type Turn = { question: string; reply: string }
 type Prompt = { question: string; typed: boolean }
-type Active = Prompt & ({ phase: 'consent' | 'pending' } | { phase: 'failed'; error: string })
+type Active = Prompt & ({ phase: 'pending' } | { phase: 'failed'; error: string })
 
 // Put the current question before any quoted code fences. Preserve each 400-character
 // question until redaction, so truncation cannot split an address or credential.
@@ -18,40 +18,6 @@ function followUp(question: string, turns: Turn[]) {
   const excerpt = (text: string) => Array.from(text).slice(0, 240).join('')
   const recent = turns.slice(-2).map(({ question, reply }) => `我问：${question}\n你答：${excerpt(reply)}`)
   return `本次问题：${question}\n\n此前的侧聊摘录，仅供参考：\n${recent.join('\n')}`
-}
-
-// The legacy flag covered only fixed prompts, without conversation history.
-function hasConsent() {
-  try {
-    return sessionStorage.getItem('studio-ask') === 'sidechat-v1'
-  } catch {
-    return false
-  }
-}
-
-function Consent({ allow, cancel }: { allow: () => void; cancel: () => void }) {
-  const notice = useRef<HTMLDivElement>(null)
-  // Repeated Enter after sending must not activate either choice.
-  useLayoutEffect(() => notice.current?.focus({ preventScroll: true }), [])
-  return (
-    <div className="sc-notice" role="group" aria-label="侧聊授权" tabIndex={-1} ref={notice}>
-      <strong>
-        <svg aria-hidden="true" width="16" height="18" viewBox="0 0 8 9" shapeRendering="crispEdges">
-          <path fill="currentColor" d="M1 4V1h1V0h4v1h1v3h1v5H0V4zm1 0h4V1H2z" fillRule="evenodd" />
-          <path fill="#efbc68" d="M1 5h6v3H1z" />
-          <path fill="currentColor" d="M3 6h2v2H3z" />
-        </svg>
-        允许发送给 DeepSeek 吗？
-      </strong>
-      本标签页会发送问题、员工姓名、任务标题、状态和最近回复摘录。追问附上与该员工最近两轮的侧聊摘录。侧聊不会写入工作会话。
-      <div>
-        <button onClick={cancel}>取消</button>
-        <button className="primary" onClick={allow}>
-          允许并提问
-        </button>
-      </div>
-    </div>
-  )
 }
 
 function QuickNotes({ open, toggle }: { open: boolean; toggle: () => void }) {
@@ -90,17 +56,16 @@ function Conversation({ person, name, replied, onBack }: Props) {
   const request = useRef<AbortController | null>(null)
   const log = useRef<HTMLDivElement>(null)
   const length = Array.from(draft).length
-  const locked = active?.phase === 'pending' || active?.phase === 'consent'
+  const locked = active?.phase === 'pending'
 
   useImperativeHandle(locked ? onBack : undefined, () => cancel)
   useLayoutEffect(() => () => request.current?.abort(), [])
   useLayoutEffect(() => {
     const node = log.current
     if (!node) return
-    // Start long replies and privacy notices at the top. Keep short actions in view.
+    // Read long replies from the top. Keep pending actions in view.
     const last = node.lastElementChild
-    const readFromStart = !active || active.phase === 'consent'
-    node.scrollTop = readFromStart && last instanceof HTMLElement ? last.offsetTop - 6 : node.scrollHeight
+    node.scrollTop = !active && last instanceof HTMLElement ? last.offsetTop - 6 : node.scrollHeight
   }, [active, turns])
 
   function cancel() {
@@ -147,8 +112,7 @@ function Conversation({ person, name, replied, onBack }: Props) {
 
   function submit(question = draft.trim(), typed = true) {
     if (!question || locked || (typed && length > limit)) return
-    if (hasConsent()) void send({ question, typed })
-    else setActive({ phase: 'consent', question, typed })
+    void send({ question, typed })
   }
 
   return (
@@ -161,19 +125,6 @@ function Conversation({ person, name, replied, onBack }: Props) {
           </Fragment>
         ))}
         {active && <div className="sc-bubble sc-mine">{active.question}</div>}
-        {active?.phase === 'consent' && (
-          <Consent
-            cancel={cancel}
-            allow={() => {
-              try {
-                sessionStorage.setItem('studio-ask', 'sidechat-v1')
-              } catch {
-                // With storage disabled this approval applies to one request only.
-              }
-              void send(active)
-            }}
-          />
-        )}
         {active?.phase === 'pending' && (
           <div className="sc-bubble sc-theirs sc-progress">
             <span role="status" aria-label="正在回答">
@@ -200,7 +151,7 @@ function Conversation({ person, name, replied, onBack }: Props) {
           ))}
         </div>
       )}
-      <div className="sc-entry" hidden={active?.phase === 'consent'}>
+      <div className="sc-entry">
         {turns.length > 0 && !locked && <QuickNotes open={notesOpen} toggle={() => setNotesOpen(!notesOpen)} />}
         <textarea
           rows={1}

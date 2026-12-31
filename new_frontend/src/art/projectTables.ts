@@ -1,15 +1,25 @@
-import { brush, oak, type Brush, type Tint } from './furniturePixels'
-import { astronomy, marine, botany } from './projectTablesNature'
-import { music, gallery, models } from './projectTablesStudio'
+import { brush, stained, oak, workshopWood, type Brush, type Tint } from './furniturePixels'
+import { projectsInProgress } from './workInProgress'
+import { astronomy, chemistry, construction } from './projectTablesNature'
+import { library, gallery, robotics } from './projectTablesStudio'
 
 const projects = [
   { paint: astronomy, cloth: { L: 'i', l: 'C', g: 'n', G: 'N' } },
-  { paint: marine, cloth: { L: 'I', l: 'i', g: 'c', G: 'C' } },
-  { paint: botany, cloth: {} },
-  { paint: music, cloth: { L: 'H', l: 'R', g: 'r', G: 'u' } },
+  { paint: chemistry, cloth: { L: 'I', l: 'i', g: 'c', G: 'C' } },
+  { paint: construction, cloth: {} },
+  { paint: library, cloth: { L: 'H', l: 'R', g: 'r', G: 'u' } },
   { paint: gallery, cloth: { L: 'W', l: 'P', g: 'p', G: 'e' } },
-  { paint: models, cloth: { L: 'Y', l: 'y', g: 'a', G: 'A' } },
+  { paint: robotics, cloth: { L: 'Y', l: 'y', g: 'a', G: 'A' } },
 ] as const
+
+const palette: Tint[] = [
+  { i: 'L', I: 'P', c: 'l', C: 'g' },
+  { l: 'Y', g: 'y', j: 'r' },
+  { r: 's', u: 'N' },
+  { P: 'H', W: 'P' },
+  { l: 'R', g: 'r' },
+  { y: 'c', Y: 'i', a: 'C' },
+]
 
 // 以桌脚为基准。窄桌的前缘低一格，缩短桌腿中段，保留脚座和顶端雕花。
 function frame(pen: Brush, w: number, edge: number, depth: number) {
@@ -72,7 +82,13 @@ export function drawProjectTable(
   try {
     ctx.translate(-w / 2, 0)
     const pen = brush(ctx)
-    frame(pen, w, edge, compact ? 9 : 10)
+    const material = workshopWood(pen, style)
+    frame(material, w, edge, compact ? 9 : 10)
+    if (style === 5 || style === 2) {
+      pen.box(style === 5 ? 'n' : 'b', 3, edge + 3, w - 6, 4)
+      for (let i = 4; i < w - 5; i += 5)
+        pen.sprite(i, edge + 3, style === 5 ? ['..yy.', '.yy..', 'yy...'] : ['HhH..', 'obb..', 'bmb..'])
+    }
     runner(pen, side + 1, edge, cloth)
     if (!compact)
       pen.sprite(alternate ? 16 : 22, -20, [
@@ -84,8 +100,10 @@ export function drawProjectTable(
         '.~~~~~~...',
       ])
     // 时间以秒计，静态画面用 -1 区别于动画起始帧。
-    const phase = active ? Math.floor(time * 4) % 6 : -1
-    paint(pen, main, side, edge - 4, alternate, phase)
+    const phase = active ? (Math.floor(time * 4) + variant * 5) % 6 : -1
+    const top = variant % 4 < 2 ? pen : stained(pen, palette[style])
+    if (variant % 3 === 2) projectsInProgress[style](top, main, side, edge - 4, phase)
+    else paint(top, main, side, edge - 4, alternate, phase)
   } finally {
     ctx.restore()
   }

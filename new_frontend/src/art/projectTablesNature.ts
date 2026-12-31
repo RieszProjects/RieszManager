@@ -1,14 +1,7 @@
 import type { Brush } from './furniturePixels'
 
 // 铜制望远镜、圆形星图共用一颗带光环的行星模型。
-export function astronomy(
-  { sprite }: Brush,
-  x: number,
-  side: number,
-  y: number,
-  chart: boolean,
-  phase: number,
-) {
+export function astronomy({ sprite }: Brush, x: number, side: number, y: number, chart: boolean, phase: number) {
   if (chart) {
     sprite(x, y - 18, [
       '........aYa........',
@@ -65,6 +58,17 @@ export function astronomy(
     '..aYYYYya...',
     '..AAAAAAA~~.',
   ])
+  if (phase >= 0) {
+    const orbit = [
+      [-6, 2],
+      [-4, -2],
+      [2, -3],
+      [6, 0],
+      [5, 3],
+      [-1, 4],
+    ][phase]
+    sprite(x + 8 + orbit[0], y - 13 + orbit[1], ['.y.', 'yWy', '.y.'])
+  }
   if (phase >= 0)
     sprite(
       side + 3,
@@ -73,127 +77,130 @@ export function astronomy(
     )
 }
 
-// 贝壳的螺旋和瓶中水草分别占据两款的视觉中心。
-export function marine({ sprite }: Brush, x: number, side: number, y: number, kelp: boolean, phase: number) {
-  if (kelp) {
-    sprite(x + 2, y - 18, [
-      '.....mbbbm.....',
-      '.....ohhob.....',
-      '....cIIIIcC....',
-      '.....cIIiC.....',
-      '....cIIWiic....',
-      '...cIWIIiiic...',
-      '..cIWiiiiiiiC..',
-      '.cIWiifiiificC.',
-      '.cIifiiLficgcC.',
-      '.cIilLicgificC.',
-      '.cIifgiiflgicC.',
-      '.cIiiiglgjiccC.',
-      '.cIiWigjgiccCC.',
-      '.ciiiiijfRrcCC.',
-      '.cWpHHpjprpPiC.',
-      '..cIiiiiiccCC..',
-      '...CCCCCCCCC~~.',
-      '....~~~~~~~~~~.',
-    ])
-    sprite(side, y - 7, [
-      '...rr.rr....',
-      '.rRWWrWHr...',
-      'rPWRHWHRPr..',
-      'rRWHRWRHRr..',
-      '.rRRHYRRr...',
-      '..urRHRu....',
-      '...rPPu~~...',
-      '..~~~~~~~...',
-    ])
-  } else {
-    sprite(x, y - 14, [
-      '......rrrrrr.......',
-      '....rrWWWPHHrr.....',
-      '...rWRPPPHHRRHr....',
-      '..rWWPRrrrrRHHHr...',
-      '.rWPRrrWWPHrrRHr...',
-      '.rWPrWWrrrPHuRPHr..',
-      '.rPRrPHrHRrHuHPPr..',
-      '.rHPrRHRrrrPrHPRr..',
-      '..rRPrRRHHPrRPHr...',
-      '..rHRPrrrrrRPPrrru.',
-      '...rRHHPPPPHHRruUu.',
-      '....urrRRRHHHRruu..',
-      '......uurrRRrruu~~.',
-      '......~~~~~~~~~~~..',
-    ])
-    sprite(side + 2, y - 11, [
-      '..ohb...',
-      '..bbb...',
-      '.cIIic..',
-      '..IiC...',
-      '..IiC...',
-      '.cIIiC..',
-      'cIiiicC.',
-      'cIffffC.',
-      'cIillfC.',
-      'ciiffjC.',
-      '.CCCCCC~',
-      '..~~~~~~',
-    ])
-  }
-  if (phase >= 0) sprite(side + 4 + (phase % 2), y - (kelp ? 10 : 14) - phase, ['.I.', 'IiC', '.c.'])
-}
-
-export function botany({ sprite }: Brush, x: number, side: number, y: number, bloom: boolean, phase: number) {
-  if (bloom) {
-    sprite(x, y - 18, [
-      '.......cicc........',
-      '.....ciIIcIic......',
-      '...cicIWiiiIcc.....',
-      '..ciIicciWIiciic...',
-      '..iWIicIicciIWIc...',
-      '..ciiicWIiiiciiC...',
-      '...cCIciiIccicC....',
-      'Lg..CicciWicCC..gl.',
-      'gLlggCCcccCC.glLlG.',
-      '.gLLlgGgGG.glLlgG..',
-      '..GgllggGGlgggG....',
-      '....GGggGGGG.......',
-    ])
-  } else {
-    sprite(x, y - 18, [
-      '........ggG........',
-      '...gg..gLLgG.......',
-      '..gLlg.gLlgG.ggG...',
-      '..glLlgGglgGgllgG..',
-      '...glLlgggGglLlgG..',
-      '....ggLlgGglLlgG...',
-      '.gggg.GglGgggGG....',
-      'gLLllggGgGggglllgG.',
-      '.gllLLlgGGgllLLgG..',
-      '..GgggggGGggggG....',
-      '....glLgGglLg......',
-      '...GlggGGGgglG.....',
-    ])
-  }
-  sprite(x + 3, y - 6, [
-    'rRHHHHHHRRru',
-    'uRRRRRRRrrru',
-    '.urrrrrrrru.',
-    '.rRRYyyrrru.',
-    '..rRRRrrru~~',
-    '..uuuuuuu~~.',
-  ])
-  sprite(side, y - 8, [
-    '......CCC...',
-    '.....cI.ic..',
-    'ic...c...C..',
-    'CiC.cIIiiiC.',
-    '.CiCiiccicCC',
-    '..cIiccCcc.c',
-    '...ciccCcCCC',
-    '...CcccccC~~',
-    '....CCCCC~~.',
+// 蒸馏瓶、试剂架。液面和气泡分开画，待机时玻璃反光仍可辨认。
+export function chemistry(
+  { sprite, box }: Brush,
+  x: number,
+  side: number,
+  y: number,
+  retort: boolean,
+  phase: number,
+) {
+  const liquid = retort ? ({ l: 'R', g: 'r', j: 'u', L: 'H' } as const) : undefined
+  sprite(
+    x,
+    y - 19,
+    [
+      '....nSSn...........',
+      '....sIis...........',
+      '....sIis..nnnnnn...',
+      '....sIis.nsSSSSsn..',
+      '....sIis.nSnnnnSn..',
+      '....sIisnsn...nSn..',
+      '...sIWiinS....nSn..',
+      '..sIWIiiis....nSn..',
+      '.sIWIiiIiis...nSn..',
+      '.sWIILLLLis...nSn..',
+      'sIILLLLLLlgs..nSn..',
+      'sWIlgllgllgs..nSn..',
+      'sIllgLgggljs..nSn..',
+      'sILLllgggjjs..nSn..',
+      '.nllgggjjjs...nSn..',
+      '..nnnnnnnn....nSn..',
+      '..nryYyrnn....nSn..',
+      '.nSayyyASnnnnnnSsn.',
+      '.NNNNNNNNNNNNNNNNN~',
+    ],
+    liquid,
+  )
+  sprite(side, y - 12, [
+    '.mm..m..mm..',
+    '.YY..r..YY..',
+    '.II..I..Ii..',
+    '.Si..i..iS..',
+    '.Ic..i..ci..',
+    '.YY..R..ll..',
+    'mhhhhhhhhhhm',
+    'mYybbrrbllbm',
+    'mYybburbggbm',
+    'mYabbuubjjbm',
+    'mhhhooooooom',
+    'mmmmmmmmmmmm',
   ])
   if (phase >= 0) {
-    const wings = phase % 2 ? ['y...y', 'YYmYY', '.rmr.'] : ['.y.y.', '.YmY.', '..r..']
-    sprite(side + phase, y - 15 + Math.abs(phase - 3), wings)
+    const b = phase % 3
+    sprite(x + 5 + b, y - 19 - phase, ['.I.', 'I.i', '.c.'])
+    box('W', x + 4 + (phase % 4), y - 6 - b)
+    box('Y', x + 4, y - 3, 1 + (phase % 3))
   }
+}
+
+// 半成品模型与可旋转的微型吊杆共用一卷蓝图。
+export function construction(
+  { sprite, box }: Brush,
+  x: number,
+  side: number,
+  y: number,
+  crane: boolean,
+  phase: number,
+) {
+  if (crane) {
+    sprite(x, y - 19, [
+      '.....aa............',
+      '....ayyA...........',
+      '...ayayaAA.........',
+      '..ayyyyyyyaaaa.....',
+      'ayYYYYYYYYYYYYYYya.',
+      'ayaaaayaaayaayaaAA.',
+      'AAAAaYYaAAAAAAAAA..',
+      '....aaya...........',
+      '...aaaaaaa.........',
+      '...aYIIiya.........',
+      '...aYicyya.........',
+      '...AaaaaaA.........',
+      '....ayaa...........',
+      '....aaya...........',
+      '....ayaa...........',
+      '....aaya...........',
+      '..aYYYYyya.........',
+      '.annnnnnnna........',
+      '.NNNNNNNNNN~~~~....',
+    ])
+    const drop = phase < 0 ? 4 : 4 + Math.abs(phase - 3)
+    box('n', x + 15, y - 12, 1, drop)
+    sprite(x + 12, y - 12 + drop, ['...n...', '..n.n..', 'mmmmmmm', 'hHooobh', 'hybooom', 'mmmmmmm'])
+  } else {
+    sprite(x, y - 17, [
+      '............mmm....',
+      '........u...ohm....',
+      '.......uRu..obm....',
+      '......uRHRu.omm....',
+      '.....uRHRRruuum....',
+      '....uRHRrrRrrrru...',
+      '...uRHRWPPruuurru..',
+      '..uRHRWmYmprrrrrru.',
+      '.uRHRWPYmYprrrrrru.',
+      'urruPPPPPPPuuuuuuuu',
+      '..mWhhhhhhhoooobm..',
+      '..mWCCChmmmoCCCbm..',
+      '..mWiIChglgoiICbm..',
+      '..mWCCChgGyocCCbm..',
+      '..mWHHHhggghhhhom..',
+      '.mbbbbbbbbbbbbbbbm.',
+      '.mmmmmmmmmmmmmmmmm~',
+    ])
+    if (phase >= 0) box('Y', x + 12, y - 5, 2, 1 + (phase % 2))
+  }
+  sprite(side, y - 9, [
+    'ncccccccccn.',
+    'sIIIIIIIIcc.',
+    'sciccIIciCc.',
+    'sciciicciCc.',
+    'sciccccIiCc.',
+    'scIIiiIIiCc.',
+    'scccccCcccC.',
+    'PIIIIIIIIWWs',
+    'pSSSSSSSSSSs',
+  ])
+  if (phase >= 0) box('Y', side + 2 + phase, y - 5)
 }

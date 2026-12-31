@@ -49,7 +49,8 @@ export function Keepsakes({ stamps, home, badge, sound, toggle, logout }: Journa
           <Music2/>音效<i/>
         </button>
         <dl className="jn-keys">
-          <dt>移动</dt><dd>方向键 / WASD，Shift 小跑</dd>
+          <dt>移动</dt><dd>方向键 / WASD，Shift 加速</dd>
+          <dt>视野</dt><dd>滚轮缩放，0 复原</dd>
           <dt>互动</dt><dd>E / 空格</dd>
           <dt>手帐</dt><dd>M / Tab</dd>
           <dt>园区总图</dt><dd>G</dd>

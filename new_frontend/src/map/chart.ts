@@ -1,5 +1,7 @@
+import { estate, pavilion } from './houses'
+import { bank } from '../world/courtyard'
 import { basin, shopfront, tree } from './symbols'
-import { decor } from '../art/decor'
+import { workshopDecor } from '../art/decor'
 import { noise } from '../art/interiorFloor'
 import { pixels, type Plot } from '../art/gardenPixels'
 import type { Point } from '../world/geometry'
@@ -7,7 +9,13 @@ import type { Scene } from '../world/plan'
 
 // Both maps use the actual plan. Round the two edges, not the width:
 // adjacent rooms must still share a wall on a small drawing.
-export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point, scale: number) {
+export function drawChart(
+  canvas: HTMLCanvasElement,
+  scene: Scene,
+  origin: Point,
+  scale: number,
+  overview = false,
+) {
   const c = canvas.getContext('2d')!
   const { width, height } = canvas
   const p = pixels(c, false)
@@ -18,7 +26,7 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
   }
   const { campus, level, shop } = scene
   const detailed = scale > 0.115
-  p('#eee4be', 0, 0, width, height)
+  if (!overview) p('#eee4be', 0, 0, width, height)
   const { left, right, north, south } = campus
   if (level === 1) {
     box('#81926a', left, north, right - left, south - north)
@@ -59,6 +67,30 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
         }
       }
     }
+    for (const pool of scene.pools) {
+      for (let dy = -pool.depth; dy < pool.depth; dy += 4) {
+        const [l, r] = bank(pool, dy)
+        box('#6a9276', l - 5, pool.y + dy, r - l + 10, 4)
+        box('#66b4b0', l, pool.y + dy, r - l, 4)
+        if (dy % 12 === 0) box('#ade0be', l + 4, pool.y + dy, 6, 2)
+      }
+      if (overview) {
+        for (let i = 0; i < 7; i++) {
+          const dy = Math.round((noise(i, pool.x) - 0.5) * pool.depth * 1.5)
+          const [l, r] = bank(pool, dy)
+          const x = X(i % 2 ? l + 12 : r - 12),
+            y = Y(pool.y + dy)
+          p('#4f925c', x - 2, y, 5, 2)
+          p('#b0c966', x - 1, y - 1, 3, 2)
+          if (i % 3 === 0) p('#fdb1a1', x, y - 2, 2, 2)
+        }
+      }
+      if (pool.bridge) {
+        box('#835136', pool.x - 18, pool.y - pool.depth - 6, 36, 2 * pool.depth + 12)
+        box('#efbb77', pool.x - 13, pool.y - pool.depth - 6, 26, 2 * pool.depth + 12)
+      }
+    }
+    if (scene.court.y < 200) box('#fce5b6', scene.court.x - 288, scene.court.y - 18, 576, 29)
     box('#a0734e', shop.x - 144, shop.y, 288, 176)
     box('#ffe4af', shop.x - 134, shop.y + 10, 268, 156)
     for (let i = 0; i < 7; i++) box(i % 2 ? '#fff6cd' : '#b55e3f', shop.x - 56 + i * 16, shop.y - 10, 16, 32)
@@ -70,14 +102,10 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
       X(x + 292) < 0 ||
       X(x - 292) > width ||
       Y(y + bottom + 72) < 0 ||
-      Y(y + Math.min(west, east) - 12) > height
+      Y(y + Math.min(west, east, top) - 12) > height
     )
       continue
-    const { runner, carpet } = decor(wing.seed, level)
-    for (const u of [-288, 48]) {
-      if (level === 1) box('#75542c52', x + u + 8, y + 102, 240, bottom - 88)
-    }
-
+    const { runner, carpet } = workshopDecor(wing.seed, level, wing.theme)
     box('#ebcd9c', x - 288, y + west, 136, -west)
     box('#f1dcb3', x + 152, y + east, 136, -east)
     box('#fff2cd', x - 152, y + top, 304, -top)
@@ -98,10 +126,11 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
       box('#fff1c4', x - 20, y + 90, 40, bottom - 22)
       box('#f7ddb2', x - 288, y, 576, 96)
       box(carpet.f, x - 257, y + 21, 514, 34)
-      box('#eed3a3', x - 288, y + 96, 240, bottom - 96)
-      box('#f8dfb7', x + 48, y + 96, 240, bottom - 96)
-      box(carpet.s, x + 60, y + 134, 216, bottom - 158)
-      box(runner.s, x - 273, y + 235, 210, 158)
+      for (const bay of wing.bays) {
+        box('#75542c52', bay.x - 112, y + 104, 240, bay.bottom - 90)
+        box('#f8dfb7', bay.x - 120, y + 96, 240, bay.bottom - 96)
+        box(bay.kind === 'tea' ? carpet.s : runner.s, bay.x - 100, y + 127, 200, bay.bottom - 164)
+      }
     }
   }
   for (const wall of scene.walls) box('#74573e', wall.x, wall.y, wall.w, wall.h)
@@ -128,10 +157,14 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
         }
         break
       }
+      case 'bamboo':
       case 'tree':
       case 'bush':
       case 'plant': {
         if (detailed && a.kind === 'tree') {
+          if (overview) {
+            for (const sign of [-1, 1]) tree(p, x + sign * 7, y + Math.round(noise(x, y) * 6), sign < 0 ? 1 : 2)
+          }
           tree(p, x, y, a.variant % 5 === 1 ? 2 : a.variant % 2)
           continue
         }
@@ -159,7 +192,23 @@ export function drawChart(canvas: HTMLCanvasElement, scene: Scene, origin: Point
       }
     }
   }
-  if (detailed && level === 1) shopfront(p, X(shop.x), Y(shop.y + 23))
+  if (overview) {
+    for (const wing of scene.wings) {
+      const { x, y } = wing
+      estate(p, wing, X(x), Y(y - 4), scale)
+      for (const b of wing.bays)
+        pavilion(
+          p,
+          X(b.x),
+          Y(y + 108),
+          Math.round(241 * scale),
+          Math.round((b.bottom - 104) * scale),
+          b.kind === 'tea',
+        )
+    }
+    pavilion(p, X(shop.x), Y(shop.y), Math.round(288 * scale), Math.round(176 * scale), false)
+  }
+  if (detailed && level === 1) shopfront(p, X(shop.x), Y(shop.y + (overview ? 144 : 23)))
 }
 
 export function cityBounds(scene: Scene) {

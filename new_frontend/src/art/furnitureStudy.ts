@@ -1,5 +1,6 @@
+import { samples } from './archiveShelf'
 import { globe, photo, succulent } from './furnitureDesktop'
-import { drawer, oak, stained, type Brush, type Painter } from './furniturePixels'
+import { drawer, oak, stained, workshopWood, type Brush, type Painter } from './furniturePixels'
 
 function spines({ sprite }: Brush, x: number, base: number, blue = false) {
   sprite(
@@ -59,46 +60,56 @@ function bin({ sprite }: Brush, x: number, base: number) {
   ])
 }
 
-const stacks: ((pen: Brush) => void)[] = [
-  (pen) => {
+function upperShelf(pen: Brush, style: number) {
+  if (style === 0) {
     spines(pen, 6, 18)
     volumes(pen, 27, 18)
-    files(pen, 7, 31, 4)
-    bin(pen, 24, 31)
-    bin(pen, 33, 31)
-  },
-  (pen) => {
+  } else if (style === 1) {
     globe(pen, 8, 8)
     spines(pen, 21, 18, true)
-    volumes(pen, 6, 31)
-    files(pen, 22, 31, 5)
-  },
-  (pen) => {
+  } else if (style === 2) {
     bin(pen, 7, 18)
     files(pen, 17, 18, 3)
     succulent(pen, 31, 9)
-    spines(pen, 6, 31, true)
-    volumes(pen, 27, 31)
-  },
-  (pen) => {
+  } else if (style === 3) {
     volumes(pen, 6, 18)
     photo(pen, 21, 11)
     files(pen, 33, 18, 2)
-    bin(pen, 7, 31)
-    spines(pen, 19, 31)
-  },
-  (pen) => {
+  } else {
     files(pen, 7, 18, 4)
     bin(pen, 24, 18)
     bin(pen, 33, 18)
+  }
+}
+
+function lowerShelf(pen: Brush, style: number) {
+  if (style === 0) {
+    files(pen, 7, 31, 4)
+    bin(pen, 24, 31)
+    bin(pen, 33, 31)
+  } else if (style === 1) {
+    volumes(pen, 6, 31)
+    files(pen, 22, 31, 5)
+  } else if (style === 2) {
+    spines(pen, 6, 31, true)
+    volumes(pen, 27, 31)
+  } else if (style === 3) {
+    bin(pen, 7, 31)
+    spines(pen, 19, 31)
+  } else {
     succulent(pen, 8, 22)
     spines(pen, 20, 31)
-  },
-]
+  }
+}
 
-export const bookcase: Painter = (pen, v) => {
-  const style = v % stacks.length
-  const wood = style % 2 ? stained(pen, { H: 'h', h: 'o', o: 'b', b: 'm', m: 'd', d: 'D' }) : pen
+export const bookcase: Painter = (pen, v, _t, _active, trade) => {
+  const style = v % 5
+  const wood =
+    trade !== undefined
+      ? workshopWood(pen, trade)
+      : style % 2
+        ? stained(pen, { H: 'h', h: 'o', o: 'b', b: 'm', m: 'd', d: 'D' })
+        : pen
   const { box, sprite } = wood
   box('d', 2, 5, 44, 39)
   for (const x of [2, 42]) {
@@ -123,7 +134,9 @@ export const bookcase: Painter = (pen, v) => {
     sprite(38, 6, ['bohhhm', '.mbbom', '..mbbm', '...mbm'])
     sprite(19, 2, ['.aYYYYYYa.', 'ayPPPPPPya', '.AaaaaaaA.'])
   }
-  stacks[style](pen)
+  if (trade !== undefined && style % 2 === 0) samples(pen, trade, v)
+  else upperShelf(pen, style)
+  lowerShelf(pen, style)
   const width = style % 2 ? 18 : 12
   for (let x = 6; x < 42; x += width) {
     drawer(wood, x, 34, width, 7)

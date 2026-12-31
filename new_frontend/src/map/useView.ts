@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type MouseEvent } from 'react'
+import { wheelSteps } from '../world/zoom'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent, type MouseEvent } from 'react'
 import { distance, type Point } from '../world/geometry'
 import type { Plan } from '../world/plan'
 import { cityBounds } from './chart'
@@ -111,6 +112,20 @@ export function useView(plan: Plan) {
     onPointerLeave: end,
     onClickCapture,
   }
-  const numbered = scale > 0 && scale * 532 < (plan.wings.length > 8 ? 78 : 46)
-  return { ref, gestures, scale, bounds, zoom, limit, change, numbered }
+  // Native wheel events may arrive several times before React paints.
+  // Keep the trackpad accumulator mounted and apply each notch in order.
+  const wheelZoom = useEffectEvent((step: number, e: WheelEvent) => {
+    if (!scale) return
+    const point = { x: e.clientX, y: e.clientY }
+    const screen = midpoint(point, point)
+    focus.current = { screen, world: toWorld(screen) }
+    setZoom((z) => Math.max(1, Math.min(limit, z * 1.35 ** step)))
+  })
+  useLayoutEffect(() => {
+    const el = ref.current!
+    const wheel = wheelSteps(wheelZoom)
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [])
+  return { ref, gestures, scale, bounds, zoom, limit, change }
 }

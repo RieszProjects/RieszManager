@@ -7,7 +7,7 @@ import type { Person } from '../src/data'
 import { gait } from '../src/art/humanLegs'
 
 const still = { x: 0, y: 0 }
-const projects = ['春', '夏', '秋'].map((id) => ({ id, name: id, path: id }))
+const projects = ['春', '秋', '夏'].map((id) => ({ id, name: id, path: id }))
 const employee = (id: number): Person => ({
   id: String(id),
   project: '春',
@@ -28,7 +28,7 @@ function run(game: Play, frames: number) {
   for (let i = 0; i < frames; i++) {
     const before = { x: game.hero.x, y: game.hero.y }
     game.tick(1 / 60, false, still)
-    assert.ok(distance(before, game.hero) <= (game.keys.size ? 2 : 3))
+    assert.ok(distance(before, game.hero) <= (game.keys.size ? 175 / 60 + 1e-6 : 3))
     assert.ok(game.plan.floor.clear(before, game.hero), JSON.stringify([before, game.hero]))
     assert.ok(game.plan.floor.free(game.hero))
   }
@@ -39,9 +39,9 @@ test('keyboard alone crosses thresholds into every room, retraces and reaches an
   function walkTo(key: string, goal: number, area: Area) {
     const axis = key === 'a' || key === 'd' ? 'x' : 'y'
     g.keys.add(key)
-    for (let i = 0; i < 600 && Math.abs(g.hero[axis] - goal) > 1; i++) run(g, 1)
+    for (let i = 0; i < 600 && Math.abs(g.hero[axis] - goal) > 1.5; i++) run(g, 1)
     g.keys.clear()
-    assert.ok(Math.abs(g.hero[axis] - goal) <= 1, `${axis}=${g.hero[axis]}, expected ${goal}`)
+    assert.ok(Math.abs(g.hero[axis] - goal) <= 1.5, `${axis}=${g.hero[axis]}, expected ${goal}`)
     assert.equal(place(g), area)
   }
   walkTo('s', 40, 'hall')
@@ -51,18 +51,19 @@ test('keyboard alone crosses thresholds into every room, retraces and reaches an
   walkTo('d', 224, 'hall')
   walkTo('w', -24, 'study')
   walkTo('s', 40, 'hall')
-  walkTo('a', 168, 'hall')
+  const { tea, lobby } = g.plan.wings[0].rooms
+  walkTo('a', tea.x, 'hall')
   walkTo('s', 116, 'tea')
   walkTo('w', 40, 'hall')
-  walkTo('a', -168, 'hall')
+  walkTo('d', lobby.x, 'hall')
   walkTo('s', 116, 'lobby')
   walkTo('w', 40, 'hall')
-  walkTo('d', 0, 'hall')
+  walkTo('a', 0, 'hall')
   walkTo('s', 360, 'garden')
   walkTo('w', 40, 'hall')
   walkTo('d', 576, 'hall')
   walkTo('w', -68, 'work')
-  assert.equal(wingAt(g.plan, g.hero).project.id, '夏')
+  assert.equal(wingAt(g.plan, g.hero).project.id, '秋')
 })
 test('every work and break position reachable, including extended rows', () => {
   for (const count of [1, 8, 25, 50]) {
@@ -177,8 +178,9 @@ test('seated colleagues reserve their side of the sofa, including on the way bac
   const g = new Play(() => {})
   const seated = [employee(1), employee(3)]
   g.sync(projects, seated.slice(0, 1))
-  const sofa = g.plan.items.find((p) => p.kind === 'sofa' && p.x > 0)!
   const colleague = g.life.staff.get('1')!
+  const sofa = g.plan.items.find((p) => p.kind === 'sofa' && p.x === colleague.x + 8 && p.y === colleague.y - 3)!
+  assert(sofa)
   g.point({ x: sofa.x + 18, y: sofa.y - 12 })
   run(g, 330)
   assert.equal(g.hero.pose, 'sit')
@@ -201,7 +203,7 @@ test('directory trips clear occupied sofas and take the corridor between project
     })
     g.sync(
       projects,
-      [employee(1), employee(3)].map((p) => ({ ...p, project: '夏' })),
+      [employee(1), employee(3)].map((p) => ({ ...p, project: '秋' })),
     )
     g.go(id)
     for (let i = 0; i < 360 && !picked; i++) {

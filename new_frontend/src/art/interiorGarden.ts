@@ -1,6 +1,7 @@
+import { pond } from './waterGarden'
 import type { Rect } from '../world/geometry'
 import type { Scene, Wing } from '../world/plan'
-import { avenue, approach, crossing, steppingStones, terrace } from './courtyardStone'
+import { avenue, approach, crossing, courtyardWalk, steppingStones, terrace } from './courtyardStone'
 import { boundary } from './courtyardFence'
 import { tuft } from './gardenPlants'
 import { noise } from './interiorFloor'
@@ -33,11 +34,7 @@ export function meadow(p: Plot, view: Rect, wings: Wing[], pathY: number) {
       // 跨室内外的地块，跳过会被木地板整簇覆盖的草叶。
       if (
         wings.some(
-          (a) =>
-            Math.abs(x - a.x) <= 254 &&
-            y >= a.y + a.top + 16 &&
-            y <= a.y + a.bottom - 16 &&
-            (y <= a.y + 80 || Math.abs(x - a.x) >= 82),
+          (a) => Math.abs(x - a.x) <= 254 && y >= a.y + Math.max(a.top, a.west, a.east) + 16 && y <= a.y + 80,
         )
       )
         continue
@@ -54,7 +51,7 @@ export function meadow(p: Plot, view: Rect, wings: Wing[], pathY: number) {
       }
       // 零散花簇只生在开阔草地，避开路沿、台阶和沿墙种植区。
       if (sunny || noise(y, x) >= 0.24 || Math.abs(y - pathY) < 36) continue
-      if (wings.some((a) => Math.abs(x - a.x) < 280 && y >= a.y + 96 && y <= a.y + a.bottom + 36)) continue
+      if (wings.some((a) => Math.abs(x - a.x) < 45 && y >= a.y + 96 && y <= a.y + a.bottom + 36)) continue
       flowers(p, x, y, Math.floor(16 * noise(x, j)))
     }
   }
@@ -144,10 +141,21 @@ export function landscape(p: Plot, plan: Scene, view: Rect) {
       const local: Plot = (ink, u, v, w, h) => p(ink, u, v + wing.y, w, h)
       const box = { ...view, y: view.y - wing.y }
       verge(local, wing, box)
-      approach(local, wing.x, wing.bottom, box)
+      approach(local, wing.x, row.path - row.y - 64, box)
       crossing(p, wing.x, row.path)
     }
   }
+  for (const pool of plan.pools) {
+    if (
+      pool.x + pool.width + 28 < view.x ||
+      pool.x - pool.width - 28 > r ||
+      pool.y + pool.depth + 20 < view.y ||
+      pool.y - pool.depth - 25 > b
+    )
+      continue
+    pond(p, pool)
+  }
+  if (y < 200 && b >= y - 28 && view.y <= y + 38) courtyardWalk(p, x, y, view)
   if (x + 30 >= view.x && x - 30 <= r && !wings.some((w) => w.x === x && w.y === 0)) crossing(p, x, y)
   if (b >= y + 16 && view.y <= y + 156 && x + 120 >= view.x && x - 120 <= r) {
     terrace(p, plan.court)

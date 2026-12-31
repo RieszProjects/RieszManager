@@ -1,69 +1,7 @@
-import type { Brush } from './furniturePixels'
-
-// 黑胶唱片斜插在封套里，另一款是提梁收音机。两边共用一册摊开的乐谱。
-export function music({ sprite }: Brush, x: number, side: number, y: number, radio: boolean, phase: number) {
-  if (radio) {
-    sprite(x, y - 15, [
-      '.....mmmmmmmm......',
-      '....mhhoooooom.....',
-      '....bm......bm.....',
-      '.ummmmmmmmmmmmmmmu.',
-      'uRHHHHHHHHHHHHRRrru',
-      'uRrrrrrrrrrrrrrrruu',
-      'uRmYYYYYYYmmPPppuru',
-      'uRmpppYpppmPpbtptru',
-      'uRmmmmmmmmmmpttpuru',
-      'uRrPPPPPPPrurrrruru',
-      'uRrbbbbbbbrYymYymru',
-      'uRrhhhhhhhrAAmAAmru',
-      'urrrrrrrrrrrrrrrruu',
-      '.uuuuuuuuuuuuuuuuu.',
-      '..mm~~~~~~~~~~~mm~~',
-    ])
-  } else {
-    sprite(x, y - 17, [
-      '.......NNNNN.......',
-      '.....NNnnsnnNN.....',
-      '....NNnnsnNNnnN....',
-      '...NnnnsnNNNNnnN...',
-      '...NnnsNNrrrNNnN...',
-      '..NnnsNNrRRYrNNnN..',
-      '..NnnNNNrRWRrNNnN..',
-      '..NnNNNNrRRrrNnnN..',
-      '...NnnNNNrrrNnsN...',
-      '..jILgNNNNNNnsnjj..',
-      '..jIIIlgNNNnsjjfj..',
-      '..jiLLLLlfjjffffj..',
-      '..jilllYyyYfffffj..',
-      '..jlllllyyffffjjj..',
-      '..jlllfffffjjjjjj..',
-      '..jjjjjjjjjjjjjjj..',
-      '...~~~~~~~~~~~~~~~.',
-    ])
-  }
-  sprite(side, y - 7, [
-    '.WWWW..WWW..',
-    'WWPPPWPWPPPt',
-    'WPssPpPsssPt',
-    'WPnPPpPPnPPt',
-    'WnnPPpPnnPPt',
-    'WPPPPpPPPPpt',
-    'ppppptpppppt',
-    'uuuuuuuuuuu~',
-  ])
-  if (phase >= 0)
-    sprite(side + 3 + (phase % 2), y - 12 - phase, ['..NN.', '..NYN', '..N..', 'nNN..', 'NNn..'])
-}
+import type { Brush, Tint } from './furniturePixels'
 
 // 画架上的湖景和石膏兔分别搭配笔筒、调色盘。
-export function gallery(
-  { sprite }: Brush,
-  x: number,
-  side: number,
-  y: number,
-  plaster: boolean,
-  phase: number,
-) {
+export function gallery({ sprite }: Brush, x: number, side: number, y: number, plaster: boolean, phase: number) {
   if (plaster) {
     sprite(x + 1, y - 19, [
       '....ee.....ee....',
@@ -134,78 +72,145 @@ export function gallery(
     ])
   }
   if (phase >= 0) {
-    const mark = ['.r.r.', 'rRrRr', 'rrrrr', '.rrr.', '..r..']
-    sprite(side + 3, y - (plaster ? 12 : 17) - Math.floor(phase / 3), mark)
+    if (!plaster) {
+      const marks = ['.r.r.', 'rrrRr', 'rYRrr', 'rr.Rr']
+      sprite(x + 4, y - 12, marks.slice(0, 1 + Math.floor((phase * 2) / 3)))
+    }
+    sprite(side + 3 + (phase % 3), y - (plaster ? 10 : 14), ['...m.', '..m..', '.y...', 'r....'])
   }
 }
-
-// 模型车站与木制双翼机都留着未装配的轮组。
-export function models(
+export function library(
   { sprite, box }: Brush,
   x: number,
   side: number,
   y: number,
-  plane: boolean,
+  codex: boolean,
   phase: number,
 ) {
-  if (plane) {
-    sprite(x, y - 15, [
-      '....uuuuuuuuuu.....',
-      '...rRHHHHHHHRRu....',
-      '..urRRRRRRRRrru....',
-      '...uuuuuuuuuuu.....',
-      '......m.....m......',
-      '.uu...m..Nscm......',
-      '.Rru..m..NICm......',
-      '.RRruuuuuNNNuu.....',
-      'urRRHHHHHHHRRr.....',
-      '.uurRRRYRrrrru.....',
-      '...uurrrrrrrru.....',
-      '....uRHHHHRRru.....',
-      '....uuuuuuuuu......',
-      '.....nSn...nSn.....',
-      '.....NNN~~~NNN~~...',
-    ])
-    const blade = phase < 0 ? 0 : phase % 3
-    sprite(
-      x + 14,
-      y - 10,
-      [
-        ['...n.', '..ns.', '.y...', 'yYa..', '.y...', 'sn...', 'n....'],
-        ['.n...', '.s...', '.y...', 'yYa..', '.y...', '.s...', '.n...'],
-        ['n....', 'sn...', '.y...', 'yYa..', '.y...', '..ns.', '...n.'],
-      ][blade],
-    )
-  } else {
-    sprite(x, y - 17, [
-      '............mmm....',
-      '........u...ohm....',
-      '.......uRu..obm....',
-      '......uRHRu.omm....',
-      '.....uRHRRruuum....',
-      '....uRHRrrRrrrru...',
-      '...uRHRWPPruuurru..',
-      '..uRHRWmYmprrrrrru.',
-      '.uRHRWPYmYprrrrrru.',
-      'urruPPPPPPPuuuuuuuu',
-      '..mWhhhhhhhoooobm..',
-      '..mWCCChmmmoCCCbm..',
-      '..mWiIChglgoiICbm..',
-      '..mWCCChgGyocCCbm..',
-      '..mWHHHhggghhhhom..',
+  sprite(
+    x,
+    y - 15,
+    [
+      '...dddddd.dddddd...',
+      '.dmWWWWWpmpWWWWWmd.',
+      'dmWPWPPPWpWPPPPPWmd',
+      'umWPPPWPWpWPPtPPWmu',
+      'umWbtttPWpWttttpWmu',
+      'umWPHPtPWpWttPtPWmu',
+      'umWtttPPWpWttttPWmu',
+      'umWttttPWpWtPttPWmu',
+      'umWPPPPPWpWPPPPPWmu',
+      'umWPPPPpWpWpPPPPWmu',
+      'upptpppppmpptpppppu',
+      'urruuuururuuruuurru',
+      'mHHhhhhhhhhhhhhooom',
       '.mbbbbbbbbbbbbbbbm.',
-      '.mmmmmmmmmmmmmmmmm~',
+      '..mmd~~~~~r~~~dmm..',
+    ],
+    codex ? { u: 'k', r: 'j' } : undefined,
+  )
+  if (codex) {
+    sprite(side, y - 14, [
+      '......ttppp.',
+      '.....tWWWpt.',
+      '....tWWWPtt.',
+      '....WWPPtt..',
+      '...WWPPtt...',
+      '...WPtpt....',
+      '..tPtt......',
+      '..bb........',
+      '.bbbb.......',
+      '..nN........',
+      '.nsSsn......',
+      'nSNnNNn.....',
+      'nNNNNNn.....',
+      '.NNNNn~~....',
     ])
-    if (phase >= 0) box('Y', x + 12, y - 5, 2, 1 + (phase % 2))
+  } else {
+    for (let i = 0; i < 4; i++)
+      sprite(
+        side + (i % 2),
+        y - i * 3 - 3,
+        ['rrrrrrrrrrr', 'rWPPPPPPPPr', 'uuuuuuuuuuu'],
+        [{}, { r: 'g', u: 'G' }, { r: 'y', u: 'A' }, { r: 'n', u: 'N' }][i] as Tint,
+      )
   }
-  sprite(side, y - 7, [
-    '...bbb......',
-    '..bhYhb..NN.',
-    '..byayb.NsnN',
-    '.Nnbbb..NyNN',
-    'NsnN....~NN~',
-    'NyNN.hhhoom.',
-    '.NN~~bbbmm~~',
-    '..~~~~~~~~..',
+  if (phase >= 0) {
+    if (phase < 4) {
+      const left = x + 15 - phase * 4
+      const width = [2, 4, 3, 7][phase]
+      box('p', left - 1, y - 15, width + 1, 10)
+      box('W', left, y - 16, width, 10)
+      for (let v = 0; v < 3; v++) box('p', left, y - 14 + v * 2, width - 1)
+    } else sprite(x + 11, y - 9, ['.rr.', 'rYYr', 'rRrr', '.rr.'])
+  }
+}
+
+export function robotics(
+  { sprite, box }: Brush,
+  x: number,
+  side: number,
+  y: number,
+  round: boolean,
+  phase: number,
+) {
+  const tint = round ? ({ y: 'R', a: 'r', Y: 'H', A: 'u' } as const) : undefined
+  const move = phase < 0 ? 0 : [0, -1, -1, 0, 0, 0][phase]
+  sprite(
+    x,
+    y - 20 + move,
+    [
+      '.........r.........',
+      '........rYr........',
+      '.........n.........',
+      '....nnnnnnnnnnn....',
+      '...nSWWWWWWWWWsn...',
+      '..nIPPPPPPPPPPpsn..',
+      '.nnPPnnnnnnnnnppnn.',
+      'aySPnNNNNNNNNNnpSya',
+      'aySpnNNNNNNNNNnpSya',
+      'aaspnNNNNNNNNNnpsaa',
+      '..nsSnnnnnnnnnssn..',
+      '...nnSSSSSSSSSnn...',
+      '.....nnnnnnnnn.....',
+    ],
+    tint,
+  )
+  for (const u of [6, 11]) {
+    box(phase < 0 ? 's' : 'i', x + u, y - 13 + move, 2, phase === 3 ? 1 : 3)
+    if (phase >= 0) box('W', x + u, y - 13 + move)
+  }
+  sprite(
+    x + 1,
+    y - 8,
+    [
+      '..nnnnnnnnnnnnn..',
+      '.nSSnYYYYyyyanSn.',
+      'nSnnayyyyyaaanSSn',
+      'nsnnayNNNNNaanNsn',
+      'nnnnayyyyyyaannnn',
+      '.NNnnnnnnnnnnnNN.',
+      '...nssn...nssn...',
+      '..nnNNNn.nNNNNn..',
+    ],
+    tint,
+  )
+  sprite(side, y - 13, [
+    '.......nnn..',
+    '......nyayn.',
+    '.......nnn..',
+    '.......nSn..',
+    '.......nSn..',
+    '.......nSn..',
+    '......nyayn.',
+    '.......nnn..',
+    '.......nSn..',
+    '.......nsn..',
+    '.....nsSSsn.',
+    '....nssssssn',
+    '....nnnnnnnn',
   ])
+  const reach = phase < 0 ? 1 : Math.abs(3 - phase)
+  sprite(side + reach, y - 13, ['.nnnnnn.', 'nySSSSSn', '.nnnnnn.', '.nn.....', 'n..n....'])
+  if (phase === 2 || phase === 3) sprite(side, y - 9, ['Y..Y.', '..W..', '.Y.Y.'])
 }

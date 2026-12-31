@@ -35,7 +35,11 @@ test('all projects have distinct footprints and open streets leading to one cour
     for (const w of wings) {
       const upstairs = wingOn(plan, w.project.id, 2)!
       for (const p of [w.rooms.work, w.rooms.tea, upstairs.rooms.work, upstairs.rooms.study]) {
-        assert.equal(wingAt(plan, p), w)
+        const host = wingAt(plan, p)
+        if (p === w.rooms.tea) {
+          assert.equal(host.common, w.common)
+          assert.equal(host.project.id, w.common.tea.host)
+        } else assert.equal(host, w)
         assert.equal(sceneAt(plan, p).level, p.level ?? 1)
       }
       const steps = route(plan, upstairs.rooms.work, plan.court)
@@ -72,10 +76,11 @@ test('an obscured road is still an option, an office corridor behind a wall is n
   for (const [size, start, pick, limit] of [
     [4, { x: 0, y: -304 }, 3, 2650],
     [6, { x: 0, y: 416 }, 3, 1860],
-    [2, { x: 108, y: 752 }, 1, 1470],
+    [2, { x: 130, y: 409 }, 1, 1470],
   ] as const) {
     const plan = layout(projects.slice(0, size), [])
     const dest = size === 2 ? plan.wings[pick].rooms.meeting : plan.wings[pick].rooms.work
+    assert(plan.floor.free(start))
     for (const [from, to] of [
       [start, dest],
       [dest, start],
