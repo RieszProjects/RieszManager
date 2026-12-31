@@ -13,7 +13,9 @@ export function startCapture(stream: MediaStream, options: CaptureOptions) {
   let ready = false;
   const checkReady = () => {
     if (ready || waiting || !chunks.length || recorder.state !== "recording") return;
-    if (!stream.getAudioTracks().some((t) => t.readyState === "live" && t.enabled && !t.muted)) return;
+    // Allow ready once non-empty encoded chunks arrive on a live enabled track (some Windows/Bluetooth drivers
+    // leave `track.muted` briefly latched even after audio frames are already flowing).
+    if (!stream.getAudioTracks().some((t) => t.readyState === "live" && t.enabled && (!t.muted || chunks.length >= 2))) return;
     ready = true;
     options.onReady();
   };

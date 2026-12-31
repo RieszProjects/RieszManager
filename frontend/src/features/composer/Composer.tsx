@@ -147,9 +147,15 @@ export function Composer({
     setLocalRoute(null);
   };
 
-  // Restore the draft when switching sessions.
+  // Restore the draft when switching sessions, and cancel any in-flight voice dictation from the previous session.
   useEffect(() => {
-    setText(storage.get(draftKey, ""));
+    voiceSpan.current = null;
+    caretTouched.current = false;
+    voiceCancelRef.current();
+    const restored = storage.get(draftKey, "");
+    textRef.current = restored;
+    setText(restored);
+    setCaret(restored.length);
     setLocalModel(null);
     setLocalMode(null);
     setLocalEffort(null);
@@ -186,6 +192,7 @@ export function Composer({
   /** The stretch of `text` the voice input is writing while it is still recognising: its start, the separator
    * put before the words, and what it holds now. */
   const voiceSpan = useRef<{ start: number; sep: string; text: string } | null>(null);
+  const voiceCancelRef = useRef<() => void>(() => {});
   const caretTouched = useRef(false);
   useEffect(() => {
     if (readOnly) return;
@@ -523,38 +530,50 @@ export function Composer({
   };
 
   const voice = useVoiceInput(config ? Boolean(config.transcription) : null, Boolean(config?.transcriptionLive), (spoken, isInterim) => {
-    // The words go into the text itself, at the caret; later versions of them replace that same stretch.
+    // The words go into the text itself, at the caret (or the end of an untouched draft); later versions replace that same stretch.
     const cur = textRef.current;
     let span = voiceSpan.current;
     if (span && cur.slice(span.start, span.start + span.text.length) !== span.text) {
       dropVoice();   // the text was changed under it: keep what is there
       return;
     }
+    const el = ta.current;
+    const caretWasAtSpanEnd = !el || !span || el.selectionStart === span.start + span.text.length;
+    let tailOffset = 0;
     if (!span) {
       if (!spoken) return;
-      const el = ta.current;
-      const start = Math.min(el?.selectionStart ?? cur.length, cur.length);
+      const hasFocusOrTouch = Boolean(el && (caretTouched.current || document.activeElement === el));
+      const start = hasFocusOrTouch && el ? Math.min(el.selectionStart, cur.length) : cur.length;
+      const end = hasFocusOrTouch && el ? Math.min(Math.max(start, el.selectionEnd), cur.length) : start;
+      tailOffset = end - start;
       // A space after Latin text; none after Chinese text, punctuation or whitespace.
       span = { start, sep: /[A-Za-z0-9.,;:!?)\]"']$/.test(cur.slice(0, start)) ? " " : "", text: "" };
     }
     const insert = spoken ? span.sep + spoken : "";
-    const next = cur.slice(0, span.start) + insert + cur.slice(span.start + span.text.length);
+    const next = cur.slice(0, span.start) + insert + cur.slice(span.start + (span.text.length || tailOffset));
     span.text = insert;
     voiceSpan.current = isInterim ? span : null;
     textRef.current = next;
     setText(next);
     const pos = span.start + insert.length;
-    requestAnimationFrame(() => {
-      ta.current?.setSelectionRange(pos, pos);
-      setCaret(pos);
-    });
+    if (caretWasAtSpanEnd) {
+      requestAnimationFrame(() => {
+        if (document.activeElement === ta.current || caretTouched.current) {
+          ta.current?.setSelectionRange(pos, pos);
+        }
+        setCaret(pos);
+      });
+    }
   });
-  const voiceLabel = { idle: "语音输入", starting: "正在准备录音", recording: "停止录音", transcribing: "正在转写" }[voice.phase];
-  /** The user took over (edited or sent what the voice input was writing): end the recording, keep the text as it is. */
+  voiceCancelRef.current = voice.cancel;
+  const voiceLabel = { idle: "语音输入", starting: "取消准备录音", recording: "停止录音", transcribing: "正在转写" }[voice.phase];
+  /** The user took over (edited or sent while voice input was active): end the recording, keep the text as it is. */
   const dropVoice = () => {
-    if (!voiceSpan.current) return;
+    const hadSpan = voiceSpan.current !== null;
     voiceSpan.current = null;
-    voice.cancel();
+    if (hadSpan || voice.phase !== "idle") {
+      voice.cancel();
+    }
   };
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -609,13 +628,13 @@ export function Composer({
   const actionButtons = (
     <>
       {!readOnly && voice.available && (
-        <Tooltip title={voice.busy ? "" : voiceLabel} placement={floatingActions ? "top" : "left"}>
+        <Tooltip title={voice.transcribing ? "" : voiceLabel} placement={floatingActions ? "top" : "left"}>
           <span>
             <IconButton
               size={floatingActions ? "medium" : "small"}
               className={`${floatingActions ? "rz-float-action rz-float-mic" : ""}${voice.recording ? " rz-mic-on" : ""}`.trim()}
               onClick={() => void voice.toggle()}
-              disabled={voice.busy}
+              disabled={voice.transcribing}
               aria-busy={voice.busy}
               aria-label={voiceLabel}
             >

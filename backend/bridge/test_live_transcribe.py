@@ -153,3 +153,24 @@ class LiveTranscribeTests(unittest.IsolatedAsyncioTestCase):
         await c._event({"type": "conversation.item.input_audio_transcription.delta", "item_id": "turn2", "delta": "第二句"})
         await c._event({"type": "conversation.item.input_audio_transcription.completed", "item_id": "turn1", "transcript": "第一句，"})
         self.assertEqual(self.events()[-1], {"type": "text", "text": "第一句，第二句"})
+
+    async def test_multi_second_voiced_audio_with_empty_or_tiny_transcript_triggers_upload_fallback(self):
+        c = self.client
+        c.upstream = c.http = AsyncMock()
+
+        async def fake_send(payload):
+            if payload.get("type") == "input_audio_buffer.commit":
+                await c._event({
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "item_id": "1",
+                    "transcript": "嗯",
+                })
+
+        c.upstream.send_json.side_effect = fake_send
+        # Simulate 4 seconds of audible speech (peak=4000 >= 350) yielding only 1 character from live STT
+        loud_frame = b"\xa0\x0f" * 960  # 40ms @ 24kHz mono, sample value 4000
+        for _ in range(100):
+            await c._audio(loud_frame)
+        await c.receive(text_data='{"type":"stop"}')
+        await asyncio.wait_for(c.finisher, 2)
+        self.assertEqual(self.events()[-1]["type"], "error")

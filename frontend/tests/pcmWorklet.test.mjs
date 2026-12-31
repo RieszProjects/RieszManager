@@ -37,3 +37,33 @@ for (const sampleRate of [16_000, 24_000, 44_100, 48_000]) {
     }
   });
 }
+
+test("flush emits remaining sub-40ms tail samples without waiting for a full chunk", () => {
+  const frames = [];
+  let node;
+  runInNewContext(worklet, {
+    sampleRate: 48_000,
+    AudioWorkletProcessor: class {
+      port = {
+        onmessage: null,
+        postMessage: (buffer, transfer) => frames.push(new Int16Array(structuredClone(buffer, { transfer }))),
+      };
+    },
+    registerProcessor(_name, Processor) {
+      node = new Processor();
+    },
+  });
+  // Feed 20 ms at 48 kHz (960 input samples -> 480 output samples at 24 kHz, half of a 960-sample chunk).
+  const half = new Float32Array(960).fill(0.5);
+  for (let i = 0; i < half.length; i += 128) {
+    node.process([[half.subarray(i, Math.min(i + 128, half.length))]]);
+  }
+  assert.equal(frames.length, 0);
+  node.port.onmessage({ data: "flush" });
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].length, 480);
+  assert.ok(frames[0].every((s) => s > 16000));
+  // A second flush when empty emits nothing.
+  node.port.onmessage({ data: "flush" });
+  assert.equal(frames.length, 1);
+});

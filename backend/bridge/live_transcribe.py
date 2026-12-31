@@ -24,6 +24,7 @@ import json
 import logging
 import re
 import sys
+import time
 from typing import Any
 
 import aiohttp
@@ -67,12 +68,16 @@ def realtime_url() -> str:
     return ("wss" + base[5:] if base.startswith("https") else "ws" + base[4:]) + "/realtime?intent=transcription"
 
 
-def is_quiet(frame: bytes) -> bool:
+def frame_peak(frame: bytes) -> int:
     samples = array.array("h")
     samples.frombytes(frame[: len(frame) // 2 * 2])
     if sys.byteorder == "big":
         samples.byteswap()
-    return not samples or max(max(samples), -min(samples)) < QUIET_LEVEL
+    return max(max(samples), -min(samples)) if samples else 0
+
+
+def is_quiet(frame: bytes) -> bool:
+    return frame_peak(frame) < QUIET_LEVEL
 
 
 class TranscribeConsumer(AsyncWebsocketConsumer):
@@ -92,10 +97,16 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         self.started = False
         self.finished = False
         self.stopping = False
+        self.logged = False
+        self.opened_at = time.monotonic()
+        self.first_delta_at: float | None = None
         self.keywords: list[str] = []
         self.pending: list[bytes] = []          # frames received before the service was ready
         self.pending_bytes = 0
         self.total_bytes = 0
+        self.voiced_bytes = 0
+        self.max_peak = 0
+        self.frame_count = 0
         self.turn_bytes = 0                     # audio sent since the last commit
         self.quiet_bytes = 0                    # length of the current quiet stretch
         self.commits = 0
@@ -133,7 +144,13 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
     async def _audio(self, frame: bytes) -> None:
         if not self.started or self.stopping or not frame or len(frame) > MAX_FRAME_BYTES:
             return
+        self.frame_count += 1
         self.total_bytes += len(frame)
+        pk = frame_peak(frame)
+        if pk > self.max_peak:
+            self.max_peak = pk
+        if pk >= 350:
+            self.voiced_bytes += len(frame)
         if self.total_bytes > MAX_SECONDS * BYTES_PER_SECOND:
             self._stop()
             return
@@ -177,15 +194,15 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             transcription["languages"] = settings.TRANSCRIBE_LANGUAGES
         try:
             self.http = aiohttp.ClientSession()
-            upstream = await self.http.ws_connect(
-                realtime_url(), headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                heartbeat=20)
-            await upstream.send_json({"type": "session.update", "session": {"type": "transcription", "audio": {"input": {
-                "format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "transcription": transcription,
-                "turn_detection": None}}}})
-            # Wait for `session.updated` before streaming audio: frames sent earlier would be
+            # Wait for connection + `session.updated` before streaming audio: frames sent earlier would be
             # processed under the unconfigured default session (no language hint, default VAD).
             async with asyncio.timeout(SESSION_READY_TIMEOUT):
+                upstream = await self.http.ws_connect(
+                    realtime_url(), headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
+                    heartbeat=20)
+                await upstream.send_json({"type": "session.update", "session": {"type": "transcription", "audio": {"input": {
+                    "format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "transcription": transcription,
+                    "turn_detection": None}}}})
                 async for msg in upstream:
                     if msg.type != aiohttp.WSMsgType.TEXT:
                         raise ConnectionError("transcription socket closed before session.updated")
@@ -221,6 +238,8 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         if kind == "input_audio_buffer.committed" and isinstance(item, str):
             self._note(item)
         elif kind.endswith("input_audio_transcription.delta") and isinstance(item, str):
+            if self.first_delta_at is None:
+                self.first_delta_at = time.monotonic()
             self._note(item)
             self.texts[item] += str(ev.get("delta") or "")
             await self._send_text()
@@ -253,7 +272,20 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
 
     async def _send_text(self) -> None:
         if not self.finished:
-            await self.send(text_data=json.dumps({"type": "text", "text": self._text()}))
+            await self.send(text_data=json.dumps({"type": "text", "text": self._text()}, ensure_ascii=False))
+
+    def _log_summary(self, outcome: str, chars: int) -> None:
+        if self.logged or not self.started:
+            return
+        self.logged = True
+        wall = time.monotonic() - self.opened_at
+        audio_s = self.total_bytes / BYTES_PER_SECOND
+        voiced_s = self.voiced_bytes / BYTES_PER_SECOND
+        first_s = f"{self.first_delta_at - self.opened_at:.2f}s" if self.first_delta_at else "-"
+        log.info(
+            "live_transcribe %s: wall=%.2fs audio=%.2fs voiced=%.2fs frames=%d peak=%d first_delta=%s commits=%d chars=%d",
+            outcome, wall, audio_s, voiced_s, self.frame_count, self.max_peak, first_s, self.commits, chars,
+        )
 
     # ---- ending -------------------------------------------------------------------------
 
@@ -274,19 +306,30 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             await self._commit()
             if self.commits > len(self.completed):
                 try:
-                    await asyncio.wait_for(self.all_done.wait(), FINISH_TIMEOUT)
+                    await asyncio.wait_for(self.all_done.wait(), max(1.0, deadline - loop.time()))
                 except asyncio.TimeoutError:
                     await self._fail("转写超时")
                     return
             if self.finished:
                 return
+            raw_text = self._text()
+            audio_s = self.total_bytes / BYTES_PER_SECOND
+            voiced_s = self.voiced_bytes / BYTES_PER_SECOND
+            # If the browser streamed >= 2.5s of audio with audible speech energy (or >= 3s of voiced frames)
+            # yet the live model produced nothing (or < 3 chars on >= 3.5s of voiced speech), ask the browser to
+            # fall back to uploading its full MediaRecorder blob instead of silently locking in an empty transcript.
+            if (audio_s >= 2.5 and self.max_peak >= 25 and not raw_text.strip()) or (voiced_s >= 3.5 and len(raw_text.strip()) < 3):
+                self._log_summary("fallback_sparse", len(raw_text))
+                await self._fail("实时转写结果不完整")
+                return
             self.finished = True
             # Only the final replacement gets proofread, never the individual turns or deltas.
-            text = self._text()
+            text = raw_text
             if self.http is not None:
                 text = await proofread(self.http, text, self.keywords, budget=deadline - loop.time())
             self.finisher = None
-            await self.send(text_data=json.dumps({"type": "done", "text": text}))
+            self._log_summary("done", len(text))
+            await self.send(text_data=json.dumps({"type": "done", "text": text}, ensure_ascii=False))
             await self.close()
             await self._release()
         except Exception:  # noqa: BLE001
@@ -297,9 +340,10 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
         if self.finished:
             return
         self.finished = True
+        self._log_summary(f"error({message})", len(self._text()))
         self.all_done.set()
         try:
-            await self.send(text_data=json.dumps({"type": "error", "message": message}))
+            await self.send(text_data=json.dumps({"type": "error", "message": message}, ensure_ascii=False))
             await self.close()
         except Exception:  # noqa: BLE001 - the browser is already gone
             pass
@@ -315,6 +359,7 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             await http.close()
 
     async def disconnect(self, code: int) -> None:
+        self._log_summary(f"disconnect({code})", len(self._text()))
         self.finished = True
         for task in (self.finisher, self.reader):
             if task is not None and task is not asyncio.current_task():

@@ -194,3 +194,30 @@ test("resolveMicLabel previews the exact device chosen by auto, system, or expli
   assert.equal(resolveMicLabel(desktopWithUsbAndBt, "auto"), "Fifine USB Microphone");
   assert.equal(resolveMicLabel([makeDevice("default", "")], "auto"), "");
 });
+
+test("Stale saved deviceId falls back to 'auto' selection rather than opening Bluetooth or Voicemeeter default", async () => {
+  installFakeStorage();
+  setMicChoice("unplugged-old-id");
+  const calls = [];
+  const devices = [
+    makeDevice("default", "Default - AirPods Hands-Free"),
+    makeDevice("vm-1", "Voicemeeter Out B1 (VB-Audio Voicemeeter VAIO)"),
+    makeDevice("builtin-1", "麦克风阵列 (Realtek)"),
+    makeDevice("bt-1", "AirPods Hands-Free"),
+  ];
+  const stream = await openMicrophone({
+    enumerateDevices: async () => devices,
+    getUserMedia: async (constraints) => {
+      calls.push(constraints);
+      if (constraints?.audio?.deviceId?.exact === "unplugged-old-id") {
+        throw new Error("OverconstrainedError");
+      }
+      return makeStream("麦克风阵列 (Realtek)");
+    },
+  });
+  assert.deepEqual(calls, [
+    { audio: { deviceId: { exact: "unplugged-old-id" } } },
+    { audio: { deviceId: { exact: "builtin-1" } } },
+  ]);
+  assert.equal(stream.getAudioTracks()[0].label, "麦克风阵列 (Realtek)");
+});

@@ -55,10 +55,15 @@ const LIVE_MAX_DRIFT_MS = 900;
 /** Peak PCM16 amplitude (of 32768) below which a multi-second empty recording indicates a muted or dead microphone. */
 const SILENT_MIC_PEAK = 25;
 const SILENT_MIC_MIN_MS = 2500;
+/** Peak PCM16 amplitude counting as audible speech energy for detecting silent/garbled live streams. */
+const VOICED_FRAME_PEAK = 350;
+/** Flipped to true if MediaRecorder captures speech while WebAudio's silent virtual sink delivers pure zeros. */
+let nullSinkBroken = false;
 
 interface LiveSession {
   ws: WebSocket | null;
   ctx: AudioContext | null;
+  workletNode: AudioWorkletNode | null;
   /** Retained references to Web Audio nodes so Blink/V8 never collects active capture wrappers mid-recording. */
   nodes: AudioNode[];
   /** streaming: text is arriving; done: the final text was delivered; failed: upload the recording instead. */
@@ -71,11 +76,14 @@ interface LiveSession {
   lastChunkAt: number;
   stoppedAt: number;
   pcmBytes: number;
+  voicedMs: number;
   maxPeak: number;
   /** The complete recording, once the recorder has stopped. */
   blob: Blob | null;
   stopped: boolean;
+  flushing: boolean;
   timer: number | null;
+  blobTimer: number | null;
   watchdog: number | null;
   switchedSink: boolean;
 }
@@ -136,8 +144,11 @@ export function useVoiceInput(
   const closeLive = (s: LiveSession) => {
     if (s.timer) window.clearTimeout(s.timer);
     s.timer = null;
+    if (s.blobTimer) window.clearTimeout(s.blobTimer);
+    s.blobTimer = null;
     if (s.watchdog) window.clearInterval(s.watchdog);
     s.watchdog = null;
+    s.workletNode = null;
     for (const n of s.nodes.splice(0)) {
       try {
         n.disconnect();
@@ -194,6 +205,33 @@ export function useVoiceInput(
     }
   };
 
+  const blobHasSpeech = async (blob: Blob): Promise<boolean> => {
+    const Ctx = audioContextCtor();
+    if (!Ctx) return true;
+    let probeCtx: AudioContext | null = null;
+    try {
+      try {
+        probeCtx = new Ctx({ latencyHint: "playback", sinkId: { type: "none" } } as unknown as AudioContextOptions);
+      } catch {
+        probeCtx = new Ctx();
+      }
+      const decoded = await probeCtx.decodeAudioData(await blob.arrayBuffer());
+      const threshold = SILENT_MIC_PEAK / 32768;
+      for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+        const data = decoded.getChannelData(ch);
+        for (let i = 0; i < data.length; i++) {
+          const v = data[i] < 0 ? -data[i] : data[i];
+          if (v >= threshold) return true;
+        }
+      }
+      return false;
+    } catch {
+      return true;
+    } finally {
+      void probeCtx?.close().catch(() => undefined);
+    }
+  };
+
   /** Upload a finished recording; `fallbackText` (from a stream that failed) is kept if that fails too. */
   const upload = async (blob: Blob, fallbackText = "", sessionHint: LiveSession | null = null) => {
     const mine = generation.current;
@@ -207,6 +245,17 @@ export function useVoiceInput(
       deliver(fallbackText);
       transition("idle");
       return;
+    }
+    // When WebAudio saw pure silence, check the MediaRecorder blob locally first: if MediaRecorder also
+    // captured pure silence, warn immediately without risking batch-STT hallucinations on empty audio; if
+    // MediaRecorder captured speech (a WebAudio silent-sink glitch), rescue via upload and stop using NullAudioSink.
+    if (!fallbackText.trim() && sessionHint && sessionHint.maxPeak < SILENT_MIC_PEAK) {
+      if (!(await blobHasSpeech(blob))) {
+        deliver("");
+        transition("idle");
+        return;
+      }
+      if (!sessionHint.switchedSink) nullSinkBroken = true;
     }
     transition("transcribing");
     const form = new FormData();
@@ -266,7 +315,22 @@ export function useVoiceInput(
 
   /** The stream is over one way or the other: once the recording is complete too, finish. */
   const settleLive = (s: LiveSession) => {
-    if (live.current !== s || !s.stopped || s.state === "streaming" || (s.state === "failed" && !s.blob)) return;
+    if (live.current !== s || !s.stopped || s.state === "streaming") return;
+    if (s.state === "failed" && !s.blob) {
+      if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
+      if (s.blobTimer === null) {
+        // Guard against a wedged MediaRecorder never firing `onstop`.
+        s.blobTimer = window.setTimeout(() => {
+          if (live.current !== s) return;
+          live.current = null;
+          closeLive(s);
+          if (s.text.trim()) onTextRef.current(s.text, false);
+          warnIfSilentMic(s, s.text);
+          transition("idle");
+        }, 5000);
+      }
+      return;
+    }
     live.current = null;
     closeLive(s);
     if (s.state === "failed" && s.blob) void upload(s.blob, s.text, s);
@@ -277,15 +341,17 @@ export function useVoiceInput(
     const Ctx = audioContextCtor();
     if (!Ctx) return startServer();
     // Created before the first await, while the tap still counts as a user gesture (Safari).
+    // Request a silent sink with `playback` buffering so capture starts immediately without waking an OS
+    // playback endpoint (or switching Bluetooth headsets into call mode); if a prior recording proved
+    // `NullAudioSink` zero-filled WebAudio on this host, use the real OS audio clock directly.
     let ctx: AudioContext;
     try {
-      // Opening a playback device can stall capture on a cold start. Request a silent sink where supported,
-      // with "playback" buffering so virtual-clock jitter on desktop Windows never underruns capture FIFOs.
-      const options = { latencyHint: "playback", sinkId: { type: "none" } } as const;
-      ctx = new Ctx(options);
+      ctx = nullSinkBroken
+        ? new Ctx({ latencyHint: "playback" })
+        : new Ctx({ latencyHint: "playback", sinkId: { type: "none" } } as unknown as AudioContextOptions);
     } catch {
       try {
-        ctx = new Ctx({ latencyHint: "playback" });
+        ctx = new Ctx();
       } catch {
         return startServer();
       }
@@ -294,9 +360,10 @@ export function useVoiceInput(
     const worklet = ctx.resume().then(() => ctx.audioWorklet.addModule("/pcm-worklet.js"));
     worklet.catch(() => undefined);
     const s: LiveSession = {
-      ws: null, ctx, nodes: [], state: "streaming", text: "", late: true,
-      firstChunkAt: 0, lastChunkAt: 0, stoppedAt: 0, pcmBytes: 0, maxPeak: 0,
-      blob: null, stopped: false, timer: null, watchdog: null, switchedSink: false,
+      ws: null, ctx, workletNode: null, nodes: [], state: "streaming", text: "", late: true,
+      firstChunkAt: 0, lastChunkAt: 0, stoppedAt: 0, pcmBytes: 0, voicedMs: 0, maxPeak: 0,
+      blob: null, stopped: false, flushing: false, timer: null, blobTimer: null,
+      watchdog: null, switchedSink: nullSinkBroken,
     };
     ctx.onstatechange = () => {
       if (live.current === s && !s.stopped && s.state === "streaming" && ctx.state === "suspended") {
@@ -330,19 +397,23 @@ export function useVoiceInput(
       const queue: ArrayBuffer[] = [];
       let queuedBytes = 0;
       const node = new AudioWorkletNode(ctx, "pcm-capture");
+      s.workletNode = node;
       node.onprocessorerror = fail;
       let first = true;
+      let connectedAt = 0;
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-        if (s.stopped || s.state !== "streaming") return;
+        if ((s.stopped && !s.flushing) || s.state !== "streaming") return;
         if (!e.data.byteLength) return;
         const now = performance.now();
         const samples = new Int16Array(e.data);
-        let peak = s.maxPeak;
+        let framePeak = 0;
         for (let i = 0; i < samples.length; i++) {
           const v = samples[i] < 0 ? -samples[i] : samples[i];
-          if (v > peak) peak = v;
+          if (v > framePeak) framePeak = v;
         }
-        s.maxPeak = peak;
+        if (framePeak > s.maxPeak) s.maxPeak = framePeak;
+        const chunkMs = e.data.byteLength / PCM_BYTES_PER_MS;
+        if (framePeak >= VOICED_FRAME_PEAK) s.voicedMs += chunkMs;
         s.pcmBytes += e.data.byteLength;
         if (!first && s.lastChunkAt > 0 && now - s.lastChunkAt > LIVE_MAX_CHUNK_GAP_MS) {
           s.late = true;
@@ -356,22 +427,24 @@ export function useVoiceInput(
         }
         if (first) {
           first = false;
-          s.firstChunkAt = now - e.data.byteLength / PCM_BYTES_PER_MS;
+          s.firstChunkAt = now - chunkMs;
           if (s.timer !== null) window.clearTimeout(s.timer);
           s.timer = null;
-          s.late = now - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
+          const graphDelay = (connectedAt || opened) ? now - (connectedAt || opened) - chunkMs : 0;
+          s.late = (connectedAt - opened > 1500) || (graphDelay > LIVE_LATE_MS);
           releasePcmWait();
         }
       };
-      // Through a silent gain to the output, so that the graph is pulled and the worklet runs.
+      // Through a silent gain to the output, so that the graph is pulled.
       const source = ctx.createMediaStreamSource(stream);
       const mute = ctx.createGain();
       mute.gain.value = 0;
       s.nodes.push(source, node, mute);
+      connectedAt = performance.now();
       source.connect(node).connect(mute).connect(ctx.destination);
-      // If a silent virtual sink (`sinkId: { type: "none" }`) stalls mid-recording on desktop Windows while the
-      // microphone track is still live, switch to the OS hardware audio clock (still muted by `mute`) so live
-      // streaming resumes immediately, and keep `s.late = true` so stopping polishes from the full MediaRecorder blob.
+      // If a silent virtual sink (`sinkId: { type: "none" }`) stalls mid-recording while the microphone track is
+      // still live, switch to the OS hardware audio clock (muted by `mute`) so live streaming resumes, and keep
+      // `s.late = true` so stopping polishes from the full MediaRecorder blob.
       s.watchdog = window.setInterval(() => {
         if (live.current !== s || s.stopped || s.state !== "streaming" || !s.firstChunkAt) return;
         if (performance.now() - s.lastChunkAt <= LIVE_MAX_CHUNK_GAP_MS) return;
@@ -381,14 +454,16 @@ export function useVoiceInput(
         const sinkAware = ctx as AudioContext & { sinkId?: unknown; setSinkId?: (id: string) => Promise<void> };
         if (!s.switchedSink && typeof sinkAware.sinkId === "object" && typeof sinkAware.setSinkId === "function") {
           s.switchedSink = true;
-          void sinkAware.setSinkId("").then(() => ctx.resume()).catch(() => undefined);
+          void sinkAware.setSinkId("").then(() => {
+            if (live.current === s && !s.stopped && s.state === "streaming") return ctx.resume();
+          }).catch(() => undefined);
         }
       }, 500);
       ws.onopen = () => {
         if (s.state !== "streaming") return;
         ws.send(JSON.stringify({ type: "start", keywords: keywords() }));
         for (const chunk of queue.splice(0)) ws.send(chunk);
-        if (s.stopped) ws.send(JSON.stringify({ type: "stop" }));
+        if (s.stopped && !s.flushing) ws.send(JSON.stringify({ type: "stop" }));
       };
       ws.onmessage = (e) => {
         if (typeof e.data !== "string" || s.state !== "streaming") return;
@@ -402,17 +477,42 @@ export function useVoiceInput(
           s.text = msg.text ?? "";
           onTextRef.current(s.text, true);
         } else if (msg.type === "done") {
-          const text = msg.text ?? s.text;
-          if (s.late) {
+          const text = (msg.text || "").trim() ? msg.text! : s.text;
+          const durationMs = s.firstChunkAt ? (s.stoppedAt || performance.now()) - s.firstChunkAt : 0;
+          // Rescue from the parallel MediaRecorder recording when:
+          // 1) PCM capture started late or dropped frames (`s.late`),
+          // 2) WebAudio delivered silence/empty transcript on a >= 2s recording where MediaRecorder may have real audio
+          //    (skipping upload only if PCM was truly pure digital zero < SILENT_MIC_PEAK AND < 1.8s), or
+          // 3) >= 3.5s of audible voice energy produced fewer than 3 characters on the live stream.
+          const suspiciouslySparse =
+            (durationMs >= 2000 && !text.trim()) ||
+            (s.voicedMs >= 3500 && text.trim().length < 3);
+          if (s.late || suspiciouslySparse) {
             s.text = text;
+            if (!s.stopped) {
+              s.stopped = true;
+              recorder.current?.stop();
+              recorder.current = null;
+            }
             fail();
             return;
           }
           s.state = "done";
+          if (!s.stopped) {
+            s.stopped = true;
+            const rec = recorder.current;
+            recorder.current = null;
+            if (rec && rec.state !== "inactive") rec.stop();
+          }
           onTextRef.current(text, false);
           warnIfSilentMic(s, text);
           settleLive(s);
         } else if (msg.type === "error") {
+          if (!s.stopped) {
+            s.stopped = true;
+            recorder.current?.stop();
+            recorder.current = null;
+          }
           fail();
         }
       };
@@ -424,28 +524,41 @@ export function useVoiceInput(
   };
 
   const stopLive = (s: LiveSession) => {
+    if (s.stopped) return;
     s.stopped = true;
+    s.flushing = true;
     s.stoppedAt = performance.now();
     if (s.watchdog) window.clearInterval(s.watchdog);
     s.watchdog = null;
-    if (s.firstChunkAt > 0) {
-      const wallMs = s.stoppedAt - s.firstChunkAt;
-      const pcmMs = s.pcmBytes / PCM_BYTES_PER_MS;
-      if (wallMs > 1500 && wallMs - pcmMs > LIVE_MAX_DRIFT_MS) {
-        s.late = true;
+    try {
+      s.workletNode?.port.postMessage("flush");
+    } catch {
+      /* ignore */
+    }
+    const finalizeStop = () => {
+      s.flushing = false;
+      if (live.current !== s) return;
+      if (s.firstChunkAt > 0) {
+        const wallMs = s.stoppedAt - s.firstChunkAt;
+        const pcmMs = s.pcmBytes / PCM_BYTES_PER_MS;
+        if (wallMs > 1500 && wallMs - pcmMs > LIVE_MAX_DRIFT_MS) {
+          s.late = true;
+        }
       }
-    }
-    void s.ctx?.suspend().catch(() => undefined);
-    if (s.state === "streaming" && s.late) s.state = "failed";   // the recording has the whole of it
-    if (s.state === "streaming") {
-      if (s.ws?.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ type: "stop" }));
-      s.timer = window.setTimeout(() => {
-        if (s.state !== "streaming") return;
-        s.state = "failed";
-        settleLive(s);
-      }, LIVE_FINISH_MS);
-    }
-    settleLive(s);
+      void s.ctx?.suspend().catch(() => undefined);
+      if (s.state === "streaming" && s.late) s.state = "failed";   // the recording has the whole of it
+      if (s.state === "streaming") {
+        if (s.ws?.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ type: "stop" }));
+        s.timer = window.setTimeout(() => {
+          if (s.state !== "streaming") return;
+          s.state = "failed";
+          settleLive(s);
+        }, LIVE_FINISH_MS);
+      }
+      settleLive(s);
+    };
+    // Yield briefly so the flushed tail PCM frame from the AudioWorklet reaches `port.onmessage` before `stop`.
+    window.setTimeout(finalizeStop, 60);
   };
 
   const startBrowser = () => {
@@ -486,6 +599,10 @@ export function useVoiceInput(
   };
 
   const toggle = useCallback(async () => {
+    if (currentPhase.current === "starting") {
+      cancel();
+      return;
+    }
     if (currentPhase.current === "recording") {
       transition(recorder.current ? "transcribing" : "idle");
       if (live.current) stopLive(live.current);
@@ -512,6 +629,8 @@ export function useVoiceInput(
   return {
     available: mode !== "none",
     recording: phase === "recording",
+    starting: phase === "starting",
+    transcribing: phase === "transcribing",
     busy: phase === "starting" || phase === "transcribing",
     phase, elapsed, toggle, cancel,
   };

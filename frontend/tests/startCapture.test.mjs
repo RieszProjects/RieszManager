@@ -44,13 +44,20 @@ test("PCM or fallback can be ready first, but neither can substitute for capture
   assert.deepEqual(events, ["ready"]);
 });
 
-test("upload mode waits through muted and disabled tracks without requiring speech", () => {
+test("upload mode waits through a first muted packet, then releases if track.muted stays latched across real packets", () => {
   const { recorder, track, events } = setup(false);
   track.muted = true;
-  recorder.packet("muted");
-  track.muted = false;
+  recorder.packet("muted-1");
+  assert.deepEqual(events, []);
+  recorder.packet("muted-2-latched");
+  assert.deepEqual(events, ["ready"]);
+});
+
+test("disabled tracks stay pending until enabled", () => {
+  const { recorder, track, events } = setup(false);
   track.enabled = false;
-  recorder.packet("disabled");
+  recorder.packet("disabled-1");
+  recorder.packet("disabled-2");
   assert.deepEqual(events, []);
   track.enabled = true;
   recorder.packet(new Uint8Array(40));

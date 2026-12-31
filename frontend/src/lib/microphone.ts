@@ -16,7 +16,7 @@ export const setMicChoice = (choice: MicChoice) => storage.set(KEY, choice);
 
 const BLUETOOTH = /bluetooth|蓝牙|airpods|\bbuds\b|hands-?free/i;
 const OWN = /speakerphone|built-?in|internal|内置|内建|iphone|ipad|macbook|microphone array|麦克风阵列/i;
-const VIRTUAL_INPUT = /stereo mix|立体声混音|what u hear|loopback|cable output|virtual audio|steam streaming/i;
+const VIRTUAL_INPUT = /stereo mix|立体声混音|what u hear|loopback|cable output|virtual cable|virtual audio|voicemeeter|vb-audio|oculus virtual|steam streaming/i;
 
 export const isBluetooth = (label: string) => BLUETOOTH.test(label);
 export const isVirtualInput = (label: string) => VIRTUAL_INPUT.test(label);
@@ -85,7 +85,7 @@ export async function openMicrophone(mediaDevices: Pick<MediaDevices, "enumerate
     try {
       return recordActiveMic(await open(choice));
     } catch {
-      return recordActiveMic(await open());   // unplugged, or its id changed
+      // Unplugged or browser rotated deviceId: fall through to "auto" selection (matching Settings preview).
     }
   }
 

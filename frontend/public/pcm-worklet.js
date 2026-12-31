@@ -12,6 +12,14 @@ class PcmCapture extends AudioWorkletProcessor {
     this.count = 0;
     this.out = new Int16Array(CHUNK_SAMPLES);
     this.n = 0;
+    this.port.onmessage = (e) => {
+      if (e.data === "flush" && this.n > 0) {
+        const tail = this.out.slice(0, this.n);
+        this.port.postMessage(tail.buffer, [tail.buffer]);
+        this.out = new Int16Array(CHUNK_SAMPLES);
+        this.n = 0;
+      }
+    };
   }
 
   emit(value) {
