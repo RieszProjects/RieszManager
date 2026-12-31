@@ -40,11 +40,12 @@ SAMPLE_RATE = 24000
 BYTES_PER_SECOND = SAMPLE_RATE * 2
 MAX_FRAME_BYTES = 64 * 1024
 MAX_SECONDS = 15 * 60                 # one recording
-TURN_SECONDS = 150                    # after this much audio, a turn ends at the next quiet moment…
-TURN_HARD_SECONDS = 210               # …or here at the latest
+TURN_SECONDS = 20                     # after this much audio, a turn ends at the next quiet moment…
+TURN_HARD_SECONDS = 45                # …or here at the latest
 QUIET_SECONDS = 0.5
 QUIET_LEVEL = 500                     # peak sample value (of 32768) below which a frame counts as quiet
 PENDING_SECONDS = 20                  # audio kept while the service is still connecting
+SESSION_READY_TIMEOUT = 5.0           # max wait for upstream `session.updated` before falling back
 FINISH_TIMEOUT = 20.0
 MIN_COMMIT_BYTES = BYTES_PER_SECOND // 5
 
@@ -182,8 +183,23 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
             await upstream.send_json({"type": "session.update", "session": {"type": "transcription", "audio": {"input": {
                 "format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "transcription": transcription,
                 "turn_detection": None}}}})
-            while self.pending:            # audio that arrived meanwhile, in order, before anything newer
+            # Wait for `session.updated` before streaming audio: frames sent earlier would be
+            # processed under the unconfigured default session (no language hint, default VAD).
+            async with asyncio.timeout(SESSION_READY_TIMEOUT):
+                async for msg in upstream:
+                    if msg.type != aiohttp.WSMsgType.TEXT:
+                        raise ConnectionError("transcription socket closed before session.updated")
+                    ev = json.loads(msg.data)
+                    kind = str(ev.get("type") or "")
+                    if kind.endswith("session.updated"):
+                        break
+                    await self._event(ev)
+                    if self.finished:
+                        return
+            while self.pending and not self.finished:   # audio that arrived meanwhile, in order, before anything newer
                 await self._append(self.pending.pop(0), upstream)
+            if self.finished:
+                return
             self.upstream = upstream
             await self.send(text_data=json.dumps({"type": "ready"}))
             async for msg in upstream:
@@ -202,7 +218,9 @@ class TranscribeConsumer(AsyncWebsocketConsumer):
     async def _event(self, ev: dict[str, Any]) -> None:
         kind = str(ev.get("type") or "")
         item = ev.get("item_id")
-        if kind.endswith("input_audio_transcription.delta") and isinstance(item, str):
+        if kind == "input_audio_buffer.committed" and isinstance(item, str):
+            self._note(item)
+        elif kind.endswith("input_audio_transcription.delta") and isinstance(item, str):
             self._note(item)
             self.texts[item] += str(ev.get("delta") or "")
             await self._send_text()

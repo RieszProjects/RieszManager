@@ -1,11 +1,13 @@
 /** Which microphone the voice input records from (a per-device choice).
  *
- * "auto" (the default) avoids Bluetooth headsets: opening a headset's microphone switches it to its call
- * mode, which takes a second or two (the first words are lost) and sounds like a phone call (recognition
- * suffers, and so does whatever is playing). With the device's own microphone the headset is left alone. */
+ * "auto" (the default) avoids Bluetooth headsets when the device has its own built-in microphone:
+ * opening a headset's microphone switches it to HFP call mode, which takes a second or two (the
+ * first words are lost) and degrades recognition and playback quality. When the OS default input
+ * is already a non-Bluetooth microphone (such as a desktop USB mic), or on a desktop PC with no
+ * built-in microphone, "auto" respects the OS default instead of guessing an unrelated input. */
 import { storage } from "./storage";
 
-/** "auto", "system" (whatever the system picks, usually the headset), or a device id. */
+/** "auto", "system" (whatever the system picks), or a concrete device id. */
 export type MicChoice = string;
 
 const KEY = "voice.mic";
@@ -14,59 +16,108 @@ export const setMicChoice = (choice: MicChoice) => storage.set(KEY, choice);
 
 const BLUETOOTH = /bluetooth|蓝牙|airpods|\bbuds\b|hands-?free/i;
 const OWN = /speakerphone|built-?in|internal|内置|内建|iphone|ipad|macbook|microphone array|麦克风阵列/i;
+const VIRTUAL_INPUT = /stereo mix|立体声混音|what u hear|loopback|cable output|virtual audio|steam streaming/i;
 
 export const isBluetooth = (label: string) => BLUETOOTH.test(label);
+export const isVirtualInput = (label: string) => VIRTUAL_INPUT.test(label);
+
+let lastActiveLabel = "";
+const listeners = new Set<() => void>();
+
+export const getLastMicLabel = () => lastActiveLabel;
+export function onLastMicChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function recordActiveMic(stream: MediaStream): MediaStream {
+  const label = stream.getAudioTracks?.()[0]?.label?.trim() ?? "";
+  if (label && label !== lastActiveLabel) {
+    lastActiveLabel = label;
+    listeners.forEach((fn) => fn());
+  }
+  return stream;
+}
 
 /** The microphones by name. Empty until the microphone has been allowed once: browsers hide names before that. */
-export async function listMicrophones(): Promise<MediaDeviceInfo[]> {
-  const devices = await navigator.mediaDevices.enumerateDevices();
+export async function listMicrophones(mediaDevices: Pick<MediaDevices, "enumerateDevices"> = navigator.mediaDevices): Promise<MediaDeviceInfo[]> {
+  const devices = await mediaDevices.enumerateDevices();
   return devices.filter((d) => d.kind === "audioinput" && d.label && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
 }
 
-/** The device's own microphone among `devices`: one named like it, else the first that is not Bluetooth. */
-function ownMicrophone(devices: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
-  const others = devices.filter((d) => !isBluetooth(d.label));
-  return others.find((d) => OWN.test(d.label)) ?? others[0];
+/** The device's own built-in microphone among `devices`, if one clearly exists (never a random peripheral or virtual loopback). */
+export function ownMicrophone(devices: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
+  return devices.find((d) => !isBluetooth(d.label) && !isVirtualInput(d.label) && OWN.test(d.label));
 }
 
-const open = (deviceId?: string) => navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+/** Fallback real microphone when the OS default accidentally points to a virtual loopback device (e.g. Stereo Mix). */
+function nonVirtualMicrophone(devices: MediaDeviceInfo[]): MediaDeviceInfo | undefined {
+  return ownMicrophone(devices) ?? devices.find((d) => !isBluetooth(d.label) && !isVirtualInput(d.label));
+}
 
 /** Open the microphone the user chose; falls back to the system's when that one cannot be opened. */
-export async function openMicrophone(): Promise<MediaStream> {
+export async function openMicrophone(mediaDevices: Pick<MediaDevices, "enumerateDevices" | "getUserMedia"> = navigator.mediaDevices): Promise<MediaStream> {
+  const open = (deviceId?: string) =>
+    mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+
   const choice = getMicChoice();
-  if (choice === "system") return open();
+  if (choice === "system") return recordActiveMic(await open());
   if (choice !== "auto") {
     try {
-      return await open(choice);
+      return recordActiveMic(await open(choice));
     } catch {
-      return open();   // unplugged, or its id changed
+      return recordActiveMic(await open());   // unplugged, or its id changed
     }
   }
-  const devices = await listMicrophones().catch(() => []);
-  if (devices.some((d) => isBluetooth(d.label))) {
-    const own = ownMicrophone(devices);
+
+  const raw = await mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+  const labeled = raw.filter((d) => d.kind === "audioinput" && d.label && d.deviceId);
+  const defaultEntry = labeled.find((d) => d.deviceId === "default");
+  const concrete = labeled.filter((d) => d.deviceId !== "default" && d.deviceId !== "communications");
+
+  if (defaultEntry) {
+    if (isVirtualInput(defaultEntry.label)) {
+      const real = nonVirtualMicrophone(concrete);
+      if (real) {
+        try {
+          return recordActiveMic(await open(real.deviceId));
+        } catch {
+          /* fall through to system default */
+        }
+      }
+      return recordActiveMic(await open());
+    }
+    if (!isBluetooth(defaultEntry.label)) {
+      // Respect the user's non-Bluetooth system default (e.g. a desktop USB mic while Bluetooth headphones are connected).
+      return recordActiveMic(await open());
+    }
+    const own = ownMicrophone(concrete);
     if (own) {
       try {
-        return await open(own.deviceId);
+        return recordActiveMic(await open(own.deviceId));
       } catch {
-        /* the system's, below */
+        /* fall through to system default */
       }
     }
-    return open();
+    return recordActiveMic(await open());
   }
+
+  // Browsers without a "default" pseudo-entry (Safari, Firefox, or first permission prompt):
+  // open the OS default first, and only switch if it actually landed on Bluetooth or virtual loopback.
   const stream = await open();
-  if (!devices.length && isBluetooth(stream.getAudioTracks()[0]?.label ?? "")) {
-    // First use: names were hidden until now, and the system picked the headset. Switch to the device's own.
-    const own = ownMicrophone(await listMicrophones().catch(() => []));
-    if (own) {
+  const trackLabel = stream.getAudioTracks?.()[0]?.label ?? "";
+  if (isBluetooth(trackLabel) || isVirtualInput(trackLabel)) {
+    const known = concrete.length ? concrete : await listMicrophones(mediaDevices).catch(() => []);
+    const better = isVirtualInput(trackLabel) ? nonVirtualMicrophone(known) : ownMicrophone(known);
+    if (better) {
       try {
-        const better = await open(own.deviceId);
+        const next = await open(better.deviceId);
         stream.getTracks().forEach((t) => t.stop());
-        return better;
+        return recordActiveMic(next);
       } catch {
-        /* keep the headset */
+        /* keep the opened stream */
       }
     }
   }
-  return stream;
+  return recordActiveMic(stream);
 }

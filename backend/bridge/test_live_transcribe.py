@@ -91,3 +91,65 @@ class LiveTranscribeTests(unittest.IsolatedAsyncioTestCase):
         c.pending_bytes = PENDING_SECONDS * BYTES_PER_SECOND
         await c._audio(b"\x00\x00")
         self.assertEqual([e["type"] for e in self.events()], ["error"])
+
+    @override_settings(OPENAI_API_KEY="test", TRANSCRIBE_LIVE_MODEL="gpt-live-transcribe")
+    async def test_waits_for_session_updated_before_flushing_pending_audio(self):
+        c = self.client
+        c.pending = [b"\x01\x00" * 100, b"\x02\x00" * 100]
+        sent_to_upstream: list[str] = []
+
+        class FakeUpstream:
+            def __init__(self):
+                self._queue: asyncio.Queue[SimpleNamespace | None] = asyncio.Queue()
+
+            async def send_json(self, data):
+                sent_to_upstream.append(data["type"])
+                if data["type"] == "session.update":
+                    # Before session.updated is emitted, no audio append must have happened.
+                    assert sent_to_upstream == ["session.update"]
+                    await self._queue.put(SimpleNamespace(type=1, data=json.dumps({"type": "session.created"})))
+                    await self._queue.put(SimpleNamespace(type=1, data=json.dumps({"type": "session.updated"})))
+                    await self._queue.put(
+                        SimpleNamespace(
+                            type=1,
+                            data=json.dumps({
+                                "type": "conversation.item.input_audio_transcription.delta",
+                                "item_id": "it1",
+                                "delta": "你好",
+                            }),
+                        )
+                    )
+                    # End stream after verifying ready + delta
+                    await self._queue.put(None)
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                item = await self._queue.get()
+                if item is None:
+                    c.finished = True
+                    raise StopAsyncIteration
+                return item
+
+            async def close(self):
+                pass
+
+        fake_ws = FakeUpstream()
+        fake_session = SimpleNamespace(ws_connect=AsyncMock(return_value=fake_ws), close=AsyncMock())
+        with patch("bridge.live_transcribe.aiohttp.ClientSession", return_value=fake_session), \
+             patch("bridge.live_transcribe.aiohttp.WSMsgType", SimpleNamespace(TEXT=1)):
+            await c._run()
+
+        self.assertEqual(
+            sent_to_upstream,
+            ["session.update", "input_audio_buffer.append", "input_audio_buffer.append"],
+        )
+        self.assertEqual([e["type"] for e in self.events()], ["ready", "text"])
+
+    async def test_committed_event_locks_turn_order_before_out_of_order_deltas(self):
+        c = self.client
+        await c._event({"type": "input_audio_buffer.committed", "item_id": "turn1"})
+        await c._event({"type": "conversation.item.input_audio_transcription.delta", "item_id": "turn2", "delta": "第二句"})
+        await c._event({"type": "conversation.item.input_audio_transcription.completed", "item_id": "turn1", "transcript": "第一句，"})
+        self.assertEqual(self.events()[-1], {"type": "text", "text": "第一句，第二句"})

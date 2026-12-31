@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
 import { copyText } from "@/lib/clipboard";
 import { clockTime } from "@/lib/format";
-import { getMicChoice, listMicrophones, setMicChoice } from "@/lib/microphone";
+import { getLastMicLabel, getMicChoice, listMicrophones, onLastMicChange, setMicChoice } from "@/lib/microphone";
 import { installFallbackHint, usePwaInstall } from "@/lib/pwaInstall";
 import { DollSettings } from "@/features/doll/DollSettings";
 import { ApiKeysSection, type ApiKeysListing } from "./ApiKeys";
@@ -214,16 +214,24 @@ function DevicesSection({ data, reload }: { data: Security; reload: () => void }
 function MicrophoneSetting() {
   const [choice, setChoice] = useState(getMicChoice);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [lastMic, setLastMic] = useState(getLastMicLabel);
   useEffect(() => {
     const load = () => void listMicrophones().then(setDevices).catch(() => undefined);
     load();
     navigator.mediaDevices.addEventListener?.("devicechange", load);
-    return () => navigator.mediaDevices.removeEventListener?.("devicechange", load);
+    const offLast = onLastMicChange(() => setLastMic(getLastMicLabel()));
+    return () => {
+      navigator.mediaDevices.removeEventListener?.("devicechange", load);
+      offLast();
+    };
   }, []);
   const known = choice === "auto" || choice === "system" || devices.some((d) => d.deviceId === choice);
   return (
     <div className="rz-settings-row">
-      <div className="rz-settings-title" style={{ whiteSpace: "nowrap" }}><Mic size={17} /> 语音输入的麦克风</div>
+      <div>
+        <div className="rz-settings-title" style={{ whiteSpace: "nowrap" }}><Mic size={17} /> 语音输入的麦克风</div>
+        {lastMic && <div className="dim">上次使用：{lastMic}</div>}
+      </div>
       <TextField
         select
         size="small"

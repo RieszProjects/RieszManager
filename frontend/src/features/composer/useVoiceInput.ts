@@ -48,16 +48,30 @@ const LIVE_QUEUE_BYTES = 20_000 * PCM_BYTES_PER_MS;
 /** The audio pipeline normally delivers within a few ms. When the first chunk comes later than this after the
  * microphone opened, the stream missed the first words, so the final text is taken from the whole recording. */
 const LIVE_LATE_MS = 400;
+/** Expected PCM delivery is one 40 ms frame every 40 ms. A gap or cumulative shortfall larger than these means the
+ * AudioWorklet dropped audio mid-recording (e.g. virtual-sink underrun), so stop falls back to the complete recording. */
+const LIVE_MAX_CHUNK_GAP_MS = 650;
+const LIVE_MAX_DRIFT_MS = 900;
+/** Peak PCM16 amplitude (of 32768) below which a multi-second empty recording indicates a muted or dead microphone. */
+const SILENT_MIC_PEAK = 25;
+const SILENT_MIC_MIN_MS = 2500;
 
 interface LiveSession {
   ws: WebSocket | null;
   ctx: AudioContext | null;
+  /** Retained references to Web Audio nodes so Blink/V8 never collects active capture wrappers mid-recording. */
+  nodes: AudioNode[];
   /** streaming: text is arriving; done: the final text was delivered; failed: upload the recording instead. */
   state: "streaming" | "done" | "failed";
   /** The latest text from the stream, kept if the upload fails too. */
   text: string;
-  /** The stream started late and misses the beginning: show its text, but transcribe the recording at the end. */
+  /** The stream started late or dropped PCM frames mid-recording: show its text live, but transcribe the recording at the end. */
   late: boolean;
+  firstChunkAt: number;
+  lastChunkAt: number;
+  stoppedAt: number;
+  pcmBytes: number;
+  maxPeak: number;
   /** The complete recording, once the recorder has stopped. */
   blob: Blob | null;
   stopped: boolean;
@@ -120,6 +134,14 @@ export function useVoiceInput(
   const closeLive = (s: LiveSession) => {
     if (s.timer) window.clearTimeout(s.timer);
     s.timer = null;
+    for (const n of s.nodes.splice(0)) {
+      try {
+        n.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (s.ctx) s.ctx.onstatechange = null;
     void s.ctx?.close().catch(() => undefined);
     s.ctx = null;
     if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
@@ -160,11 +182,22 @@ export function useVoiceInput(
     toast("无法使用麦克风", "error");
   };
 
+  const warnIfSilentMic = (s: LiveSession | null, finalText: string) => {
+    if (!s || finalText.trim() || !s.firstChunkAt || !s.pcmBytes) return;
+    const durationMs = (s.stoppedAt || performance.now()) - s.firstChunkAt;
+    if (durationMs >= SILENT_MIC_MIN_MS && s.maxPeak < SILENT_MIC_PEAK) {
+      toast("麦克风没有录到声音，请检查系统麦克风或静音开关", "warning");
+    }
+  };
+
   /** Upload a finished recording; `fallbackText` (from a stream that failed) is kept if that fails too. */
-  const upload = async (blob: Blob, fallbackText = "") => {
+  const upload = async (blob: Blob, fallbackText = "", sessionHint: LiveSession | null = null) => {
     const mine = generation.current;
     const deliver = (text: string) => {
-      if (generation.current === mine) onTextRef.current(text, false);
+      if (generation.current === mine) {
+        onTextRef.current(text, false);
+        warnIfSilentMic(sessionHint, text);
+      }
     };
     if (blob.size < 2000) {
       deliver(fallbackText);
@@ -232,7 +265,7 @@ export function useVoiceInput(
     if (live.current !== s || !s.stopped || s.state === "streaming" || (s.state === "failed" && !s.blob)) return;
     live.current = null;
     closeLive(s);
-    if (s.state === "failed" && s.blob) void upload(s.blob, s.text);
+    if (s.state === "failed" && s.blob) void upload(s.blob, s.text, s);
     else transition("idle");
   };
 
@@ -242,13 +275,13 @@ export function useVoiceInput(
     // Created before the first await, while the tap still counts as a user gesture (Safari).
     let ctx: AudioContext;
     try {
-      // Opening a playback device can stall capture on a cold start. Request
-      // a silent sink where supported and resample in the worklet.
-      const options = { latencyHint: "interactive", sinkId: { type: "none" } } as const;
+      // Opening a playback device can stall capture on a cold start. Request a silent sink where supported,
+      // with "playback" buffering so virtual-clock jitter on desktop Windows never underruns capture FIFOs.
+      const options = { latencyHint: "playback", sinkId: { type: "none" } } as const;
       ctx = new Ctx(options);
     } catch {
       try {
-        ctx = new Ctx();
+        ctx = new Ctx({ latencyHint: "playback" });
       } catch {
         return startServer();
       }
@@ -256,7 +289,16 @@ export function useVoiceInput(
     // Loaded while the microphone is being opened, so that capturing starts with the first word.
     const worklet = ctx.resume().then(() => ctx.audioWorklet.addModule("/pcm-worklet.js"));
     worklet.catch(() => undefined);
-    const s: LiveSession = { ws: null, ctx, state: "streaming", text: "", late: true, blob: null, stopped: false, timer: null };
+    const s: LiveSession = {
+      ws: null, ctx, nodes: [], state: "streaming", text: "", late: true,
+      firstChunkAt: 0, lastChunkAt: 0, stoppedAt: 0, pcmBytes: 0, maxPeak: 0,
+      blob: null, stopped: false, timer: null,
+    };
+    ctx.onstatechange = () => {
+      if (live.current === s && !s.stopped && s.state === "streaming" && ctx.state === "suspended") {
+        void ctx.resume().catch(() => undefined);
+      }
+    };
     live.current = s;
     const stream = await microphone();
     if (!stream) return;
@@ -289,6 +331,19 @@ export function useVoiceInput(
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
         if (s.stopped || s.state !== "streaming") return;
         if (!e.data.byteLength) return;
+        const now = performance.now();
+        const samples = new Int16Array(e.data);
+        let peak = s.maxPeak;
+        for (let i = 0; i < samples.length; i++) {
+          const v = samples[i] < 0 ? -samples[i] : samples[i];
+          if (v > peak) peak = v;
+        }
+        s.maxPeak = peak;
+        s.pcmBytes += e.data.byteLength;
+        if (!first && s.lastChunkAt > 0 && now - s.lastChunkAt > LIVE_MAX_CHUNK_GAP_MS) {
+          s.late = true;
+        }
+        s.lastChunkAt = now;
         if (ws.readyState === WebSocket.OPEN) ws.send(e.data);
         else {
           queuedBytes += e.data.byteLength;
@@ -297,16 +352,19 @@ export function useVoiceInput(
         }
         if (first) {
           first = false;
+          s.firstChunkAt = now - e.data.byteLength / PCM_BYTES_PER_MS;
           if (s.timer !== null) window.clearTimeout(s.timer);
           s.timer = null;
-          s.late = performance.now() - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
+          s.late = now - opened - e.data.byteLength / PCM_BYTES_PER_MS > LIVE_LATE_MS;
           releasePcmWait();
         }
       };
       // Through a silent gain to the output, so that the graph is pulled and the worklet runs.
+      const source = ctx.createMediaStreamSource(stream);
       const mute = ctx.createGain();
       mute.gain.value = 0;
-      ctx.createMediaStreamSource(stream).connect(node).connect(mute).connect(ctx.destination);
+      s.nodes.push(source, node, mute);
+      source.connect(node).connect(mute).connect(ctx.destination);
       ws.onopen = () => {
         if (s.state !== "streaming") return;
         ws.send(JSON.stringify({ type: "start", keywords: keywords() }));
@@ -333,6 +391,7 @@ export function useVoiceInput(
           }
           s.state = "done";
           onTextRef.current(text, false);
+          warnIfSilentMic(s, text);
           settleLive(s);
         } else if (msg.type === "error") {
           fail();
@@ -347,6 +406,14 @@ export function useVoiceInput(
 
   const stopLive = (s: LiveSession) => {
     s.stopped = true;
+    s.stoppedAt = performance.now();
+    if (s.firstChunkAt > 0) {
+      const wallMs = s.stoppedAt - s.firstChunkAt;
+      const pcmMs = s.pcmBytes / PCM_BYTES_PER_MS;
+      if (wallMs > 1500 && wallMs - pcmMs > LIVE_MAX_DRIFT_MS) {
+        s.late = true;
+      }
+    }
     void s.ctx?.suspend().catch(() => undefined);
     if (s.state === "streaming" && s.late) s.state = "failed";   // the recording has the whole of it
     if (s.state === "streaming") {
