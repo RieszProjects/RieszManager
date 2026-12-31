@@ -1,0 +1,103 @@
+button.mini {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: calc(env(safe-area-inset-left) + 14px);
+  display: block;
+  padding: 4px;
+  width: 156px;
+  background: linear-gradient(105deg, #f4cc83, #fff1bc 42%, #e4b371);
+  border: 2px solid #68432d;
+  border-radius: 3px;
+  box-shadow:
+    0 3px #603922,
+    0 5px 8px #38251f60;
+  transition: transform 0.16s;
+}
+.mini canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  outline: 1px solid #966c43;
+  image-rendering: pixelated;
+}
+.mini::before,
+.mini::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 6px;
+  border: 2px solid #553624;
+  background: linear-gradient(#fff0b6 0 30%, #d59a50 30% 66%, #9f5b36 66%);
+  box-shadow:
+    inset 3px 0 #905432,
+    inset -3px 0 #905432;
+  border-radius: 3px;
+}
+.mini::before {
+  top: -4px;
+}
+.mini::after {
+  bottom: -5px;
+}
+.mini span {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  bottom: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96%;
+  font: 600 12px/19px var(--serif);
+  padding: 0 10px;
+  background: #24473f;
+  color: #fff2ca;
+  border: 1px solid #f3d189;
+  outline: 2px solid #603922;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+.mini b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini span[data-floor]:not([data-floor=''])::after {
+  content: attr(data-floor);
+  margin-left: 5px;
+  color: #ffe39a;
+}
+.mini span:has(b:empty) {
+  display: none;
+}
+@media (hover: hover) {
+  button.mini:hover {
+    transform: translateY(2px) rotate(-1deg);
+  }
+}
+@media (max-width: 760px), (max-height: 480px) {
+  button.mini {
+    width: 92px;
+    left: calc(env(safe-area-inset-left) + 10px);
+    top: calc(env(safe-area-inset-top) + 8px);
+    padding: 2px;
+  }
+  .mini span {
+    font-size: 10px;
+    line-height: 15px;
+    padding-inline: 4px;
+    bottom: -10px;
+  }
+  .mini::after,
+  .mini::before {
+    height: 4px;
+    border-width: 1px;
+    left: -4px;
+    right: -4px;
+  }
+  .mini::after {
+    bottom: -3px;
+  }
+  .mini::before {
+    top: -3px;
+  }
+}

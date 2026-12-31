@@ -23,7 +23,7 @@ const employee = (id: number): Person => ({
   excerpt: '',
 })
 const team = Array.from({ length: 8 }, (_, i) => employee(i))
-const place = (game: Play) => areaAt(wingAt(game.plan, game.hero.x), game.hero)
+const place = (game: Play) => areaAt(wingAt(game.plan, game.hero), game.hero)
 function run(game: Play, frames: number) {
   for (let i = 0; i < frames; i++) {
     const before = { x: game.hero.x, y: game.hero.y }
@@ -62,7 +62,7 @@ test('keyboard alone crosses thresholds into every room, retraces and reaches an
   walkTo('w', 40, 'hall')
   walkTo('d', 576, 'hall')
   walkTo('w', -68, 'work')
-  assert.equal(wingAt(g.plan, g.hero.x).project.id, '夏')
+  assert.equal(wingAt(g.plan, g.hero).project.id, '夏')
 })
 test('every work and break position reachable, including extended rows', () => {
   for (const count of [1, 8, 25, 50]) {
@@ -136,7 +136,7 @@ test('fast long-hall travel is continuous, stops at the named project and ignore
   const g = new Play(() => {})
   const offices = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: '工坊' + i, path: '' }))
   g.sync(offices, [])
-  g.go({ x: 0, y: -320 })
+  g.go({ x: 0, y: g.plan.campus.north - 40 })
   assert.equal(g.hero.path.length, 0)
   const goal = g.plan.wings[29].rooms.work
   g.go(goal)
@@ -144,15 +144,15 @@ test('fast long-hall travel is continuous, stops at the named project and ignore
   for (let i = 0; i < 1200 && g.hero.path.length; i++) {
     const last = { ...g.hero }
     g.tick(1 / 60, false, still)
-    crossed.add(wingAt(g.plan, g.hero.x).project.id)
-    const express = last.y === 40 && g.hero.y === 40
+    crossed.add(wingAt(g.plan, g.hero).project.id)
+    const express =
+      (last.y === g.hero.y && g.plan.campus.rows.some((r) => last.y === r.y + 40 || last.y === r.path)) ||
+      (last.x === g.hero.x && g.plan.campus.lanes.includes(last.x))
     assert.ok(distance(g.hero, last) <= (express ? 20.01 : 3))
     assert.ok(g.plan.floor.clear(last, g.hero), JSON.stringify([last, g.hero]))
   }
-  assert.deepEqual(
-    [...crossed],
-    offices.map((o) => o.id),
-  )
+  assert.ok(crossed.has(offices[0].id) && crossed.size > 1)
+  assert.equal(wingAt(g.plan, g.hero).project.id, offices.at(-1)!.id)
   assert.ok(distance(goal, g.hero) < 1)
 })
 test('intern arrivals queue and cross the centre of the entrance', () => {
@@ -221,9 +221,9 @@ test('furniture and shadows stay clear of the entire south wall when either loun
       Array.from({ length: n }, (_, i) => employee(i)),
     )
     for (const a of plan.items) {
-      const wing = wingAt(plan, a.x)
-      if (a.y < 96 || a.y > wing.bottom) continue
-      assert.ok(a.y + 6 <= wing.bottom + 6 - wallHeight, JSON.stringify({ n, a }))
+      const wing = wingAt(plan, a)
+      if (!a.project || a.y < wing.y + 96 || a.y > wing.y + wing.bottom) continue
+      assert.ok(a.y + 6 <= wing.y + wing.bottom + 6 - wallHeight, JSON.stringify({ n, a }))
     }
   }
 })

@@ -185,8 +185,8 @@ export function Journal(book: JournalProps) {
     return () => clearInterval(timer)
   }, [])
   const roomsById = new Map<string, Area>()
-  for (const [id, a] of book.staff) roomsById.set(id, areaAt(wingAt(sceneAt(plan, a), a.x), a))
-  const ground = wingAt(plan, position.x)
+  for (const [id, a] of book.staff) roomsById.set(id, areaAt(wingAt(sceneAt(plan, a), a), a))
+  const ground = wingAt(plan, position)
   const here = wingOn(plan, ground.project.id, position.level ?? 1) ?? ground
   const area = areaAt(here, position)
   // Keep the preview independent of movement and resolve it against each new layout.

@@ -1,3 +1,4 @@
+import type { Campus } from '../world/campus'
 import type { Rect } from '../world/geometry'
 import { stamp, type Plot } from './gardenPixels'
 import { fence } from './gardenWood'
@@ -50,24 +51,20 @@ function finial(p: Plot, x: number, y: number) {
   ])
 }
 
-export function boundary(p: Plot, left: number, right: number, south: number, view: Rect) {
+export function boundary(p: Plot, { left, right, north, south }: Campus, view: Rect) {
   const r = view.x + view.w,
     b = view.y + view.h
-  if (b < south - 242 || view.y > south + 5) return
-  for (const x of [left + 10, right - 10]) {
+  for (const x of [left, right]) {
     if (x + 8 < view.x || x - 5 > r) continue
-    for (let y = south - 208; y <= south; y += 16) sideRail(p, x, y)
+    for (let y = north + 16; y <= south + 8; y += 16) if (y >= view.y - 6 && y < b + 32) sideRail(p, x, y)
   }
-  if (b < south - 23) return
-  const mid = (left + right) / 2
-  p('#38543a40', left, south - 4, mid - left - 24, 9)
-  p('#38543a40', mid + 24, south - 4, right - mid - 24, 9)
-  for (let x = Math.max(left, Math.floor(view.x / 16) * 16); x < Math.min(right, r); x += 16) {
-    if (Math.abs(x + 8 - mid) <= 24) continue
-    fence((ink, i, j, w, h) => p(ink, x + 8 + i, south + j, w, h), Math.abs(x / 16))
-  }
-  for (let x = left; x <= right; x += 96) {
-    if (x === mid) continue
-    if (x + 5 >= view.x && x - 5 <= r) finial(p, x, south)
+  for (const y of [north, south]) {
+    if (b < y - 26 || view.y > y + 6) continue
+    p('#38543a40', left, y - 4, right - left, 9)
+    for (let x = left; x < right; x += 16) {
+      if (x + 22 < view.x || x > r + 6) continue
+      fence((ink, i, j, w, h) => p(ink, x + 8 + i, y + j, w, h), Math.abs(x / 16))
+    }
+    for (let x = left; x <= right; x += 96) if (x + 5 >= view.x && x - 5 <= r) finial(p, x, y)
   }
 }

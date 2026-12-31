@@ -5,7 +5,7 @@ import type { Target } from './targets'
 export type Event =
   | { type: 'person'; id: string }
   | { type: 'files' | 'new'; project: string }
-  | { type: 'journal' | 'home' | 'badge' }
+  | { type: 'atlas' | 'journal' | 'home' | 'badge' }
   | { type: 'discover'; kind: string; label: string }
   | { type: 'area'; label: string; project: string }
   | { type: 'notice'; label: string }

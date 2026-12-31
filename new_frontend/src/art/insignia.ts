@@ -36,6 +36,18 @@ const seals = [
   ]},
 ]
 
+// A woven, foreshortened version sits flush with the floor between the posts.
+export function inlay(p: Plot, x: number, y: number, seed: number) {
+  const {enamel, rows} = seals[seed % seals.length]
+  for (let j = -7; j <= 7; j++) {
+    const half = 15 - Math.max(0, Math.abs(j)-3)*2
+    p('#b98d58', x-half, y+j, 2*half+1)
+    if (Math.abs(j)<7) p('#f3d6a1', x-half+2, y+j, 2*half-3)
+    if (Math.abs(j)<6) p(enamel, x-half+3, y+j, 2*half-5)
+  }
+  stamp(p, {w:'#fff0ce',y:'#eac68c',a:'#c89460'}, x-6, y-4, rows.filter((_,i)=>i!==2 && i!==8))
+}
+
 export function crest(p:Plot, x:number,y:number,seed:number,large=false) {
   const {enamel,rows}=seals[seed%seals.length]
   const radius=large?15:11

@@ -5,6 +5,7 @@ import { noise } from './interiorFloor'
 const limestone = ['#dfceac', '#e7d7b6', '#e3d2af', '#e9d9ba', '#e6d5b2']
 
 function slab(p: Plot, x: number, y: number, w: number, h: number) {
+  if (w < 4) return
   const n = noise(x, y)
   const face = limestone[Math.floor(n * limestone.length)]
   p('#cbb692', x, y + 1, w - 1, h - 1)
@@ -65,7 +66,7 @@ export function approach(p: Plot, x: number, bottom: number, view: Rect) {
 export function avenue(p: Plot, left: number, right: number, y: number, view: Rect) {
   if (view.y > y + 27 || view.y + view.h < y - 29) return
   // 横径板缝按世界坐标错开。竖径和台阶在交汇处盖住边砖。
-  const start = Math.max(left, Math.floor((view.x - 24) / 24) * 24)
+  const start = left + Math.max(0, Math.floor((view.x - 24 - left) / 24) * 24)
   const end = Math.min(right, view.x + view.w + 24)
   if (start >= end) return
   p('#b9a585', start, y - 24, end - start, 44)

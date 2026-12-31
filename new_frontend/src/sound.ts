@@ -1,8 +1,10 @@
-// A short filtered impulse gives each step a different grain, without scheduling a beat.
+import { readLocal, writeLocal } from './storage'
+
 export class Sound {
   private track = new Audio()
   private context?: AudioContext
-  enabled = localStorage.getItem('studio-sound') !== 'off'
+  private stepAt = -1
+  enabled = readLocal('studio-sound') !== 'off'
   constructor() {
     this.track.preload = 'none'
     this.track.src = '/music.mp3'
@@ -18,7 +20,7 @@ export class Sound {
   }
   toggle() {
     this.enabled = !this.enabled
-    localStorage.setItem('studio-sound', this.enabled ? 'on' : 'off')
+    writeLocal('studio-sound', this.enabled ? 'on' : 'off')
     if (this.enabled) this.start()
     else this.track.pause()
   }
@@ -29,6 +31,10 @@ export class Sound {
   tap(kind: 'door' | 'step' | 'paper') {
     const c = this.context
     if (!this.enabled || !c || c.state !== 'running') return
+    if (kind === 'step') {
+      if (c.currentTime - this.stepAt < 0.135) return
+      this.stepAt = c.currentTime
+    }
     const length = kind === 'step' ? 0.065 : 0.17
     const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * length), c.sampleRate)
     const wave = buffer.getChannelData(0)

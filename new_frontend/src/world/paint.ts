@@ -21,6 +21,7 @@ export type Frame = {
   focus?: Target
   nearby?: boolean
   camera: Point
+  landing?: Point & { level?: number; time: number }
   anonymous?: boolean
   mobile: boolean
 }
@@ -122,7 +123,8 @@ export class Painter {
         const { kind } = a
         const npc = a.owner ? life.staff.get(a.owner) : undefined
         const chair = kind === 'chair'
-        const front = chair && !a.owner && participants.some((n) => n.dir === 'up' && n.x === a.x && n.y === a.y + 4)
+        const front =
+          chair && !a.owner && participants.some((n) => n.dir === 'up' && n.x === a.x && n.y === a.y + 4)
         const occupied = front || (!!npc && npc.seated > 0 && npc.level === plan.level)
         const seat = chair && npc && occupied ? Math.round((1 - npc.seated) * 8) : 0
         const passing = chair && npc?.path.length && !occupied && Math.hypot(npc.x - a.x, npc.y - a.y) < 24
@@ -188,6 +190,21 @@ export class Painter {
         })
     const p = pixels(c, false)
     if (!anonymous) {
+      const pin = frame.landing
+      if (pin && pin.level === hero.level && t - pin.time < 0.42) {
+        const f = (t - pin.time) / 0.42
+        const r = 9 + 13 * (1 - (1 - f) ** 2)
+        c.save()
+        c.globalAlpha = 1 - f
+        for (let i = 0; i < 16; i++) {
+          const a = (i * Math.PI) / 8
+          const u = Math.round(pin.x + r * Math.cos(a)),
+            v = Math.round(pin.y + (r * Math.sin(a)) / 2)
+          p('#8e6032', u, v + 1, 2)
+          p('#fff5bd', u, v, 2)
+        }
+        c.restore()
+      }
       layer(hero, () => {
         shadow(c, 10, 4)
         drawHuman(c, profile.player?.look ?? '12100213', hero.dir, hero.pose, hero.travel, t)
@@ -235,7 +252,7 @@ export class Painter {
     }
     layers.sort((a, b) => a.y - b.y)
     for (const layer of layers) layer.draw()
-    const room = areaAt(wingAt(plan, camera.x), camera)
+    const room = areaAt(wingAt(plan, camera), camera)
     for (let i = 0; i < 40; i++) {
       const x = this.left + Math.floor((noise(i, 91) * canvas.width + t * 2) % canvas.width)
       const y = this.top + Math.floor((noise(65, i) * canvas.height + t * 3) % canvas.height)
@@ -267,7 +284,7 @@ export class Painter {
     c.restore()
     // Both staircases share a landing. Blend live scenes by distance across
     // it, so a dropped frame or paused walk cannot separate the two views.
-    const blend = landingBlend(hero.path, hero.x - wingAt(plan, hero.x).x)
+    const blend = landingBlend(hero.path, hero.x - wingAt(plan, hero).x)
     if (blend?.alpha) {
       const adjacent = (this.adjacent ??= new Painter(document.createElement('canvas')))
       if (adjacent.canvas.width !== canvas.width) adjacent.canvas.width = canvas.width

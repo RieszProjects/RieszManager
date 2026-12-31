@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { staff } from './fixtures'
 import { distance } from '../src/world/geometry'
 import type { Actor } from '../src/world/life'
-import { areaAt, span, wingAt, wingOn } from '../src/world/plan'
+import { areaAt, wingAt, wingOn } from '../src/world/plan'
 import { Play } from '../src/world/play'
 
 const projects = ['A', 'B', 'C'].map((id) => ({ id, name: id, path: id }))
@@ -19,8 +19,8 @@ function trace(g: Play, actor: Actor, done: () => boolean, sample?: () => void) 
     assert.ok(distance({ x, y }, actor) <= (actor === g.hero ? 20 : 2.61))
     sample?.()
     if (actor.level !== level) {
-      const center = wingAt(g.plan, actor.x).x
-      assert.ok(Math.abs(actor.x - center) < 3 && actor.y < -240, `changed at ${actor.x},${actor.y}`)
+      const center = wingAt(g.plan, actor)
+      assert.ok(Math.abs(actor.x - center.x) < 3 && actor.y < center.y - 240, `changed at ${actor.x},${actor.y}`)
       levels.push(actor.level)
     }
   }
@@ -104,20 +104,27 @@ test('a room trip keeps floor and project, then a directory visit goes via the g
   assert.equal(g.press(g.plan.seats.get('C11')!.work), 'C11')
 
   g.go('A11')
-  let crossedHall = false
+  const halls = new Set<string>()
+  let crossing = false
   const levels = trace(
     g,
     g.hero,
     () => seen.length > 0,
     () => {
-      if (Math.abs(g.hero.x - span / 2) < 64) {
+      const wing = wingAt(g.scene, g.hero)
+      if (areaAt(wing, g.hero) === 'hall') {
         assert.equal(g.hero.level, 1)
-        assert.equal(areaAt(wingAt(g.scene, g.hero.x), g.hero), 'hall')
-        crossedHall = true
+        halls.add(wing.project.id)
+      }
+      if (g.hero.y > g.plan.shop.y && g.hero.y < g.plan.shop.y + 50) {
+        assert.equal(g.hero.level, 1)
+        assert.ok(g.plan.campus.lanes.includes(g.hero.x))
+        crossing = true
       }
     },
   )
-  assert.ok(crossedHall)
+  assert.deepEqual([...halls], ['C', 'A'])
+  assert.ok(crossing)
   assert.deepEqual(levels, [2, 1, 2])
   assert.deepEqual(seen, ['A11'])
   assert.equal(g.scene.wings[0].project.id, 'A')

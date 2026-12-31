@@ -21,8 +21,10 @@ function walk(game: Play, goal: Point, dt = 1 / 30, check?: (before: Point, afte
     const before = { x: h.x, y: h.y }
     game.tick(dt, false, still)
     const step = distance(before, h)
-    const straight = before.y === h.y && (h.y === 40 || h.y === game.plan.court.y)
-    assert.ok(step <= (straight ? 20 : 175 * Math.min(dt, 0.05)) + 1e-6, `step ${step} at ${before.x},${before.y}`)
+    const straight =
+      (before.y === h.y && game.plan.campus.rows.some((r) => h.y === r.y + 40 || h.y === r.path)) ||
+      (before.x === h.x && game.plan.campus.lanes.includes(h.x))
+    assert.ok(step <= (straight ? 18 : 175 * Math.min(dt, 0.05)) + 1e-6, `step ${step} at ${before.x},${before.y}`)
     assert.ok(game.scene.floor.clear(before, h), `blocked at ${h.x},${h.y}`)
     check?.(before, h)
   }
@@ -53,13 +55,13 @@ test('a stalled frame cannot skip the hall turn or jump through the study doorwa
   walk(g, goal, 0.4, (a, b) => assert.ok(a.x === b.x || a.y === b.y, 'cut across a hall turn'))
 })
 
-test('keyboard and analog stick keep their own walk and run speeds after a pause', () => {
-  // The inner stick range scales the walking speed by the deflection.
+test('normal and fast movement keep the frame limit even after a pause', () => {
   for (const [keys, y, speed] of [
-    [['s'], 0, 76],
-    [['arrowdown', 'shift'], 0, 132],
-    [[], 0.75, 64 * 0.75],
-    [[], 1, 112],
+    [['s'], 0, 120],
+    [['arrowdown', 'shift'], 0, 168],
+    [[], 0.5, 45],
+    [[], 0.75, 91.875],
+    [[], 1, 168],
   ] as const) {
     const g = start()
     g.keys = new Set(keys)
@@ -76,7 +78,9 @@ test('a floor tap keeps its offset in C when B disappears before release or duri
   for (const releaseFirst of [false, true]) {
     const g = start()
     const [a, , c, d] = projects
-    const tap = g.press({ x: 2 * span + 8, y: -107 })
+    const office = g.plan.byProject.get(c.id)!
+    const dest = { x: office.x + 8, y: office.y - 107 }
+    const tap = g.press(dest)
     if (releaseFirst) {
       g.point(tap)
       for (let i = 0; i < 10; i++) g.tick(0.05, false, still)
@@ -84,8 +88,8 @@ test('a floor tap keeps its offset in C when B disappears before release or duri
     }
     g.sync([a, c, d], [])
     if (!releaseFirst) g.point(tap)
-    walk(g, { x: span + 8, y: -107 })
-    assert.equal(wingAt(g.scene, g.hero.x).project.id, 'C')
+    walk(g, dest)
+    assert.equal(wingAt(g.scene, g.hero).project.id, 'C')
   }
 })
 
@@ -94,7 +98,7 @@ test('deleting B while crossing its hall still leads to the study in C', () => {
   const [a, b, c, d] = projects
   g.go(g.plan.wings[2].rooms.study)
   for (let i = 0; i < 100 && g.hero.x < span - 40; i++) g.tick(0.05, false, still)
-  assert.equal(wingAt(g.scene, g.hero.x).project.id, b.id)
+  assert.equal(wingAt(g.scene, g.hero).project.id, b.id)
   g.sync([a, c, d], [])
   walk(g, g.plan.byProject.get(c.id)!.rooms.study)
 })
@@ -117,7 +121,7 @@ test('the connected garden reaches the central court and the far wing without go
   const garden = g.plan.wings[0].rooms.garden
   g.go(garden)
   walk(g, garden)
-  for (const goal of [g.plan.court, g.plan.wings[3].rooms.garden]) {
+  for (const goal of [g.plan.court, g.plan.wings[1].rooms.garden]) {
     g.go(goal)
     walk(g, goal, 0.2, (a, b) => {
       assert.ok(b.x > a.x)

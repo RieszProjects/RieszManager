@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-export type Panel = 'journal' | 'person' | 'badge' | 'edit' | 'files' | 'desk'
+export type Panel = 'atlas' | 'journal' | 'person' | 'badge' | 'edit' | 'files' | 'desk'
 
 // One entry protects the entire visit. A Back triggered by our own cleanup
 // can arrive after the next sheet has already opened.
@@ -39,9 +39,11 @@ export async function fold(layer: HTMLElement | null) {
       { opacity: 1 },
       {
         opacity: 0,
-        transform: matchMedia('(max-width:759px)').matches
-          ? 'translateY(36px) scale(.98)'
-          : 'translateX(52px) scale(.96)',
+        transform: layer.classList.contains('atlas-sheet')
+          ? 'scale(.91)'
+          : matchMedia('(max-width:759px)').matches
+            ? 'translateY(36px) scale(.98)'
+            : 'translateX(52px) scale(.96)',
       },
     ],
     { duration: 160, easing: 'ease-in', fill: 'forwards' },
@@ -62,11 +64,11 @@ export function usePanels() {
   const origins = useRef<Element[]>([])
   const panel = stack.at(-1) ?? ''
   // Phone keyboards can shrink the visual viewport without resizing the page.
-  // Keep the conversation and its input together without rescaling the world.
+  // Fit the open sheet without rescaling the underlying world.
   useLayoutEffect(() => {
     const sheet = layer.current
     const view = window.visualViewport
-    if (panel !== 'person' || !view || !sheet) return
+    if ((panel !== 'person' && panel !== 'atlas') || !view || !sheet) return
     const fit = () => {
       if (view.scale !== 1) return
       sheet.style.setProperty('--sheet-height', view.height + 'px')
@@ -113,7 +115,12 @@ export function usePanels() {
         if (e.key === 'Escape') e.target.blur()
         return
       }
-      if (e.key === 'Escape' || (panel === 'journal' && e.key.toLowerCase() === 'm')) close()
+      if (
+        e.key === 'Escape' ||
+        (panel === 'atlas' && e.key.toLowerCase() === 'g') ||
+        (panel === 'journal' && e.key.toLowerCase() === 'm')
+      )
+        close()
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)

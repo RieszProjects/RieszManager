@@ -1,3 +1,4 @@
+import { MiniMap, type MiniHandle } from './map/MiniMap'
 import { useLayoutEffect, useRef } from 'react'
 import type { Profile } from './cards/service'
 import { displayName } from './world/identity'
@@ -8,15 +9,17 @@ import type { Point } from './world/geometry'
 
 type Props = { game: Play; profile: Profile; overlay: string; anonymous?: boolean }
 export function Stage(props: Props) {
+  const mini = useRef<MiniHandle>(null)
   const canvas = useRef<HTMLCanvasElement>(null),
     tag = useRef<HTMLSpanElement>(null),
     thumb = useRef<HTMLDivElement>(null)
   const current = useRef(props)
+  const resetInput = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
     current.current = props
   }, [props])
   useLayoutEffect(() => {
-    if (props.overlay) props.game.reset()
+    if (props.overlay) resetInput.current?.()
   }, [props.overlay, props.game])
   const game = props.game
   useLayoutEffect(() => {
@@ -42,10 +45,12 @@ export function Stage(props: Props) {
       drag = undefined
       thumb.current!.hidden = true
     }
+    resetInput.current = reset
     const key = (e: KeyboardEvent) => {
       if (current.current.overlay || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
       leave()
       const k = e.key.toLowerCase()
+      if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return
       if (['w', 's', 'a', 'd', 'arrowleft', 'arrowdown', 'arrowright', 'arrowup', 'shift'].includes(k)) {
         game.keys.add(k)
         e.preventDefault()
@@ -53,6 +58,10 @@ export function Stage(props: Props) {
       if (e.repeat) return
       if (k === 'e' || k === ' ' || k === 'enter') {
         game.interact()
+        e.preventDefault()
+      }
+      if (k === 'g') {
+        game.emit({ type: 'atlas' })
         e.preventDefault()
       }
       if (k === 'm' || k === 'tab' || k === 'escape') {
@@ -108,8 +117,8 @@ export function Stage(props: Props) {
       if (anonymous) {
         game.life.time += dt
         game.animals = game.garden.visible(game.plan, game.life.time, game.camera)
-        game.camera.x = Math.round(Math.sin(now / 14000) * 24)
-        game.camera.y = game.plan.wings[0].bottom + 82
+        game.camera.x = game.plan.court.x + Math.round(Math.sin(now / 14000) * 24)
+        game.camera.y = game.plan.court.y + 18
       } else {
         const offset = { x: 0, y: 0 }
         if (overlay === 'person' || overlay === 'desk' || overlay === 'files') {
@@ -129,11 +138,13 @@ export function Stage(props: Props) {
         profile,
         animals: game.animals,
         camera: game.camera,
+        landing: game.landing,
         focus: f,
         nearby: !pointed || pointed === game.focus,
         anonymous,
         mobile: matchMedia('(pointer:coarse)').matches,
       })
+      mini.current?.paint(painter)
       const label = tag.current!
       label.hidden = !f
       if (f) {
@@ -141,7 +152,8 @@ export function Stage(props: Props) {
         if (label.textContent !== text) label.textContent = text
         const y = promptY(f, game.hero) - 12
         const pad = label.offsetWidth / 2 + 8
-        label.style.left = Math.max(pad, Math.min(el.clientWidth - pad, (f.x - painter.left) * painter.scale)) + 'px'
+        label.style.left =
+          Math.max(pad, Math.min(el.clientWidth - pad, (f.x - painter.left) * painter.scale)) + 'px'
         label.style.top = Math.min(el.clientHeight - 6, Math.max(34, (y - painter.top) * painter.scale)) + 'px'
       }
     }
@@ -155,6 +167,7 @@ export function Stage(props: Props) {
     el.addEventListener('pointercancel', reset)
     el.addEventListener('pointerleave', leave)
     return () => {
+      resetInput.current = null
       observer.disconnect()
       cancelAnimationFrame(raf)
       window.removeEventListener('keydown', key)
@@ -170,6 +183,7 @@ export function Stage(props: Props) {
   return (
     <>
       <canvas ref={canvas} tabIndex={-1} className="world" aria-label="事务所" />
+      {!props.overlay && !props.anonymous && <MiniMap ref={mini} game={game} />}
       <span ref={tag} className="nametag" hidden />
       <div ref={thumb} hidden className="stick" />
     </>

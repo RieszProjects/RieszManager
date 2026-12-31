@@ -8,11 +8,16 @@ const base = -216
 const apex = base - 38
 const lane = 18
 // A 32px visitor should step far enough past the runner to reveal its arrow.
-export const landingY = base + 24
+const approach = 24
+const landingY = base + approach
+
+export function atLanding(hero: Point, stair: Stair) {
+  return Math.abs(hero.x - stair.x) <= 18 && hero.y > stair.y && hero.y <= stair.y + approach
+}
 
 export function installStairs(scene: Scene, wing: Wing) {
   const { x, level, project, total } = wing
-  scene.floor.add({ x: x - 44, y: wing.top, w: 88, h: base - wing.top })
+  scene.floor.add({ x: x - 44, y: wing.y + wing.top, w: 88, h: base - wing.top })
   // At the exact centre of a double staircase, walking north continues up.
   for (const sign of [1, -1]) {
     const to = level + sign
@@ -21,7 +26,7 @@ export function installStairs(scene: Scene, wing: Wing) {
         kind: 'stairs',
         width: 34,
         x: x + lane * sign,
-        y: base,
+        y: wing.y + base,
         project: project.id,
         level,
         to,
@@ -29,19 +34,20 @@ export function installStairs(scene: Scene, wing: Wing) {
   }
 }
 
-export function landing(x: number, level: number, direction: number): Spot {
-  return { x: x + lane * direction, y: landingY, level }
+export function landing(origin: Point, level: number, direction: number): Spot {
+  return { x: origin.x + lane * direction, y: origin.y + landingY, level }
 }
 
 // The two scenes share the same half-landing. Change floors only at its centre,
 // then finish the return flight before accepting another walking direction.
-export function flight(x: number, level: number, direction: number): Waypoint[] {
+export function flight(origin: Point, level: number, direction: number): Waypoint[] {
   const to = level + direction
+  const { x, y } = origin
   return [
-    { x: x + lane * direction, y: apex, level, stair: true },
-    { x, y: apex, level: to, stair: true, otherLevel: to },
-    { x: x - lane * direction, y: apex, level: to, stair: true, otherLevel: level },
-    { ...landing(x, to, -direction), stair: true },
+    { x: x + lane * direction, y: y + apex, level, stair: true },
+    { x, y: y + apex, level: to, stair: true, otherLevel: to },
+    { x: x - lane * direction, y: y + apex, level: to, stair: true, otherLevel: level },
+    { ...landing(origin, to, -direction), stair: true },
   ]
 }
 
@@ -53,7 +59,7 @@ export function finishFlight(path: Waypoint[]) {
 
 export function stairExit(stair: Stair) {
   const direction = stair.to - stair.level
-  return landing(stair.x - lane * direction, stair.to, -direction)
+  return landing({ x: stair.x - lane * direction, y: stair.y - base }, stair.to, -direction)
 }
 
 export function landingBlend(path: Waypoint[], dx: number) {

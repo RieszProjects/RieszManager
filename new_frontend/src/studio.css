@@ -153,18 +153,19 @@ button.primary {
   font-size: clamp(18px, 2.2vw, 28px);
   letter-spacing: 0.14em;
   top: max(10%, 65px);
-  background: radial-gradient(ellipse at center, #233833d9 8%, #243b35aa 42%, transparent 73%);
+  background: radial-gradient(ellipse at center, #233833eb 12%, #243b35cf 45%, transparent 73%);
   animation: chapter 2.3s ease both;
   padding: 12px 30px;
-  max-width: calc(100vw - 128px);
+  max-width: calc(100vw - 356px);
 }
 .title span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .title span:last-child { flex: none; white-space: pre; }
-@media (max-width: 600px) {
+@media (max-width: 760px), (max-height:480px) {
   .title {
+    max-width:calc(100vw - 182px);left:calc(50% + 16px);
     padding-inline: 13px;
     letter-spacing: .04em;
     font-size: clamp(15px, 4.6vw, 18px);
@@ -192,8 +193,8 @@ button.primary {
   background: radial-gradient(ellipse at center, #142f2df0 6%, #1e3837b5 43%, transparent 73%);
 }
 .offline {
-  top: 48px;
-  left: 32px;
+  left: max(35px,calc(100% - 38px));
+  top:112px;
 }
 .stick {
   position: fixed;
@@ -231,11 +232,11 @@ button.primary {
   }
 }
 @keyframes chapter {
-  0%,
   100% {
     opacity: 0;
   }
-  20%,
+  0% { opacity:.88; }
+  10%,
   76% {
     opacity: 1;
   }

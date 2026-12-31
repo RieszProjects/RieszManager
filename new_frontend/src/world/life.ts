@@ -81,7 +81,7 @@ export class Life {
     for (const p of people) if (!this.order.has(p.id)) this.order.set(p.id, this.serial++)
     const roster = [...people].sort((a, b) => this.order.get(a.id)! - this.order.get(b.id)!)
     const shape = JSON.stringify([
-      projects.map((p) => [p.id, p.name]).sort(),
+      projects.map((p) => [p.id, p.name, p.path]).sort(),
       roster.map((p) => [p.id, p.project, p.intern, p.mentor]),
     ])
     const changed = this.shape !== shape
@@ -158,7 +158,7 @@ export class Life {
   }
   private gate(p: Person): Spot {
     const wing = this.plan.byProject.get(p.project) ?? this.plan.wings[0]
-    return { x: wing.x + ((hash(p.id) % 3) - 1) * 8, y: 128, level: 1 }
+    return { x: wing.x + ((hash(p.id) % 3) - 1) * 8, y: wing.y + 128, level: 1 }
   }
   private destination(person: Person, action: Worker['action'], visit?: Visit): Spot | undefined {
     if (visit) return locate(this.plan, visit.goal)
@@ -166,8 +166,8 @@ export class Life {
     const seat = this.plan.seats.get(person.id)
     if (!seat) return
     if (action === 'errand') {
-      const { x } = wingAt(this.plan, seat.work.x)
-      return { x: x + (person.intern ? 216 : -88), y: person.intern ? -96 : -40, level: seat.level }
+      const { x, y } = wingAt(this.plan, seat.work)
+      return { x: x + (person.intern ? 216 : -88), y: y + (person.intern ? -96 : -40), level: seat.level }
     }
     return action === 'work' ? seat.work : seat.tea
   }
@@ -215,7 +215,8 @@ export class Life {
           continue
         }
         if (visitor && visitor.pose !== 'walk') passVisitor(this.plan, a, visitor)
-        advance(a, dt * 52)
+        const road = a.path[0].expressLength
+        advance(a, dt * (road ? 78 : 52))
         if (!a.path.length && a.visit) {
           this.occupancy++
           a.until = this.time + a.visit.duration

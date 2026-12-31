@@ -41,37 +41,60 @@ function slope(p: Plot, view: Rect, x: number, y: number, w: number, h: number) 
 }
 
 export function exterior(p: Plot, plan: Scene, view: Rect) {
-  for (const wing of plan.wings) {
-    const { x, seed, top, west, east } = wing
-    if (x - 386 > view.x + view.w || x + 386 < view.x) continue
-    const upper = wing.level > 1
-    for (const d of [-1, 1]) {
-      const roof = d < 0 ? west : east
-      const outer = upper || (d < 0 ? wing === plan.wings[0] : wing === plan.wings.at(-1))
-      const gap = (seed >>> 8) % 39
-      grove(p, view, x + d * (93 + gap), top - 106, seed + 2)
-      grove(p, view, x + d * (190 + gap), roof - 62, seed + 4)
-      if (outer)
-        for (let j = roof - 43; j < (upper ? 130 : wing.bottom); j += 115) {
-          const u = x + d * (upper ? 357 : 335)
-          grove(p, view, u, j + gap, Math.abs(seed + j))
-        }
-      if (upper) {
-        slope(p, view, d < 0 ? x - 318 : x + 112, roof - 77, 206, 89 - roof)
-        grove(p, view, x + d * 217, 126 + gap, seed + 1)
-      }
-    }
-    if (upper) {
-      slope(p, view, x - 161, top - 78, 322, 90 - top)
-      slope(p, view, x - 318, 0, 636, 38)
+  const { x, seed, top, west, east } = plan.wings[0]
+  // From an upper window the eaves throw a deeper shadow into the canopy.
+  for (let band = 0; band < 4; band++) p('#2b4d5221', x - 304 + band * 5, 20, 615, 37 + band * 6)
+  for (let i = -4; i <= 4; i++) {
+    const u = x + i * 71 + (i % 2) * 13
+    const v = 102 + Math.floor(noise(seed, i) * 29)
+    grove(p, view, u, v, seed + i + 7)
+  }
+  for (const d of [-1, 1]) {
+    const roof = d < 0 ? west : east
+    const gap = (seed >>> 8) % 39
+    grove(p, view, x + d * (93 + gap), top - 106, seed + 2)
+    grove(p, view, x + d * (190 + gap), roof - 62, seed + 4)
+    for (let j = roof - 43; j < 130; j += 115) grove(p, view, x + d * 357, j + gap, Math.abs(seed + j))
+    slope(p, view, d < 0 ? x - 318 : x + 112, roof - 77, 206, 89 - roof)
+    grove(p, view, x + d * 217, 126 + gap, seed + 1)
+  }
+  slope(p, view, x - 161, top - 78, 322, 90 - top)
+  eaves(p, view, x, seed)
+}
+
+// Overlapping rows of rounded slates overhang the garden. The copper gutter
+// marks the near edge, above the canopy rather than down at lawn level.
+function eaves(p: Plot, view: Rect, x: number, seed: number) {
+  if (view.y > 54 || view.y + view.h < 0) return
+  p('#514039', x - 320, 0, 640, 37)
+  for (let row = 0; row < 4; row++) {
+    const y = 24 - row * 7
+    for (let i = -26; i <= 26; i++) {
+      const u = x + i * 12 + (row % 2 ? 0 : -6)
+      if (u + 12 < view.x || u > view.x + view.w) continue
+      const ink = noise(u + seed, row) > 0.5 ? '#447575' : '#4a7d7c'
+      p('#273f41', u, y, 12, 10)
+      p('#273f41', u + 2, y + 10, 8)
+      p(ink, u + 1, y, 10, 8)
+      p(ink, u + 2, y + 8, 8)
+      p('#779693', u + 2, y + 4, 2, 4)
+      p('#94ada1', u + 4, y + 8, 5)
+      p('#3e615e', u + 9, y + 4, 2, 3)
     }
   }
-  if (plan.level === 1) {
-    const { x, y } = plan.shop
-    for (const d of [-1, 1]) {
-      grove(p, view, x + d * 195, y + 99, d + 5)
-      grove(p, view, x + d * 228, y + 149, d + 4)
-      grove(p, view, x + d * 144, y + 254, d + 9)
+  p('#563b2c', x - 321, 35, 642, 6)
+  p('#bb7843', x - 320, 36, 640, 3)
+  p('#efbc7a', x - 320, 36, 640)
+  for (let u = -300; u <= 300; u += 60) {
+    p('#71432d', x + u - 2, 34, 5, 7)
+    p('#f1b767', x + u - 1, 34, 2, 6)
+    const count = Math.floor(noise(seed, u) * 8)
+    for (let i = 0; i < count; i++) {
+      const a = x + u + 8 + (i % 2) * 3,
+        b = 34 + 2 * i
+      p('#365345', a, b, 4, 4)
+      p('#749344', a, b, 3, 3)
+      p('#c1cf72', a, b, 2)
     }
   }
 }

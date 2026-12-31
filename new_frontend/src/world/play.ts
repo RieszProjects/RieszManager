@@ -2,10 +2,10 @@ import { actor, advance, face, Life } from './life'
 import { areaAt, areas, sceneAt, wingAt, type Spot } from './plan'
 import { distance, type Point } from './geometry'
 import { interactable, near, reach, type Target } from './targets'
-import { available, floorOn, pace, route, sitDown, walkingFloors } from './travel'
-import { finishFlight, landingY, stairExit } from './stairs'
+import { available, floorOn, pace, route, seatAt, sitDown, walkingFloors } from './travel'
+import { finishFlight, atLanding, stairExit } from './stairs'
 import { direction, steer } from './controls'
-import { approach, canUse, location, rebase, rendezvous, sameFloor, unobstructed } from './navigation'
+import { approach, arrival, canUse, location, rebase, rendezvous, sameFloor, unobstructed } from './navigation'
 import { addressOf, locate, subject, findTarget, type Address, type Subject } from './address'
 import { Garden, type Animal } from './pets'
 import type { Person, Project } from '../data'
@@ -18,6 +18,7 @@ export class Play {
   readonly life = new Life()
   readonly hero = actor({ x: 0, y: -100 })
   readonly camera = { x: 0, y: -112 }
+  landing?: Spot & { time: number }
   keys = new Set<string>()
   stick = { x: 0, y: 0 }
   private zone = ''
@@ -26,7 +27,7 @@ export class Play {
   private goal?: Address
   private retry = 0
   private sitUntil = 0
-  private heldStair = false
+  private returnLevel?: number
   private floors = walkingFloors(this.life)
   private occupancy = 0
   readonly garden = new Garden()
@@ -47,6 +48,10 @@ export class Play {
     const changed = this.life.sync(projects, people)
     if (changed) {
       rebase(old, this.plan, this.hero, this.camera)
+      if (this.sitUntil && !seatAt(this.scene, this.hero.path.at(-1) ?? this.hero)) {
+        this.cancel()
+        this.hero.pose = 'stand'
+      }
       this.focus = undefined
       this.updateAnimals()
     }
@@ -80,7 +85,24 @@ export class Play {
       this.approach(target)
     } else if (!clear) this.cancel()
   }
+  // Map travel and a resumed visit are explicit relocations. Reserve moving
+  // people too, and move the camera in the same frame as the player.
+  arrive(address: Address, animate = false) {
+    const point = arrival(this.life, this.floors, address)
+    if (!point) return false
+    const h = this.hero
+    Object.assign(h, actor(point))
+    this.landing = animate ? { ...point, time: this.life.time } : undefined
+    this.reset()
+    this.camera.x = h.x
+    this.camera.y = h.y - 12
+    this.zone = ''
+    this.focus = undefined
+    this.updateAnimals()
+    return true
+  }
   reset() {
+    this.returnLevel = undefined
     this.keys.clear()
     this.stick = { x: 0, y: 0 }
     this.cancel()
@@ -175,7 +197,7 @@ export class Play {
       if ((a.kind === 'desk' || a.kind === 'bench') && a.owner) {
         const owner = this.life.staff.get(a.owner)
         if (owner && (!sameFloor(owner, a) || distance(owner, a) > 28)) {
-          const room = areaAt(wingAt(sceneAt(this.plan, owner), owner.x), owner)
+          const room = areaAt(wingAt(sceneAt(this.plan, owner), owner), owner)
           this.emit({ type: 'notice', label: '前往' + areas[room] + '找同事' })
         }
         return this.go(a.owner)
@@ -207,22 +229,25 @@ export class Play {
     const to = rendezvous(target)
     if (!end && 'person' in target && target.entering > this.life.time) return
     this.retry -= dt
-    if (this.retry <= 0 && (!end || !sameFloor(end, to) || distance(to, end) > reach(target))) this.approach(target)
+    if (this.retry <= 0 && (!end || !sameFloor(end, to) || distance(to, end) > reach(target)))
+      this.approach(target)
   }
   private move(dt: number, locked: boolean) {
     const h = this.hero
     const control = direction(this.keys, this.stick)
-    if (!control || control.y >= 0) this.heldStair = false
+    if (!control || control.y >= 0) this.returnLevel = undefined
     const forced = h.path[0]?.stair || !this.floor.free(h)
     if (!locked && control && !forced) {
       this.cancel()
       steer(h, this.scene, this.floor, control, dt)
-      if (control.y < 0 && !this.heldStair && h.y <= landingY) {
-        const stairs = this.scene.stairs.find((s) => Math.abs(s.x - h.x) <= 18)
+      if (control.y < 0) {
+        // Keep the exit clear while W is held, but let a sideways step onto
+        // the other flight continue in the same direction.
+        const stairs = this.scene.stairs.find((s) => s.to !== this.returnLevel && atLanding(h, s))
         if (stairs) {
           this.go(stairExit(stairs))
           if (h.path[0]) h.path[0].stair = true
-          this.heldStair = true
+          this.returnLevel = h.level
         }
       }
     } else if (!locked && (h.path.length || this.pending)) this.follow(dt)

@@ -1,6 +1,7 @@
+import { groundTrip } from './paths'
 import { distance, Floor, type Point } from './geometry'
 import type { Life } from './life'
-import { areaAt, sceneAt, span, wingAt, wingOn, type Item, type Plan, type Scene, type Spot } from './plan'
+import { sceneAt, wingAt, wingOn, type Item, type Plan, type Scene, type Spot } from './plan'
 import { flight, landing, type Waypoint } from './stairs'
 
 // Only the player must go around a reserved seat. Its owner still needs access.
@@ -28,35 +29,9 @@ export function floorOn(scene: Scene, floors?: Floors) {
   return floors?.get(scene) ?? scene.floor
 }
 
-function corridor(plan: Plan, p: Point) {
-  const wing = wingAt(plan, p.x)
-  const area = areaAt(wing, p)
-  const door = plan.doors.find((d) => d.project === wing.project.id && d.area === area)
-  return { x: door?.x ?? p.x, y: wing.rooms.hall.y }
-}
-
-// Only split long journeys. Both shared paths run the entire width of the site.
-function groundTrip(plan: Plan, floor: Floor, from: Point, to: Point): Waypoint[] {
-  if (Math.abs(to.x - from.x) < span) return floor.route(from, to)
-  if (floor.clear(from, to)) return [{ x: to.x, y: to.y, expressLength: distance(from, to) }]
-  const bottom = plan.wings[0].bottom
-  const outside = Math.max(from.y, to.y) >= bottom
-  const connect = (p: Point) =>
-    outside ? { x: p.y >= bottom ? p.x : wingAt(plan, p.x).x, y: plan.court.y } : corridor(plan, p)
-  const exit = connect(from)
-  const entry = connect(to)
-  if (!floor.clear(exit, entry)) return floor.route(from, to)
-  const before = floor.route(from, exit)
-  const after = floor.route(entry, to)
-  if (!before.length || !after.length) return []
-  if (!distance(from, exit)) before.pop()
-  if (!distance(to, entry)) after.pop()
-  return [...before, { ...entry, expressLength: distance(exit, entry) }, ...after]
-}
-
 export function route(plan: Plan, from: Spot, to: Spot, floors?: Floors): Waypoint[] {
-  const start = wingAt(plan, from.x),
-    end = wingAt(plan, to.x)
+  const start = wingAt(plan, from),
+    end = wingAt(plan, to)
   const first = from.level ?? 1,
     last = to.level ?? 1
   if (!wingOn(plan, start.project.id, first) || !wingOn(plan, end.project.id, last)) return []
@@ -75,12 +50,12 @@ export function route(plan: Plan, from: Spot, to: Spot, floors?: Floors): Waypoi
     current = steps.at(-1)!
     return true
   }
-  function stairs(x: number, fromLevel: number, toLevel: number) {
+  function stairs(origin: Point, fromLevel: number, toLevel: number) {
     const sign = Math.sign(toLevel - fromLevel)
     for (let level = fromLevel; level !== toLevel; level += sign) {
-      const entry = landing(x, level, sign)
+      const entry = landing(origin, level, sign)
       if (!across(entry) || distance(current, entry) > 0.01) return false
-      const steps = flight(x, level, sign)
+      const steps = flight(origin, level, sign)
       path.push(...steps)
       current = steps.at(-1)!
     }
@@ -88,9 +63,12 @@ export function route(plan: Plan, from: Spot, to: Spot, floors?: Floors): Waypoi
   }
   // Adjacent upper offices have no shared corridor. Change buildings at ground level.
   const via = start === end ? Math.min(first, last) : 1
-  if (!stairs(start.x, first, via) || !stairs(end.x, via, last) || !across(to)) return []
+  if (!stairs(start, first, via) || !stairs(end, via, last) || !across(to)) return []
   return path
 }
+
+export const walkSpeed = 120
+export const runSpeed = 168
 
 export function pace(from: Point, path: Waypoint[]) {
   const next = path[0]
@@ -103,7 +81,7 @@ export function pace(from: Point, path: Waypoint[]) {
     return Math.min(1080, 175 + ramp * 1.5, 320 + next.expressLength * 0.21)
   }
   const remaining = distance(from, path.at(-1)!)
-  return Math.min(175, 75 + remaining * 0.55)
+  return Math.min(175, walkSpeed + remaining * 0.55)
 }
 
 export function available(life: Life, spot: Spot) {
@@ -113,6 +91,14 @@ export function available(life: Life, spot: Spot) {
     if (a.action === 'break' && distance(a.path.at(-1) ?? a, spot) < 16) return false
   }
   return true
+}
+
+export function seatAt(scene: Scene, stop: Point) {
+  return scene.items.some(
+    (item) =>
+      item.y + 3 === stop.y &&
+      ((item.kind === 'seat' && item.x === stop.x) || (item.kind === 'sofa' && Math.abs(item.x - stop.x) === 8)),
+  )
 }
 
 export function sitDown(life: Life, floor: Floor, from: Point, item: Item) {

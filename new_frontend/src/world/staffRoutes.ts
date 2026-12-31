@@ -41,45 +41,50 @@ export function passVisitor(plan: Plan, a: Worker, guest: Actor) {
 export function commute(plan: Plan, a: Worker, target: Spot) {
   const points: Spot[] = []
   // Cross thresholds straight on. Turn in the hall, clear of the foreground wall.
-  const source = wingAt(plan, a.x)
-  const dest = wingAt(plan, target.x)
+  const source = wingAt(plan, a)
+  const dest = wingAt(plan, target)
   const ground = a.level === 1 && (target.level ?? 1) === 1
   const seat = plan.seats.get(a.person.id)
   const seated = seat && distance(a, seat.tea) < 0.01 && a.level === seat.level
   // Leave and return on the open side of a sofa, never across a neighbour.
   if (seat && seated && a.action !== 'break') points.push(seat.visitor)
-  if (
-    ground &&
-    areaAt(source, a) === 'garden' &&
-    a.y < source.bottom &&
-    target.y < source.bottom &&
-    a.action !== 'leave'
-  )
-    points.push({ x: source.x + 14, y: 56 })
-  if (ground && a.y < 0 && target.y > 96) {
-    const x = a.person.intern ? source.rooms.study.x : source.x
-    if (a.y < -96) points.push({ x, y: a.y + 8 })
-    if (a.y < -40) points.push({ x, y: -40 })
-    points.push({ x, y: 40 })
-  }
-  if (ground && areaAt(source, a) === 'tea' && target.y < 96) {
-    const x = source.rooms.tea.x
-    points.push({ x, y: 128 }, { x, y: 48 })
-  }
-  if (ground && target.y >= dest.bottom && a.y < source.bottom) {
-    if (areaAt(source, a) === 'tea') points.push({ x: source.rooms.tea.x, y: 128 }, { x: source.rooms.tea.x, y: 52 })
-    points.push({ x: source.x - 14, y: 52 }, { x: source.x - 14, y: 132 })
-  }
-  if (ground && a.y >= source.bottom && target.y < dest.bottom && a.action !== 'leave')
-    points.push({ x: dest.x + 14, y: 132 }, { x: dest.x + 14, y: 52 })
-  if (ground && a.action === 'leave' && a.y < 96) points.push({ x: dest.x - 14, y: 52 })
-  if (ground && a.action === 'break' && (a.y < 96 || a.x < source.x + 48 || source !== dest)) {
-    const x = dest.rooms.tea.x
-    points.push({ x, y: 48 }, { x, y: 128 })
-  }
-  if (ground && a.y > 96 && target.y < 0) {
-    const x = a.person.intern ? dest.rooms.study.x : dest.x
-    points.push({ x, y: 40 }, { x, y: -40 })
+  if (ground) {
+    const from = areaAt(source, a),
+      to = areaAt(dest, target)
+    const v = a.y - source.y
+    const outside =
+      from === 'shop' || (from === 'garden' && (v >= source.bottom || Math.abs(a.x - source.x) > 288 || v < 0))
+    const outdoors = to === 'shop' || (to === 'garden' && target.y >= dest.y + dest.bottom)
+    const enter = (x: number, y: number) => points.push({ x, y: dest.y + y })
+    const exit = (x: number, y: number) => points.push({ x, y: source.y + y })
+    if (from === 'garden' && !outside && !outdoors && a.action !== 'leave') exit(source.x + 14, 56)
+    if ((from === 'work' || from === 'study') && (target.y > dest.y + 96 || outdoors)) {
+      const x = source.rooms[from].x
+      if (v < -96) exit(x, v + 8)
+      if (v < -40) exit(x, -40)
+      exit(x, 40)
+    }
+    if (from === 'tea' && (target.y < dest.y + 96 || outdoors)) {
+      exit(source.rooms.tea.x, 128)
+      exit(source.rooms.tea.x, 48)
+    }
+    if (outdoors && !outside && source.y === dest.y) {
+      exit(source.x - 14, 52)
+      exit(source.x - 14, 132)
+    }
+    if (outside && !outdoors && source.y === dest.y && a.action !== 'leave') {
+      enter(dest.x + 14, 132)
+      enter(dest.x + 14, 52)
+    }
+    if (a.action === 'leave' && !outside && v < 96) exit(source.x - 14, 52)
+    if (a.action === 'break' && from !== 'tea') {
+      enter(dest.rooms.tea.x, 48)
+      enter(dest.rooms.tea.x, 128)
+    }
+    if ((outside || v > 96) && (to === 'work' || to === 'study')) {
+      enter(dest.rooms[to].x, 40)
+      enter(dest.rooms[to].x, -40)
+    }
   }
   if (a.action === 'work' && (distance(a, target) > 10 || a.level !== target.level))
     points.push({ ...target, y: target.y + 8 })

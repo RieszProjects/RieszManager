@@ -10,19 +10,19 @@ export type Address = { project: string; level: number; room: Area | 'court'; dx
 
 export function inCourt(plan: Plan, p: Spot) {
   return (
-    (p.level ?? 1) === 1 && p.y >= plan.wings[0].bottom && p.y < plan.shop.y && Math.abs(p.x - plan.court.x) < 166
+    (p.level ?? 1) === 1 && p.y >= plan.court.y - 64 && p.y < plan.shop.y && Math.abs(p.x - plan.court.x) < 166
   )
 }
 
-export function addressOf(plan: Plan, p: Spot, sharedGarden = false): Address {
-  const wing = wingAt(plan, p.x)
+export function addressOf(plan: Plan, p: Spot): Address {
+  const wing = wingAt(plan, p)
   const local = wingOn(plan, wing.project.id, p.level ?? 1) ?? wing
   let room: Address['room'] = areaAt(local, p)
   if (room === 'garden') {
     // The approach grows at its far end. An explicit map pin belongs to the
     // wing, even when that entrance currently coincides with the fountain path.
-    if (p.y < wing.bottom) room = 'hall'
-    else if (sharedGarden || (inCourt(plan, p) && p !== wing.rooms.garden)) room = 'court'
+    if (p.y < wing.y + wing.bottom && Math.abs(p.x - wing.x) < 48 && p.y >= wing.y + 96) room = 'hall'
+    else if (inCourt(plan, p) && p !== wing.rooms.garden) room = 'court'
   }
   const base = room === 'court' ? plan.court : local.rooms[room]
   return { project: wing.project.id, level: local.level, room, dx: p.x - base.x, dy: p.y - base.y }
@@ -47,7 +47,7 @@ export type Subject =
 export function subject(plan: Plan, target: Target): Subject {
   if ('person' in target) return { person: target.person.id }
   if ('moving' in target) return { animal: target.kind }
-  const anchor = addressOf(plan, target, !target.project)
+  const anchor = addressOf(plan, target)
   return { fixture: target.kind, address: anchor, owner: 'owner' in target ? target.owner : undefined }
 }
 

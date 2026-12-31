@@ -33,7 +33,9 @@ test('six projects get different interiors that survive activity sorting and cha
     assert.notEqual(first.painting, first.companion)
     assert.notEqual(first.motif, second.motif)
     const desks = (plan: typeof empty) =>
-      plan.items.filter((p) => p.project === id && p.kind === 'desk' && p.y < 0).map((p) => [p.x, p.y, p.width])
+      plan.items
+        .filter((p) => p.project === id && p.kind === 'desk' && p.y < building.y)
+        .map((p) => [p.x, p.y, p.width])
     assert.equal(desks(empty).length, 10)
     assert.deepEqual(desks(occupied), desks(empty))
   }

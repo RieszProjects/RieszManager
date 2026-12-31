@@ -1,6 +1,5 @@
 import type { GardenKind } from '../art/garden'
-import type { Point } from './geometry'
-import type { Wing } from './plan'
+import { columnX, type Campus } from './campus'
 
 type Place = (kind: GardenKind, x: number, y: number) => void
 
@@ -50,15 +49,70 @@ const groves: [GardenKind, number, number][][] = [
   ],
 ]
 
-export function furnishCourt(wings: Wing[], center: Point, place: Place) {
+export function furnishCourt(campus: Campus, place: Place) {
+  const { court: center, lanes, rows } = campus
   const bottom = center.y - 64
   place('fountain', center.x, bottom + 140)
-  for (const { x } of wings) {
-    for (const side of [-1, 1]) {
-      place('bush', x + side * 63, bottom + 27)
-      place('bush', x + side * 197, bottom + 24)
-      if (side < 0) place('bush', x - 227, bottom + 29)
+  // Keep the two street crossings and the entire north-south run free.
+  for (const row of rows) {
+    for (const x of lanes) {
+      for (let y = row.y - 224; y < row.path - 42; y += 112) {
+        if (Math.abs(y - row.y - 40) < 98) continue
+        for (const side of [-1, 1]) {
+          const u = x + side * 50
+          place((y + row.index + side) % 3 ? 'bush' : 'tree', u, y)
+          place('tuft', u + 5, y + 12)
+        }
+      }
     }
+    for (const { x, y, east, west, seed } of row.wings) {
+      for (const side of [-1, 1]) {
+        place('bush', x + side * 63, row.path - 37)
+        place('bush', x + side * 197, row.path - 40)
+        place('tree', x + side * (88 + (seed % 32)), y - 347)
+        place('bush', x + side * 203, y + (side < 0 ? west : east) - 53)
+      }
+    }
+    for (let col = campus.firstColumn; col <= campus.lastColumn; col++) {
+      const x = columnX(col)
+      if (!row.wings.some((w) => w.x === x)) {
+        for (const d of [-1, 1]) {
+          place('tree', x + d * 170, row.y - 88)
+          place('tree', x + d * 94, row.y - 148)
+          place('bush', x + d * 104, row.y - 115)
+          place('seat', x + d * 69, row.y - 47)
+          place('bush', x + d * 102, row.y - 41)
+          place('tree', x + d * 147, row.y + 260)
+          place('bush', x + d * 124, row.y + 294)
+          place('bush', x + d * 84, row.y + 167)
+          place('tree', x + d * 204, row.y + 124)
+        }
+      }
+      for (const side of [-1, 1]) {
+        const mid = x + side * 144
+        if (!row.index && Math.abs(mid - center.x) < 288) continue
+        const list = groves[Math.abs(col * 3 + row.index + side) % groves.length]
+        for (const [kind, u, v] of list) place(kind, x + side * u, row.path - 64 + v)
+      }
+    }
+  }
+  // Little orchards flank the shop. An open apron surrounds its door.
+  for (let col = campus.firstColumn; col <= campus.lastColumn; col++) {
+    const x = columnX(col)
+    if (Math.abs(x - center.x) < 300) continue
+    const sign = col < 0 ? -1 : 1
+    for (const [dx, dy] of [
+      [-190, 327],
+      [-128, 385],
+      [41, 353],
+      [161, 409],
+      [205, 334],
+    ]) {
+      place('tree', x + sign * dx, bottom + dy)
+      place('bush', x + sign * (dx + 24), bottom + dy + 13)
+    }
+    place('seat', x - sign * 44, bottom + 331)
+    place('bush', x + sign * 92, bottom + 416)
   }
   for (const side of [-1, 1]) {
     const add: Place = (kind, u, v) => place(kind, center.x + side * u, bottom + v)
@@ -71,11 +125,8 @@ export function furnishCourt(wings: Wing[], center: Point, place: Place) {
     add('tree', 234, side < 0 ? 164 : 207)
     add('bush', 255, side < 0 ? 181 : 122)
     add('bush', 224, side < 0 ? 202 : 117)
-
-    // 以庭院中轴向两端延伸，偶数翼楼时中轴恰好穿过两楼之间。
-    for (let i = 1; i < wings.length; i++) {
-      const grove = groves[(i + (side < 0 ? 1 : 3)) % groves.length]
-      for (const [kind, u, v] of grove) add(kind, i * 288 + u, v)
-    }
+    add('tree', 195, 347)
+    add('bush', 224, 355)
+    add('tree', 228, 397)
   }
 }

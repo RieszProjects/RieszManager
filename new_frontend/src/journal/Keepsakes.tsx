@@ -52,6 +52,7 @@ export function Keepsakes({ stamps, home, badge, sound, toggle, logout }: Journa
           <dt>移动</dt><dd>方向键 / WASD，Shift 小跑</dd>
           <dt>互动</dt><dd>E / 空格</dd>
           <dt>手帐</dt><dd>M / Tab</dd>
+          <dt>园区总图</dt><dd>G</dd>
           <dt>触屏</dt><dd>拖动行走，轻点互动</dd>
         </dl>
         <button className="jn-item jn-exit" onClick={logout}><LogOut/>退出登录</button>

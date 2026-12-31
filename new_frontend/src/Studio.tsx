@@ -1,3 +1,4 @@
+import { Atlas } from './map/Atlas'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useAuth } from '@/store/auth'
@@ -15,6 +16,7 @@ import { Stage } from './Stage'
 import { usePanels } from './overlay'
 import { ChatAside } from './cards/ChatAside'
 import { Sound } from './sound'
+import { useVisit } from './useVisit'
 
 const blank: Profile = { askEnabled: false }
 function pushed(url: string) {
@@ -47,6 +49,7 @@ export function Studio() {
   const person = roster.people.find((p) => p.id === selected)
   const first = !info?.player
   const loading = !info || !plan
+  useVisit(game, auth.username, !loading && !first && roster.projects.length > 0)
   const open = (next: Record<string, string>) => {
     setPage(next)
     show('desk')
@@ -93,7 +96,11 @@ export function Studio() {
     switch (e.type) {
       case 'area':
         zone(e.project)
-        if (!game.hero.path.length || Math.abs(game.hero.path.at(-1)!.x - game.hero.x) < 288) setTitle(e.label)
+        if (
+          !game.hero.path.length ||
+          Math.hypot(game.hero.path.at(-1)!.x - game.hero.x, game.hero.path.at(-1)!.y - game.hero.y) < 288
+        )
+          setTitle(e.label)
         return
       case 'person':
         select(e.id)
@@ -165,6 +172,7 @@ export function Studio() {
         </div>
       ) : (
         <>
+          {overlay === 'atlas' && <Atlas game={game} layer={layer} back={inner} close={close} />}
           {stack.includes('journal') && (
             <div
               className={'veil book-sheet' + (overlay === 'journal' ? '' : ' covered')}
@@ -234,7 +242,9 @@ export function Studio() {
                   view={() =>
                     open({
                       session: person.session,
-                      ...(person.agent ? { agent: person.agent, title: person.title, tool: person.tool ?? '' } : {}),
+                      ...(person.agent
+                        ? { agent: person.agent, title: person.title, tool: person.tool ?? '' }
+                        : {}),
                     })
                   }
                 />

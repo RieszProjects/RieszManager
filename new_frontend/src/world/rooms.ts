@@ -1,5 +1,6 @@
 import { internRow, studio } from './studios'
-import { loungeStride, type Area, type Item, type Scene, type Seat, type Wing } from './plan'
+import { loungeStride } from './campus'
+import type { Area, Item, Scene, Seat, Wing } from './plan'
 import { capacity, type Team } from './levels'
 import { installStairs } from './stairs'
 
@@ -77,7 +78,7 @@ function groundLounge(wing: Wing, object: Place): Rest[] {
   object('plant', 228, 122)
   object('board', -92, 119)
   const reception = wing.seed % 3
-  object(reception === 1 ? 'flower' : 'clock', -245, 121)
+  object(reception === 1 ? 'flower' : 'clock', -256, 121)
   const counter = reception === 2 ? -119 : -204
   object('desk', counter, 158)
   object('chair', counter, 164)
@@ -104,9 +105,9 @@ function groundLounge(wing: Wing, object: Place): Rest[] {
       object('table', u + 4, v + 33)
       for (const side of [-1, 1])
         rests.push({
-          tea: { x: x + u + side * 8, y: v + 3 },
+          tea: { x: x + u + side * 8, y: wing.y + v + 3 },
           loungeDir: side < 0 ? 'right' : 'left',
-          visitor: { x: x + u + side * (dimensions.sofa / 2 + 5), y: v + 3 },
+          visitor: { x: x + u + side * (dimensions.sofa / 2 + 5), y: wing.y + v + 3 },
         })
     }
   }
@@ -126,9 +127,9 @@ function upperLounge(wing: Wing, object: Place): Rest[] {
       for (const side of [-1, 1]) {
         const seat = x + u + side * 8
         rests.push({
-          tea: { x: seat, y: y + 3, level },
+          tea: { x: seat, y: wing.y + y + 3, level },
           loungeDir: side < 0 ? 'right' : 'left',
-          visitor: { x: seat, y: y + 23, level },
+          visitor: { x: seat, y: wing.y + y + 23, level },
         })
       }
     }
@@ -139,14 +140,15 @@ function upperLounge(wing: Wing, object: Place): Rest[] {
 function walls(scene: Scene, wing: Wing) {
   const { x, top, east, west, bottom, level } = wing
   function wall(u: number, y: number, w: number, h: number) {
-    const b = { x: x + u, y, w, h }
+    const b = { wing, x: x + u, y: wing.y + y, w, h, outer: h === 12 && (level > 1 || y === bottom - 6) }
     scene.walls.push(b)
     scene.floor.add(b)
   }
   function door(u: number, y: number, area: Area) {
-    scene.doors.push({ x: x + u, y, project: wing.project.id, area })
+    scene.doors.push({ x: x + u, y: wing.y + y, project: wing.project.id, area })
     const half = area === 'garden' ? 44 : 24
-    for (const side of [-1, 1]) scene.floor.add({ x: x + u + side * (half + 2) - 6, y: y - 8, w: 12, h: 16 })
+    for (const side of [-1, 1])
+      scene.floor.add({ x: x + u + side * (half + 2) - 6, y: wing.y + y - 8, w: 12, h: 16 })
   }
   wall(-288, west - 8, 136, 8)
   wall(-152, top - 8, 304, 8)
@@ -186,24 +188,21 @@ function walls(scene: Scene, wing: Wing) {
   wall(-288, 210, 96, 12)
   wall(-144, 210, 96, 12)
   door(-168, 216, 'meeting')
-  if (wing === scene.wings[0]) {
-    wall(-288, 0, 8, 96)
-    scene.floor.add({ x: x - 288, y: bottom, w: 8, h: 232 })
-  }
-  if (wing === scene.wings.at(-1)) {
-    wall(280, 0, 8, 96)
-    scene.floor.add({ x: x + 280, y: bottom, w: 8, h: 232 })
+  const row = scene.campus.rows[wing.lot.row - scene.campus.rows[0].index]
+  for (const side of [-1, 1]) {
+    if (row.wings.some((other) => other.x === wing.x + 576 * side)) continue
+    const x = wing.x + 288 * side,
+      y = wing.y + 40
+    scene.portals.push({ x, y, side })
+    scene.floor.add({ x: x - 6, y: wing.y, w: 12, h: 14 })
+    scene.floor.add({ x: x - 6, y: y + 28, w: 12, h: 28 })
   }
 }
 
 export function buildShop(scene: Scene) {
   const { x, y } = scene.shop
-  const left = scene.wings[0].x - 288,
-    right = scene.wings.at(-1)!.x + 288
-  scene.floor.add({ x: left, y: y - 20, w: x - left - 24, h: 20 })
-  scene.floor.add({ x: x + 24, y: y - 20, w: right - x - 24, h: 20 })
   function wall(u: number, v: number, w: number, h: number) {
-    const b = { x: x + u, y: y + v, w, h }
+    const b = { x: x + u, y: y + v, w, h, outer: v === 170 }
     scene.walls.push(b)
     scene.floor.add(b)
   }
@@ -238,7 +237,7 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
   const place: Place = (kind, u, y, owner) => {
     const v = variants.get(kind) ?? ((wing.seed >>> 8) + level * 7) % 30
     variants.set(kind, v + 1)
-    fit(scene, id, kind, x + u, y, v, owner)
+    fit(scene, id, kind, x + u, wing.y + y, v, owner)
   }
   walls(scene, wing)
   const { stations, display, style } = studio(wing)
@@ -265,7 +264,16 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
   const rests = level === 1 ? groundLounge(wing, place) : upperLounge(wing, place)
   function desk(kind: 'desk' | 'bench', u: number, y: number, index: number, compact = false) {
     const owner = kind === 'desk' ? team.staff[index] : team.interns[index]
-    const desk = fit(scene, id, kind, x + u, y, ((wing.seed >>> 12) + index + level * 7) % 36, owner?.id, compact)
+    const desk = fit(
+      scene,
+      id,
+      kind,
+      x + u,
+      wing.y + y,
+      ((wing.seed >>> 12) + index + level * 7) % 36,
+      owner?.id,
+      compact,
+    )
     // An unused workbench has the same footprint as its future workstation.
     if (!owner && kind === 'desk' && desk.variant % 3 !== 1) desk.tableStyle = style
     place('chair', u, y + 6, owner?.id)
@@ -275,11 +283,11 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
         level,
         slot: kind === 'desk' ? index : undefined,
         internSlot: kind === 'bench' ? index : undefined,
-        work: { x: x + u, y: y + 12, level },
+        work: { x: x + u, y: wing.y + y + 12, level },
         ...rests[kind === 'desk' ? index : capacity + index],
       })
   }
-  fit(scene, id, 'curio', x + display.x, display.y, style)
+  fit(scene, id, 'curio', x + display.x, wing.y + display.y, style)
   stations.forEach((p, i) => desk('desk', p.x, p.y, i, p.compact))
   const left = style % 2 === 0
   const reading = left ? 186 : 250
@@ -287,7 +295,7 @@ export function buildRooms(scene: Scene, wing: Wing, team: Team, seats: Map<stri
   place('sofa', reading, -185)
   place('table', reading, -148)
   place(style === 0 || style === 3 ? 'plant' : 'lamp', craft, -201)
-  fit(scene, id, 'bench', x + craft, -156, level + style, undefined, true).tableStyle = style
+  fit(scene, id, 'bench', x + craft, wing.y - 156, level + style, undefined, true).tableStyle = style
   place('chair', craft, -150)
   for (let i = 0; i < Math.max(2, team.interns.length); i++) desk('bench', i % 2 ? 248 : 184, internRow(i), i)
 }

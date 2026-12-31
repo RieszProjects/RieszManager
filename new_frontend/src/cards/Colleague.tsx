@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { Segments } from '../Segments'
 import { useSessionSettings } from '../data/settings'
 import { useRoster, type Person } from '../data'
 import { Portrait } from './Portrait'
@@ -16,16 +17,6 @@ type Props = {
   speaking?: boolean
   edit: () => void
   view: () => void
-}
-
-// Keep separators as text so copying a wrapped path or model ID preserves every character.
-function Segments({ text }: { text: string }) {
-  return text.split(/(?<=[/\\])/).map((part, i) => (
-    <Fragment key={i}>
-      {i > 0 && <wbr />}
-      {part}
-    </Fragment>
-  ))
 }
 
 // Keep the complete text in the disclosure, including when closed. Only the preview is clamped.

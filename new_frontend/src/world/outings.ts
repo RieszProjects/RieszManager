@@ -34,15 +34,15 @@ export function assemble(life: Life, project: string, invite: Invite) {
     .sort((a, b) => Number(a.person.intern) - Number(b.person.intern) || a.level - b.level)
     .slice(0, 4)
   if (people.length < 2) return false
-  const x = life.plan.byProject.get(project)!.rooms.meeting.x
+  const { x, y } = life.plan.byProject.get(project)!
   send(
     life,
     people,
     [
-      { x: x - 22, y: 296 },
-      { x: x + 22, y: 342 },
-      { x: x + 22, y: 296 },
-      { x: x - 22, y: 342 },
+      { x: x - 190, y: y + 296 },
+      { x: x - 146, y: y + 342 },
+      { x: x - 146, y: y + 296 },
+      { x: x - 190, y: y + 342 },
     ],
     'meeting',
     invite,
@@ -61,16 +61,16 @@ function refreshments(life: Life, stop: Room, turn: number, invite: Invite) {
     if (a?.action === 'break' && !a.path.length && a.entering <= life.time) members.push(a)
   }
   if (members.length < 4) return
-  const { x, west, level, seed } = room
+  const { x, y, west, level, seed } = room
   const bar =
     level === 1
       ? [
-          { x: x + 78, y: 146 },
-          { x: x + 236, y: 142 },
+          { x: x + 78, y: y + 146 },
+          { x: x + 236, y: y + 142 },
         ]
       : [
-          { x: x - 240, y: west + 38, level },
-          { x: x - 176, y: west + 44, level },
+          { x: x - 240, y: y + west + 38, level },
+          { x: x - 176, y: y + west + 44, level },
         ]
   const i = (seed + turn * 3) % members.length
   const n = members.length < 7 ? 1 : 2
