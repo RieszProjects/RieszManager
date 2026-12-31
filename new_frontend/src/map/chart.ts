@@ -177,6 +177,8 @@ export function drawChart(
         break
       }
       case 'fountain': {
+        // At atlas scale the interactive landmark carries the fountain.
+        if (overview) break
         if (detailed) {
           basin(p, x, y)
           continue
@@ -197,18 +199,11 @@ export function drawChart(
       const { x, y } = wing
       estate(p, wing, X(x), Y(y - 4), scale)
       for (const b of wing.bays)
-        pavilion(
-          p,
-          X(b.x),
-          Y(y + 108),
-          Math.round(241 * scale),
-          Math.round((b.bottom - 104) * scale),
-          b.kind === 'tea',
-        )
+        pavilion(p, X(b.x), Y(y + 108), Math.round(241 * scale), Math.round((b.bottom - 104) * scale), b.kind)
     }
-    pavilion(p, X(shop.x), Y(shop.y), Math.round(288 * scale), Math.round(176 * scale), false)
+    pavilion(p, X(shop.x), Y(shop.y), Math.round(288 * scale), Math.round(176 * scale), 'shop')
   }
-  if (detailed && level === 1) shopfront(p, X(shop.x), Y(shop.y + (overview ? 144 : 23)))
+  if (!overview && detailed && level === 1) shopfront(p, X(shop.x), Y(shop.y + 23))
 }
 
 export function cityBounds(scene: Scene) {

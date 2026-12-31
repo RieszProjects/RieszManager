@@ -1,5 +1,5 @@
 import { internRow, studio } from './studios'
-import { loungeStride } from './commons'
+import { boardSide, loungeStride, meetingTable } from './commons'
 import { walls, shopWalls } from './structure'
 import type { Item, Scene, Seat, Wing } from './plan'
 import { capacity, type Team } from './levels'
@@ -38,16 +38,29 @@ const dimensions = {
   pastry: 50,
   produce: 44,
 }
-const depth: Partial<Record<Item['kind'], number>> = {
-  fountain: 28,
-  desk: 18,
-  bench: 18,
-  table: 22,
-  chair: 6,
-  conference: 26,
-  market: 34,
-  pastry: 20,
-  produce: 16,
+// The sprite width is also the click target. Feet only have to clear the
+// base at floor level; wide screens, leaves and armrests can overhang it.
+const bases: Partial<Record<Item['kind'], [width: number, depth: number]>> = {
+  desk: [44, 18],
+  bench: [32, 17],
+  chair: [14, 6],
+  sofa: [48, 10],
+  table: [36, 20],
+  bookcase: [44, 9],
+  presentation: [54, 7],
+  conference: [82, 26],
+  board: [34, 7],
+  clock: [18, 9],
+  curio: [32, 9],
+  coffee: [30, 9],
+  water: [12, 8],
+  printer: [20, 8],
+  plant: [14, 8],
+  flower: [10, 6],
+  lamp: [10, 6],
+  market: [82, 34],
+  pastry: [46, 19],
+  produce: [40, 16],
 }
 
 export function fit(
@@ -64,9 +77,18 @@ export function fit(
   const item: Item = { x, y, level: scene.level, kind, project, width, owner, variant, compact }
   scene.items.push(item)
   if (kind === 'tuft') return item
-  const w = kind === 'tree' ? 18 : kind === 'table' || kind === 'sofa' ? width : width - 2
-  const h = depth[kind] ?? 10
-  scene.floor.add({ x: x - w / 2, y: y - h, w, h })
+  const base = bases[compact ? 'bench' : kind]
+  if (base) {
+    const [w, h] = base
+    scene.floor.block({ x: x - w / 2, y: y - h, w, h: h + 1 })
+    // Commuters leave enough room for shoulders beside a tea table. The
+    // player can still squeeze past its legs to reach the sofa.
+    if (kind === 'table') scene.aisles.add({ x: x - width / 2, y: y - 22, w: width, h: 22 })
+  } else {
+    const w = kind === 'tree' ? 18 : width - 2
+    const h = kind === 'fountain' ? 28 : 10
+    scene.floor.add({ x: x - w / 2, y: y - h, w, h })
+  }
   return item
 }
 
@@ -86,12 +108,12 @@ function groundLounge(wing: Wing, object: Place): Rest[] {
     place('chair', counter, 164)
     place('lamp', counter + (reception === 2 ? 34 : -34), 154)
     place('plant', reception === 2 ? -68 : 95, 160)
-    place('presentation', reception === 1 ? 69 : -72, 263)
+    place('presentation', boardSide(wing) * 78, 263)
     place('plant', reception === 1 ? -72 : 95, 250)
-    place('conference', 0, 301)
-    for (const u of [-22, 22]) for (const v of [265, 311]) place('chair', u, v)
-    place('lamp', -87, 326)
-    place('bookcase', 80, 333)
+    place('conference', 0, meetingTable.y)
+    for (const [u, v] of meetingTable.chairs) place('chair', u, v)
+    place('lamp', -87, 336)
+    place('bookcase', 80, 336)
   }
   // Both neighbours resolve their own seats against the same furniture.
   // Only the host draws and installs its collision footprints.

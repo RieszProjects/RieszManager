@@ -2,7 +2,6 @@ import { type Ref } from 'react'
 import { Segments } from '../Segments'
 import { Postage } from '../journal/MapSymbols'
 import { Crest } from '../journal/Crest'
-import { workshops } from '../world/register'
 import type { Wing } from '../world/plan'
 import { MapIcon } from './MapIcon'
 import './index.css'
@@ -62,12 +61,23 @@ type Props = {
   query: string
   selected?: Wing
   marked?: Wing
+  sharedMark?: boolean
   visit: (wing: Wing) => void
   floors?: (wing: Wing) => void
   highlight?: (wing?: Wing) => void
 }
 
-export function OfficeIndex({ wings, matches, query, selected, marked, visit, floors, highlight }: Props) {
+export function OfficeIndex({
+  wings,
+  matches,
+  query,
+  selected,
+  marked,
+  sharedMark,
+  visit,
+  floors,
+  highlight,
+}: Props) {
   const names = new Set<string>(),
     duplicates = new Set<string>()
   for (const {
@@ -86,17 +96,13 @@ export function OfficeIndex({ wings, matches, query, selected, marked, visit, fl
           <div
             key={p.id}
             className="atlas-row guide-card"
-            data-mark={here || marked === w}
+            data-mark={here || (sharedMark ? marked?.common === w.common : marked === w)}
             onPointerEnter={() => highlight?.(w)}
             onPointerLeave={() => highlight?.()}
             onFocus={() => highlight?.(w)}
             onBlur={() => highlight?.()}
           >
-            <button
-              onClick={() => visit(w)}
-              title={p.name + ' · ' + p.path}
-              aria-current={here ? 'page' : undefined}
-            >
+            <button onClick={() => visit(w)} aria-current={here ? 'page' : undefined}>
               {selected ? (
                 <span className="guide-seal">
                   <Postage wing={w} />
@@ -105,10 +111,7 @@ export function OfficeIndex({ wings, matches, query, selected, marked, visit, fl
               ) : (
                 <Crest badge={w.badge} />
               )}
-              <span className="guide-caption">
-                <strong>{p.name}</strong>
-                <small>{workshops[w.theme]}</small>
-              </span>
+              <strong>{p.name}</strong>
               {here && <MapIcon kind="ribbon" />}
               {path && (
                 <small className="guide-path">

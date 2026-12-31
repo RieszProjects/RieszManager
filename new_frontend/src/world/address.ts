@@ -1,5 +1,6 @@
 import type { Target } from './targets'
 import { sharedRoom } from './commons'
+import { duckPond } from './courtyard'
 import type { Life } from './life'
 import type { Animal } from './pets'
 
@@ -17,12 +18,13 @@ export type Address = {
 }
 
 export function inCourt(plan: Plan, p: Spot) {
-  return (
-    (p.level ?? 1) === 1 &&
-    p.y >= Math.max(102, plan.court.y - 64) &&
-    p.y < plan.shop.y &&
-    Math.abs(p.x - plan.court.x) < 166
-  )
+  if ((p.level ?? 1) !== 1 || p.y < Math.max(102, plan.court.y - 64)) return false
+  const dx = Math.abs(p.x - plan.court.x)
+  if (p.y < plan.shop.y - 36) return dx < 166
+  // Include both banks and the path behind the shop. They move with the
+  // spring when offices expand, even where a bank meets an entrance path.
+  const pond = duckPond(plan.shop)
+  return dx < plan.shop.x - pond.x + pond.width + 30 && p.y < pond.y + pond.depth + 30
 }
 
 export function addressOf(plan: Plan, p: Spot): Address {
@@ -32,8 +34,8 @@ export function addressOf(plan: Plan, p: Spot): Address {
   if (room === 'garden') {
     // The approach grows at its far end. An explicit map pin belongs to the
     // wing, even when that entrance currently coincides with the fountain path.
-    if (p.y < wing.y + wing.bottom && Math.abs(p.x - wing.x) < 48 && p.y >= wing.y + 96) room = 'hall'
-    else if (inCourt(plan, p) && p !== wing.rooms.garden) room = 'court'
+    if (inCourt(plan, p) && p !== wing.rooms.garden) room = 'court'
+    else if (p.y < wing.y + wing.bottom && Math.abs(p.x - wing.x) < 48 && p.y >= wing.y + 96) room = 'hall'
   }
   const base = room === 'court' ? plan.court : local.rooms[room]
   const address: Address = {

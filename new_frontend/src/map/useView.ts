@@ -1,5 +1,6 @@
 import { wheelSteps } from '../world/zoom'
 import { useEffectEvent, useLayoutEffect, useRef, useState, type PointerEvent, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { distance, type Point } from '../world/geometry'
 import type { Plan } from '../world/plan'
 import { cityBounds } from './chart'
@@ -18,10 +19,20 @@ export function useView(plan: Plan) {
   const limit = Math.max(1, 0.56 / (fit || 1))
   useLayoutEffect(() => {
     const el = ref.current!
-    const observer = new ResizeObserver(() => {
-      const ratio = Math.min(el.clientWidth / bounds.w, el.clientHeight / bounds.h, 0.48)
+    const measure = () => Math.min(el.clientWidth / bounds.w, el.clientHeight / bounds.h, 0.48)
+    function apply(ratio: number) {
       setFit(ratio)
       if (ratio) setZoom((z) => Math.min(z, 0.56 / ratio))
+    }
+    let last = measure()
+    apply(last)
+    const observer = new ResizeObserver(() => {
+      const next = measure()
+      if (next === last) return
+      last = next
+      // Commit the paper and its hit targets in the same paint as the
+      // viewport change, including rotation and the on-screen keyboard.
+      flushSync(() => apply(next))
     })
     observer.observe(el)
     return () => observer.disconnect()

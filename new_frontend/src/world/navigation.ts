@@ -1,7 +1,8 @@
 import { addressOf, locate, inCourt, tenant, type Address } from './address'
 import { distance, Floor, type Point } from './geometry'
 import type { Life } from './life'
-import { areaAt, sceneAt, wingAt, type Plan, type Spot } from './plan'
+import { sharedRoom } from './commons'
+import { areas, areaAt, sceneAt, wingAt, type Plan, type Spot } from './plan'
 import { finishFlight, type Waypoint } from './stairs'
 import { isCounter, reach, type Target } from './targets'
 import { floorOn, route, type Floors } from './travel'
@@ -141,9 +142,11 @@ export function approach(life: Life, floors: Floors, from: Spot, target: Target)
   const cost = (p: Spot) => {
     const masksDisplay =
       'kind' in target && target.kind === 'curio' && Math.abs(p.x - to.x) < 29 && p.y - to.y < 34
+    const behindPrinter =
+      'kind' in target && target.kind === 'printer' && (p.y < to.y + 4 || Math.abs(p.x - to.x) < 16)
     const masksCounter =
       counter && p.y - to.y < Math.min(28, range - 7) && Math.abs(p.x - to.x) < target.width / 2 + 6
-    return distance(p, from) + (masksDisplay || masksCounter ? 96 : 0)
+    return distance(p, from) + (masksDisplay || masksCounter || behindPrinter ? 96 : 0)
   }
   choices.sort((a, b) => cost(a) - cost(b))
   if ('person' in target && target.action === 'break' && !target.path.length) {
@@ -157,7 +160,7 @@ export function approach(life: Life, floors: Floors, from: Spot, target: Target)
   return []
 }
 
-export function location(plan: Plan, p: Spot) {
+export function location(plan: Plan, p: Spot, visiting?: string) {
   const wing = wingAt(sceneAt(plan, p), p)
   const area = areaAt(wing, p)
   const garden = area === 'garden'
@@ -169,5 +172,16 @@ export function location(plan: Plan, p: Spot) {
     : area === 'shop'
       ? 'shop'
       : JSON.stringify([wing.project.id, wing.level, area])
-  return { wing, area, garden, inCourt: central, zone }
+  const shared = sharedRoom(area, wing.level)
+  const project =
+    shared && area !== 'shop' && visiting && wing.common.projects.includes(visiting) ? visiting : wing.project.id
+  const floor = wing.total > 1 ? wing.level + ' 楼 · ' : ''
+  const label = garden
+    ? central
+      ? '中央庭院'
+      : '花园'
+    : shared
+      ? areas[area]
+      : wing.project.name + ' · ' + floor + areas[area]
+  return { wing, area, garden, zone, label, project }
 }

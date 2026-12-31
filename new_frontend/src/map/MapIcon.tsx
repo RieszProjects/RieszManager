@@ -4,6 +4,38 @@ import { basin, shopfront } from './symbols'
 
 // prettier-ignore
 const glyphs = {
+  hallMini: ['.kkkkkk..','kwwwwwwk.','kwbwbwwk.','kwwwwwwkk','.kkwkkkyk','..kkkyyyk','....kkkyk','.......kk','.........'],
+  cupMini: ['..k.k....','...k.k...','.........','kkkkkkk..','kwwwwwkkk','kgggggk.k','.kwwwkkk.','..kkk....','kkkkkkkk.'],
+  lobby: [
+    '..kkkkkkkk...',
+    '.kwwwwwwwwk..',
+    'kwwwwwwwwwk..',
+    'kwbwbwbwwwk..',
+    'kwwwwwwwwwkk.',
+    'kwwwwwwwwwkyk',
+    '.kkwwkkkkkkyk',
+    '..kwkbyyyyyyk',
+    '..kkkbyyyyyyk',
+    '.....kkkkmyk.',
+    '.........kyk.',
+    '..........kk.',
+    '.............',
+  ],
+  tea: [
+    '...k..k......',
+    '..kwkkwk.....',
+    '...kwkkwk....',
+    '...kk.kk.....',
+    'kkkkkkkkk....',
+    'kwhhhhhwkwwk.',
+    'kwwwwwwhk..wk',
+    'kwggggghk..wk',
+    '.kwwwwhkwwwk.',
+    '..kwwhk.kkk..',
+    '...kkk.......',
+    'khhhhhhhhhhk.',
+    '.kkkkkkkkkk..',
+  ],
   search: ['...kkkk......','..kyyyykk....','.kyhwwwygk...','kyhwwggggk...','kywwgggggk...','kywggggggk...','kygggggwyk...','.kygggwykk...','..kyyyykkak..','...kkkk.kaak.','.........kaak','..........kak','...........k.'],
   up: ['.............','.....kkk.....','.....kyk.....','.....kyk.....','.....kyk.....','.kkkkkykkkkk.','.kyyyyyyyyyk.','.kkkkkykkkkk.','.....kyk.....','.....kyk.....','.....kyk.....','.....kkk.....','.............'],
   down: ['.............','.............','.............','.............','.............','.kkkkkkkkkkk.','.kyyyyyyyyyk.','.kkkkkkkkkkk.','.............','.............','.............','.............','.............'],
@@ -19,6 +51,8 @@ const glyphs = {
 } as const
 
 const ink = {
+  b: '#365578',
+  m: '#cf8239',
   k: '#4c3927',
   a: '#a8753f',
   y: '#f1be61',
@@ -31,7 +65,7 @@ const ink = {
 
 export function MapIcon({ kind }: { kind: keyof typeof glyphs | 'court' | 'shop' }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const size = kind === 'shop' || kind === 'court' ? 26 : kind === 'arrow' ? 9 : 13
+  const size = kind === 'shop' || kind === 'court' ? 26 : glyphs[kind].length
   useLayoutEffect(() => {
     const c = canvas.current!.getContext('2d')!
     c.clearRect(0, 0, size, size)

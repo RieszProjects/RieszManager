@@ -59,8 +59,10 @@ export function revealPassage(
   scene: Scene,
   hero: Point | undefined,
   people: Point[],
+  companion?: Point,
 ) {
-  const bodies = hero ? [hero, ...people] : people
+  const bodies = hero ? [hero, ...people] : [...people]
+  if (companion) bodies.push(companion)
   c.save()
   for (const wall of scene.walls) {
     if (wall.h !== 12 && wall.h !== 8) continue
@@ -75,7 +77,9 @@ export function revealPassage(
       // in the cached strip. A passer-by in the next aisle stays clear.
       const high = roof && Math.abs(wall.x + wall.w / 2 - a.x) < 110
       const rise = wall.h === 12 ? wallHeight - wall.h : high ? height - wall.h : 41
-      const fade = Math.min(1, (rise + 6 - gap) / 11, (20 - offset) / 11, (gap + 6) / 7)
+      const reach = !wall.wing && Math.abs(a.x - scene.shop.x) > 144 ? 9 : 20
+      const top = a === companion ? height : rise
+      const fade = Math.min(1, (top + 6 - gap) / 11, (reach - offset) / 11, (gap + 6) / 7)
       amount = Math.max(amount, fade)
     }
     if (!amount) continue

@@ -1,3 +1,4 @@
+import { meetingTable } from './commons'
 import type { Life, Worker } from './life'
 import { wingOn, type Spot } from './plan'
 import { addressOf, type Address } from './address'
@@ -46,19 +47,8 @@ export function assemble(life: Life, project: string, invite: Invite) {
     .slice(0, 4)
   if (people.length < 2) return false
   const { x } = wing.common.lobby
-  const y = wing.y + 301
-  send(
-    life,
-    people,
-    [
-      { x: x - 22, y: y - 32 },
-      { x: x + 22, y: y + 14 },
-      { x: x + 22, y: y - 32 },
-      { x: x - 22, y: y + 14 },
-    ],
-    'meeting',
-    invite,
-  )
+  const places = meetingTable.chairs.map(([u, v]) => ({ x: x + u, y: wing.y + v + 4 }))
+  send(life, people, places, 'meeting', invite)
   return true
 }
 

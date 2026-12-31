@@ -4,9 +4,9 @@ import { pixels, stamp } from './gardenPixels'
 
 type Context = CanvasRenderingContext2D
 
-export function carry(c: Context, kind: NonNullable<Actor['holding']>, a: Actor, t: number) {
+export function carry(c: Context, kind: NonNullable<Actor['holding']>, dir: Actor['dir'], t: number) {
   c.save()
-  c.translate(a.dir === 'left' ? -9 : 9, -10 + Math.round(Math.sin(t * 4)))
+  c.translate(dir === 'left' ? -9 : 9, -10 + Math.round(Math.sin(t * 4)))
   drawTreat(c, kind)
   c.restore()
 }

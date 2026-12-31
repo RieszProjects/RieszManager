@@ -145,7 +145,7 @@ const actions: Partial<Record<Exclude<Target, Worker>['kind'], string>> = {
   bookcase: '查阅文件',
   seat: '坐下',
   sofa: '坐下',
-  printer: '打印照片',
+  printer: '打印',
   water: '喝水',
   coffee: '冲咖啡',
   cat: '摸摸橘猫',

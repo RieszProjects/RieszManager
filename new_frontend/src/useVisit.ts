@@ -1,15 +1,13 @@
 import { useLayoutEffect } from 'react'
 import { readLocal, writeLocal } from './storage'
-import { addressOf, tenant, type Address } from './world/address'
+import { tenant, type Address } from './world/address'
 import { areas } from './world/plan'
-import { finishFlight } from './world/stairs'
 import type { Play } from './world/play'
 
 // If the tab closes on the stairs, resume at the next safe landing. The
 // unfinished route should never be mistaken for the last position.
 export function bookmark(game: Play) {
-  const stop = finishFlight(game.hero.path).at(-1) ?? game.hero
-  return JSON.stringify(addressOf(game.plan, stop))
+  return JSON.stringify(game.position)
 }
 
 export function resume(game: Play, record: string) {

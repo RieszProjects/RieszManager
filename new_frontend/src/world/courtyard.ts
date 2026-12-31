@@ -16,6 +16,10 @@ export function bank(pool: Pool, v: number) {
   return [x - half, x + half]
 }
 
+export function duckPond(shop: Point): Pool {
+  return { x: shop.x - 209, y: shop.y + 91, width: 36, depth: 84, bend: -1, bridge: false }
+}
+
 export function furnishCourt(campus: Campus, floor: Floor, place: Place) {
   const { court, lanes, rows, shop } = campus
   const pools: Pool[] = []
@@ -124,8 +128,9 @@ export function furnishCourt(campus: Campus, floor: Floor, place: Place) {
     add('tree', 173, side < 0 ? 115 : 94)
     add('bush', 152, side < 0 ? 125 : 111)
     add('bamboo', 218, 141)
-    if (center) {
-      pool(court.x + side * 209, shop.y + 91, 36, 84, side, false)
+    if (center || side < 0) {
+      const pond = duckPond(shop)
+      pool(side < 0 ? pond.x : shop.x + 209, pond.y, pond.width, pond.depth, side, pond.bridge)
       add('rock', 176, 347)
       add('bamboo', 225, 362)
     } else {

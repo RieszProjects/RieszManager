@@ -40,7 +40,7 @@ const moves = [
   [-1, -1],
   [-1, 1],
 ]
-// Each cell stores nearby solid footprints, already expanded by the actor's shoes.
+// All queries use the same final bounds for footsteps and swept segments.
 export class Floor {
   constructor(private within: ((p: Point) => boolean) | Floor) {}
   private bins = new Map<number, Rect[]>()
@@ -48,7 +48,11 @@ export class Floor {
     return this.within instanceof Floor ? this.within.contains(p) : this.within(p)
   }
   add(b: Rect) {
-    const area = { x: b.x - 5, y: b.y - 3, w: b.w + 10, h: b.h + 6 }
+    this.block({ x: b.x - 5, y: b.y - 3, w: b.w + 10, h: b.h + 6 })
+  }
+  // Furniture can provide the final solid area directly. Adding another
+  // shoe margin here would close the aisle between two adjacent bases.
+  block(area: Rect) {
     for (let x = Math.floor(area.x / 32); x <= Math.floor((area.x + area.w) / 32); x++)
       for (let y = Math.floor(area.y / 32); y <= Math.floor((area.y + area.h) / 32); y++) {
         const id = key(x, y),

@@ -14,6 +14,18 @@ export function sleeve({ stamp, fill }: Brush, x: number, y: number, swing: numb
   stamp(x + swing - 1 + (shade ? 1 : -1), wrist, shade ? 'vvo dsa dsa .dd' : 'WWv aSs asa dd.')
 }
 
+// Side-on arm poses share a fixed shoulder. The fingers follow the
+// cuff from a low reach to an open palm, clear of the face.
+export function wave({ stamp }: Brush, y: number, amount: number) {
+  if (amount < 0.33) {
+    stamp(-2, y, '.MMm..... Mmmmx.... mmmmx.... .mmmxW... .xxmxvSs. ..ZZvassd ......dd.')
+  } else if (amount < 0.72) {
+    stamp(-2, y, '.MMm...... Mmmmx.Wsa. mmmmWWaSs. .mmmmvssd. ..xxxZdd..')
+  } else {
+    stamp(-2, y - 3, '.........sa. ........aSSs ........assd .MMm..Wwvdd. MmmmmmWv.... mmmmmxZ..... .xxxZZ......')
+  }
+}
+
 export function typing({ stamp }: Brush, time: number) {
   const tick = Math.floor(time * 8) % 4
   // 键盘固定在桌面，袖口和手指一起抬起，肘部收向身侧。

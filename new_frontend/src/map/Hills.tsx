@@ -69,8 +69,8 @@ export function Hills() {
   useLayoutEffect(() => {
     const canvas = ref.current!
     const watch = new ResizeObserver(() => {
-      const w = Math.ceil(canvas.clientWidth / 2),
-        h = Math.ceil(canvas.clientHeight / 2)
+      const w = canvas.clientWidth,
+        h = canvas.clientHeight
       if (!w || !h) return
       canvas.width = w
       canvas.height = h

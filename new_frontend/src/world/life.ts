@@ -26,6 +26,7 @@ export type Worker = Actor & {
   action: 'work' | 'break' | 'leave' | 'errand' | 'visit'
   visit?: Visit
   finished?: number
+  foldUntil?: number
   snackUntil?: number
   thanksUntil?: number
   until: number
@@ -186,6 +187,7 @@ export class Life {
     const continuing = visit && a.visit === visit
     a.visit = visit
     a.action = action
+    if (action !== 'break') a.foldUntil = undefined
     commute(this.plan, a, target)
     if (visit && !a.path.length && (distance(a, target) > 0.01 || a.level !== (target.level ?? 1))) {
       this.move(a, a.person.state === 'idle' ? 'break' : 'work')
@@ -220,6 +222,8 @@ export class Life {
     this.outings.tick(this, this.invite)
     for (const [id, a] of this.staff) {
       if (a.entering > this.time || (a.visit && a.visit.depart > this.time)) continue
+      // Let the worker finish folding the page before leaving the chair.
+      if (a.foldUntil && a.action === 'break' && a.foldUntil > this.time) continue
       if (a.path.length) {
         if (a.seated > 0) {
           a.seated = Math.max(0, a.seated - dt * 5)

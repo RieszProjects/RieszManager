@@ -3,7 +3,7 @@ import { brush } from './humanPixels'
 import { hairEnds, head } from './humanHead'
 import { coat } from './humanCoat'
 import { gait, legs, lap } from './humanLegs'
-import { hold, sleeve, typing, restingArms } from './humanHands'
+import { hold, sleeve, typing, restingArms, wave } from './humanHands'
 
 export { options, makeLook } from './humanLook'
 
@@ -14,11 +14,12 @@ export function drawHuman(
   pose: Pose,
   distance: number,
   time: number,
+  gesture = 0,
 ) {
   ctx.save()
   const style = appearance(look)
-  const standingDrink=pose==='sip'
-  if(standingDrink)pose='drink'
+  const standingDrink = pose === 'sip'
+  if (standingDrink) pose = 'drink'
   if (pose === 'type') dir = 'up'
   if (pose === 'drink' || pose === 'read') dir = 'down'
   const back = dir === 'up'
@@ -33,7 +34,7 @@ export function drawHuman(
   const shoulder = y + 14 - breath
   const sway = motion.moving ? Math.sign(swing) : Number(Math.sin(t * 2 + 1) > 0.85)
   const blink = t % 4.7 < 0.13 || t % 7.2 < 0.12 || (pose === 'drink' && Math.cos(t * 1.65) > 0.86)
-  const carrying = pose === 'carry'||standingDrink
+  const carrying = pose === 'carry' || standingDrink
   if (!back && (side || style.cut !== 4)) hairEnds(b, style, side, y, sway)
   if (!seated) legs(b, dir, motion, short)
   if (pose === 'type') typing(b, t)
@@ -47,7 +48,8 @@ export function drawHuman(
   coat(b, style, dir, y - breath, seated)
   if (seated) lap(b, side, back)
   if (side) {
-    if (seated || carrying)
+    if (gesture > 0) wave(b, shoulder, gesture)
+    else if (seated || carrying)
       b.stamp(seated ? -4 : -3, shoulder, '.MmZ... MmmZ... Mmmx... Mmmmvsa xmxWvsa .xxZ.dd')
     else sleeve(b, -1, shoulder, swing, false)
   } else if (pose !== 'type' && (seated || carrying)) restingArms(b, shoulder, pose, back)

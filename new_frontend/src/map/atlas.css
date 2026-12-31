@@ -161,6 +161,15 @@
 .atlas-index[hidden] {
   display: none;
 }
+/* Share the leftover height between ordinary rows. Long names and
+   matching paths can still grow to fit their text. */
+.atlas-index:not(.atlas-floor) {
+  container-type: size;
+}
+.atlas-index .guide-card {
+  --rows: max(1, round(down, 100cqh / 48px, 1));
+  min-height: calc(100cqh / var(--rows));
+}
 .atlas-floor {
   animation: turn-leaf 0.2s ease-out;
   transform-origin: left;

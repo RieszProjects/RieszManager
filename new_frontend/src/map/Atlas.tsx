@@ -4,9 +4,11 @@ import { Segments } from '../Segments'
 import type { Address } from '../world/address'
 import type { Play } from '../world/play'
 import { wingOn, type Wing } from '../world/plan'
+import { PavilionKey, PavilionPage, type Pavilion, type Room } from './Pavilions'
 import { Survey } from './Survey'
 import { findOffices, OfficeIndex, SearchPage } from './Index'
 import { MapIcon } from './MapIcon'
+import { courtSpan } from './courts'
 import { useView } from './useView'
 import './atlas.css'
 import './survey.css'
@@ -20,21 +22,29 @@ type Props = {
 
 export function Atlas({ game, layer, back, close }: Props) {
   const [query, search] = useState('')
-  const [chosen, choose] = useState<string>()
-  const [markedId, setMarked] = useState<string>()
-  const mark = (w?: Wing) => setMarked(w?.project.id)
+  const [chosen, choose] = useState<{ id: string; bay?: Pavilion }>()
+  const [hover, setHover] = useState<{ id: string; bay?: Pavilion }>()
+  const mark = (w?: Wing, bay?: Pavilion) => setHover(w && { id: w.project.id, bay })
   const { plan } = game
-  const marked = markedId ? plan.byProject.get(markedId) : undefined
+  const marked = hover ? plan.byProject.get(hover.id) : undefined
   const view = useView(plan)
-  const selected = chosen === undefined ? undefined : plan.byProject.get(chosen)
+  const magnified = useRef(false)
+  const selected = chosen === undefined ? undefined : plan.byProject.get(chosen.id)
   const input = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const matches = findOffices(plan.wings, query)
+  const showPath = (target: Wing) =>
+    !!query.trim() || plan.wings.some((w) => w !== target && w.project.name === target.project.name)
 
+  function restoreView() {
+    if (magnified.current) view.change(1)
+    magnified.current = false
+  }
   function dismiss() {
     if (selected) {
+      restoreView()
       choose(undefined)
-      mark(undefined)
+      mark()
     } else {
       search('')
       input.current?.blur()
@@ -53,11 +63,22 @@ export function Atlas({ game, layer, back, close }: Props) {
     trigger.current = null
   }, [selected])
 
-  function floors(wing: Wing) {
+  function inspect(wing: Wing, bay?: Pavilion) {
     if (!selected && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement
+    // A tap on a tiny shared roof opens its entire courtyard. Do not
+    // replace a zoom level the visitor has already chosen by hand.
+    const el = view.ref.current
+    if (bay && el && view.scale > 0 && view.scale < 0.115 && view.zoom === 1) {
+      const { left, right, top, bottom } = courtSpan(plan, wing)
+      const k = Math.min(0.32, (el.clientWidth - 16) / (right - left), (el.clientHeight - 12) / (bottom - top))
+      if (k > view.scale) {
+        magnified.current = true
+        view.change(k / view.scale, { x: (left + right) / 2, y: (top + bottom) / 2 })
+      }
+    }
     input.current?.blur()
-    choose(wing.project.id)
-    mark(undefined)
+    choose({ id: wing.project.id, bay })
+    mark()
   }
   async function visit(address: Address) {
     if (!(await close())) return
@@ -67,8 +88,8 @@ export function Atlas({ game, layer, back, close }: Props) {
     }
     game.emit({ type: 'sound', kind: 'door' })
   }
-  function office(wing: Wing) {
-    void visit({ project: wing.project.id, level: wing.level, room: 'work', dx: 0, dy: 0 })
+  function office(wing: Wing, room: Room | 'work' = 'work') {
+    void visit({ project: wing.project.id, level: wing.level, room, dx: 0, dy: 0 })
   }
   return (
     <div
@@ -89,11 +110,13 @@ export function Atlas({ game, layer, back, close }: Props) {
             <MapIcon kind="compass" />
             园区总图
           </button>
+          <PavilionKey />
           <SearchPage
             field={input}
             value={query}
             change={search}
             onFocus={() => {
+              restoreView()
               choose(undefined)
               mark()
             }}
@@ -111,18 +134,27 @@ export function Atlas({ game, layer, back, close }: Props) {
           plan={plan}
           player={game.hero}
           visit={visit}
-          floors={floors}
+          inspect={inspect}
           matches={matches}
           selected={selected}
+          bay={chosen?.bay}
           marked={marked}
+          sharedMark={!!hover?.bay}
           highlight={mark}
         />
         <div className="atlas-location">
           {marked && !selected ? (
-            <>
-              <Crest badge={marked.badge} />
-              <span>{marked.project.name}</span>
-            </>
+            hover?.bay ? (
+              <>
+                <MapIcon kind={hover.bay} />
+                <span>{marked.common.projects.map((id) => plan.byProject.get(id)?.project.name).join('、')}</span>
+              </>
+            ) : (
+              <>
+                <Crest badge={marked.badge} />
+                <span>{marked.project.name}</span>
+              </>
+            )
           ) : (
             <>
               <MapIcon kind="pin" />
@@ -138,34 +170,43 @@ export function Atlas({ game, layer, back, close }: Props) {
               matches={matches}
               query={query}
               marked={marked}
+              sharedMark={!!hover?.bay}
               visit={office}
-              floors={floors}
+              floors={inspect}
               highlight={mark}
             />
           </div>
           {selected && (
-            <div className="atlas-index atlas-floor" key={selected.project.id}>
+            <div className="atlas-index atlas-floor" key={JSON.stringify(chosen)}>
               <div className="atlas-steps">
-                <h3>
-                  <Crest badge={selected.badge} />
-                  {selected.project.name}
-                </h3>
-                <small>
-                  <Segments text={selected.project.path} />
-                </small>
-                <div className="atlas-level-list">
-                  {Array.from({ length: selected.total }, (_, i) => {
-                    const w = wingOn(plan, selected.project.id, i + 1)!
-                    return (
-                      <button className="atlas-row" key={i} onClick={() => office(w)}>
-                        <MapIcon kind="stairs" />
-                        <b>{w.level} 楼</b>
-                        <small>{w.members.length} 人</small>
-                        <MapIcon kind="arrow" />
-                      </button>
-                    )
-                  })}
-                </div>
+                {chosen?.bay ? (
+                  <PavilionPage plan={plan} wing={selected} kind={chosen.bay} go={office} showPath={showPath} />
+                ) : (
+                  <>
+                    <h3>
+                      <Crest badge={selected.badge} />
+                      {selected.project.name}
+                    </h3>
+                    {showPath(selected) && (
+                      <small>
+                        <Segments text={selected.project.path} />
+                      </small>
+                    )}
+                    <div className="atlas-level-list">
+                      {Array.from({ length: selected.total }, (_, i) => {
+                        const w = wingOn(plan, selected.project.id, i + 1)!
+                        return (
+                          <button className="atlas-row" key={i} onClick={() => office(w)}>
+                            <MapIcon kind="stairs" />
+                            <b>{w.level} 楼</b>
+                            <small>{w.members.length} 人</small>
+                            <MapIcon kind="arrow" />
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
               <button autoFocus className="guide-back" onClick={dismiss}>
                 <MapIcon kind="back" />

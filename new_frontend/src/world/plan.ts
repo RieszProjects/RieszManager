@@ -75,6 +75,7 @@ export type Scene = {
   pools: Pool[]
   level: number
   floor: Floor
+  aisles: Floor
   wings: Wing[]
   items: Item[]
   walls: Wall[]
@@ -136,6 +137,7 @@ function scene(wings: Wing[], campus: Campus): Scene {
     pools: [],
     level,
     floor,
+    aisles: new Floor(floor),
     wings,
     items: [],
     walls: [],

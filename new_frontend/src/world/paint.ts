@@ -1,6 +1,9 @@
 import { sceneScale } from './zoom'
 import { Sprites } from './sprites'
 import { drawGarden } from '../art/garden'
+import { crossing, follower } from '../art/paperJourney'
+import { duckPond } from './courtyard'
+import type { PaperTrip } from './paperTrip'
 import { koi } from '../art/waterGarden'
 import { handTool, paperGlider } from '../art/workMotions'
 import { drawHuman } from '../art/human'
@@ -22,6 +25,7 @@ export type Frame = {
   hero: Actor & { stride?: number }
   profile: Profile
   animals: Animal[]
+  paper?: PaperTrip
   focus?: Target
   nearby?: boolean
   camera: Point
@@ -131,6 +135,21 @@ export class Painter {
         Math.abs(pool.y - camera.y) < canvas.height / 2 + pool.depth
       )
         koi(p, pool, t)
+    const paper = frame.paper
+    if (paper && !anonymous) {
+      const pond = duckPond(plan.shop)
+      if (
+        plan.level === 1 &&
+        Math.abs(pond.x - camera.x) < canvas.width / 2 + 128 &&
+        Math.abs(pond.y - camera.y) < canvas.height / 2 + 160
+      )
+        layer(pond, () => crossing(p, paper))
+      const duck = paper.duck
+      if (duck && visible(duck)) {
+        const besideFace = Math.abs(duck.x - hero.x) < 15 && duck.y - duck.lift < hero.y - 5
+        layer(duck, () => follower(p, duck, paper.time), besideFace ? hero.y - duck.y - 1 : duck.lift > 1 ? 36 : 0)
+      }
+    }
     const people = [...life.staff.values()].filter(
       (a) => a.level === plan.level && visible(a) && a.entering <= t && sceneAt(life.plan, a) === plan,
     )
@@ -145,13 +164,17 @@ export class Painter {
         const front =
           chair && !a.owner && participants.some((n) => n.dir === 'up' && n.x === a.x && n.y === a.y + 4)
         const occupied = front || (!!npc && npc.seated > 0 && npc.level === plan.level)
-        const seat = chair && npc && occupied ? Math.round((1 - npc.seated) * 8) : 0
+        const seat = chair && npc && occupied ? 1 - npc.seated : 0
         const passing = chair && npc?.path.length && !occupied && Math.hypot(npc.x - a.x, npc.y - a.y) < 24
-        const shift = passing ? Math.round(Math.max(0, 24 - Math.hypot(npc.x - a.x, npc.y - a.y)) * 0.64) : 0
+        const shift = occupied
+          ? Math.round(seat * 12)
+          : passing
+            ? Math.round(Math.max(0, 24 - Math.hypot(npc.x - a.x, npc.y - a.y)) * 0.64)
+            : 0
         layer(
           a,
           () => {
-            c.translate(shift, seat)
+            c.translate(shift, 0)
             if (!anonymous) c.globalAlpha = foregroundAlpha(a, hero)
             if (!chair || !occupied) shadow(c, Math.round(a.width * 0.53), kind === 'tree' ? 10 : 5)
             const inUse =
@@ -164,7 +187,11 @@ export class Painter {
             if (npc && !chair && npc.finished !== undefined && t - npc.finished < 1.65)
               paperGlider(c, t - npc.finished, npc.key)
           },
-          chair && occupied ? seat + 1 : 0,
+          chair && occupied && (!npc || npc.dir === 'up')
+            ? 1
+            : chair && npc?.foldUntil && npc.foldUntil > t
+              ? -5
+              : 0,
         )
       }
     for (const a of people) {
@@ -174,12 +201,21 @@ export class Painter {
         () => {
           c.translate(0, -seatedHeight)
           if (!seatedHeight) shadow(c, 9, 3)
-          drawHuman(c, identity(a.person, profile).look, a.dir, a.pose, a.travel, t)
+          const folding = (a.foldUntil ?? 0) > t
+          drawHuman(
+            c,
+            identity(a.person, profile).look,
+            a.dir,
+            a.pose,
+            a.travel,
+            t,
+            folding ? 0.53 + 0.32 * Math.sin(14 * t) : 0,
+          )
           if (a.pose === 'type' && a.action === 'work' && a.seated === 1) {
             const wing = life.plan.byProject.get(a.person.project)
             if (wing) handTool(c, wing.theme, t, a.key)
           }
-          if ((a.snackUntil ?? 0) > t) carry(c, 'bun', a, t)
+          if ((a.snackUntil ?? 0) > t) carry(c, 'bun', a.dir, t)
           if ((a.thanksUntil ?? 0) > t) {
             c.translate(0, -35)
             signal(c, 'pet', t)
@@ -226,8 +262,17 @@ export class Painter {
       }
       layer(hero, () => {
         shadow(c, 10, 4)
-        drawHuman(c, profile.player?.look ?? '12100213', hero.dir, hero.pose, hero.stride ?? hero.travel, t)
-        if (hero.holding) carry(c, hero.holding, hero, t)
+        const facing = paper?.watching ?? hero.dir
+        drawHuman(
+          c,
+          profile.player?.look ?? '12100213',
+          facing,
+          hero.pose,
+          hero.stride ?? hero.travel,
+          t,
+          paper?.watching && !hero.holding ? paper.gesture : 0,
+        )
+        if (hero.holding) carry(c, hero.holding, facing, t)
         const bob = Math.round(Math.sin(t * 3))
         if (t < 4) stamp(p, ink, -3, -42 + bob, ['...s...', '..sws..', '.swyws.', '..sys..', '...s...'])
       })
@@ -242,7 +287,7 @@ export class Painter {
           )
       }
     }
-    revealPassage(c, plan, anonymous ? undefined : hero, people)
+    revealPassage(c, plan, anonymous ? undefined : hero, people, paper?.duck)
     layers.sort((a, b) => a.y - b.y)
     for (const layer of layers) layer.draw()
     const room = areaAt(wingAt(plan, camera), camera)

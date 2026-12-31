@@ -2,6 +2,20 @@ import type { Lot } from './campus'
 import type { Team } from './levels'
 import type { Wing, Area, Plan } from './plan'
 
+// All offsets use the centre line of the shared meeting room. Outings
+// seat people on these same chairs, four pixels in front of the wheels.
+export const meetingTable = {
+  y: 309,
+  chairs: [
+    [-18, 265],
+    [18, 319],
+    [18, 265],
+    [-18, 319],
+  ],
+} as const
+
+export const boardSide = (wing: Wing) => (wing.seed % 3 === 1 ? 1 : -1)
+
 export const loungeStride = 68
 export type Bay = { kind: 'tea' | 'lobby'; x: number; bottom: number; host: string }
 export type Commons = {

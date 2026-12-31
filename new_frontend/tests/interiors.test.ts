@@ -76,7 +76,7 @@ test('an intern keeps a name and station through turnover; the parent title is o
   const seat = life.plan.seats.get(last.id)!
   const initial = identity(last, blank)
   assert.equal(identity(owner, blank).name, owner.title)
-  assert.match(initial.name, /^[\p{Script=Han}]+ [\p{Script=Han}A-Za-z]+$/u)
+  for (const p of interns) assert.match(identity(p, blank).name, /^\p{Script=Han}{3,}$/u)
   assert.equal(displayName(last, blank, life.staff), initial.name + '（秋季调研）')
   life.sync(projects, [{ ...owner, title: '冬季调研' }, last])
   assert.deepEqual(life.plan.seats.get(last.id), seat)
@@ -85,4 +85,18 @@ test('an intern keeps a name and station through turnover; the parent title is o
   const local = { ...blank, people: { [last.id]: { ...initial, name: '阿宁' } } }
   assert.equal(displayName(last, local, life.staff), '阿宁（冬季调研）')
   assert.equal(identity(last, local).name, '阿宁')
+})
+
+test('translated given names keep their original slot and the parent keeps its title', () => {
+  const life = new Life()
+  const owner = { ...staff('a', 1)[0], title: 'sample-title' }
+  const intern = { ...owner, id: 'intern-421', intern: true, mentor: owner.id }
+  life.sync(projects, [owner, intern])
+  const profile = { askEnabled: false }
+  assert.equal(displayName(intern, profile, life.staff), '远山艾莉娅（sample-title）')
+  const saved = { ...identity(intern, profile), name: 'Aria' }
+  assert.equal(
+    displayName(intern, { ...profile, people: { [intern.id]: saved } }, life.staff),
+    'Aria（sample-title）',
+  )
 })

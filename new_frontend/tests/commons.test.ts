@@ -227,3 +227,31 @@ test('a direct trip to the court leaves the previous front desk behind', () => {
   tick(g)
   assert.equal(g.host(desk)?.id, desk.project)
 })
+
+test('a shared building keeps the selected team at reception and on a return visit', () => {
+  const twins = pair.map((p) => ({ ...p, name: '同名', path: '/studio/' + p.id }))
+  for (const room of ['lobby', 'meeting', 'tea'] as const)
+    for (const source of twins) {
+      const game = new Play(() => {})
+      game.sync(twins, [])
+      assert(game.arrive({ project: source.id, level: 1, room, dx: 0, dy: 0 }))
+      tick(game)
+      const record = bookmark(game)
+      const restored = new Play(() => {})
+      restored.sync([...twins].reverse(), [])
+      assert(resume(restored, record))
+      tick(restored)
+      for (const g of [game, restored]) {
+        const kind = room === 'tea' ? 'bookcase' : room === 'meeting' ? 'presentation' : 'desk'
+        const item = g.plan.items.find((i) => i.kind === kind && areaAt(wingAt(g.plan, i), i) === room)!
+        assert(item)
+        assert.equal(g.host(item)?.id, source.id)
+        assert.equal(g.position.room, room)
+      }
+      const remaining = twins.filter((p) => p !== source)
+      restored.sync(remaining, [])
+      assert(resume(restored, record))
+      assert.equal(restored.position.room, room)
+      assert.equal(restored.position.project, remaining[0].id)
+    }
+})

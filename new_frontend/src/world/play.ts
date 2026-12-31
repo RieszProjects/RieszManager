@@ -1,7 +1,7 @@
 import { sharedRoom } from './commons'
 import type { Register } from './register'
 import { actor, advance, face, Life } from './life'
-import { areas, sceneAt, type Spot } from './plan'
+import { sceneAt, type Spot } from './plan'
 import { distance, type Point } from './geometry'
 import { alreadyHolding, nearbyTargets, near, reach, type Target } from './targets'
 import {
@@ -19,14 +19,15 @@ import {
 import { finishFlight, atLanding, stairExit } from './stairs'
 import { direction, steer } from './controls'
 import { approach, arrival, canUse, location, rebase, rendezvous, sameFloor, unobstructed } from './navigation'
-import { addressOf, locate, subject, findTarget, type Address, type Subject } from './address'
+import { addressOf, locate, subject, findTarget, tenant, type Address, type Subject } from './address'
+import { PaperTrip } from './paperTrip'
 import { Garden, type Animal } from './pets'
 import type { Person, Project } from '../data'
 import { encounter, hostFor, type Event } from './interactions'
 export type { Event } from './interactions'
 
 type Motion = 'walk' | 'dash'
-type Press = Address | string | { hit: Subject } | undefined
+type Press = Address | string | { hit: Subject } | { splash: Point } | undefined
 
 export class Play {
   readonly life = new Life()
@@ -47,6 +48,7 @@ export class Play {
   private floors = walkingFloors(this.life)
   private occupancy = 0
   readonly garden = new Garden()
+  readonly paper = new PaperTrip()
   animals: Animal[] = []
   focus?: Target
   constructor(readonly emit: (event: Event) => void) {}
@@ -72,6 +74,7 @@ export class Play {
       this.focus = undefined
       this.updateAnimals()
     }
+    this.paper.finish(this.life, this.hero)
     this.refreshPath(changed)
   }
   private updateAnimals() {
@@ -113,10 +116,19 @@ export class Play {
     this.camera.y = h.y - 12
     this.zone = ''
     const at = location(this.plan, h)
-    this.visiting = at.garden || at.area === 'shop' ? undefined : at.wing.project.id
+    // A shared front desk follows the chosen office, even across the courtyard.
+    this.visiting = at.garden || at.area === 'shop' ? undefined : tenant(this.plan, address)
     this.focus = undefined
     this.updateAnimals()
     return true
+  }
+  get position() {
+    const stop = finishFlight(this.hero.path).at(-1) ?? this.hero
+    const at = addressOf(this.plan, stop)
+    // Keep the active team first so reopening a shared room restores the
+    // same files and reception desk. The other team remains a fallback.
+    if (at.neighbor && this.visiting === at.neighbor) return { ...at, project: at.neighbor, neighbor: at.project }
+    return at
   }
   reset() {
     this.returnLevel = undefined
@@ -156,12 +168,15 @@ export class Play {
     if (target === null) return
     if (target && 'person' in target) return target.person.id
     if (target) return { hit: subject(this.plan, target) }
+    const splash = this.paper.water(this.plan, this.hero, p)
+    if (splash) return { splash }
     if (!this.floor.contains(p)) return
     return addressOf(this.plan, { ...p, level: this.hero.level })
   }
   point(p: Point | Press, motion: Motion = 'walk'): void {
     if (!p) return
     if (typeof p === 'string') return this.go(p, motion)
+    if ('splash' in p) return this.paper.splash(p.splash)
     if ('hit' in p) {
       const a = findTarget(this.life, p.hit, this.animals)
       if (a) this.approach(a, motion)
@@ -219,6 +234,7 @@ export class Play {
         return
       }
     }
+    if ('kind' in a && a.kind === 'printer') this.paper.print(this.plan, a, this.hero)
     const event = encounter(this.life, this.hero, this.garden, a, this.visiting)
     if (event) this.emit(event)
   }
@@ -286,20 +302,13 @@ export class Play {
     this.life.tick(dt, h)
     if (this.occupancy !== this.life.occupancy) this.refreshPath(false)
     this.move(dt, locked)
+    if (dt > 0) this.paper.tick(this.plan, h, dt, locked)
     this.updateAnimals()
     // Keep both feet visible in a stride, even at dash speed or low frame rates.
     h.stride += Math.min(h.travel - before, dt * walkSpeed, 3)
     if (step !== Math.floor(h.stride / 12)) this.emit({ type: 'sound', kind: 'step' })
-    const { wing, area, zone, garden, inCourt } = location(this.plan, h)
+    const { wing, area, zone, garden, label, project } = location(this.plan, h, this.visiting)
     if (!garden && area !== 'hall' && !sharedRoom(area, h.level)) this.visiting = wing.project.id
-    const floor = wing.total > 1 ? wing.level + ' 楼 · ' : ''
-    const label = garden
-      ? inCourt
-        ? '中央庭院'
-        : '花园'
-      : sharedRoom(area, h.level)
-        ? areas[area]
-        : wing.project.name + ' · ' + floor + areas[area]
     if (zone !== this.zone || label !== this.location) {
       if (this.zone && this.zone !== zone && !(garden && this.zone === 'garden'))
         this.emit({ type: 'sound', kind: 'door' })
@@ -309,7 +318,7 @@ export class Play {
       // Suppress intermediate titles without retaining a stale room name.
       const end = h.path.at(-1)
       const passing = !!end && location(this.plan, end).zone !== zone
-      this.emit({ type: 'area', label, project: wing.project.id, passing })
+      this.emit({ type: 'area', label, project, passing })
     }
     this.focus =
       locked || h.path[0]?.stair

@@ -138,14 +138,16 @@ export function Stage(props: Props) {
       }
       if (el.ariaLabel !== game.location) el.ariaLabel = game.location
       if (hover && (overlay || game.hero.path.length)) leave()
-      const pointed = hover && game.pick(painter.world(hover.x, hover.y))
-      if (hover) el.style.cursor = pointed ? 'pointer' : 'default'
+      const at = hover && painter.world(hover.x, hover.y)
+      const pointed = at && game.pick(at)
+      if (at) el.style.cursor = pointed || game.paper.water(game.plan, game.hero, at) ? 'pointer' : 'default'
       const f = pointed ?? game.focus
       painter.render({
         hero: game.hero,
         life: game.life,
         profile,
         animals: game.animals,
+        paper: anonymous ? undefined : game.paper,
         camera: game.camera,
         landing: game.landing,
         focus: f,

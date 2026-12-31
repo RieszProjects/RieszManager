@@ -30,46 +30,12 @@ const surnames = [
   '新田',
   '风间',
 ]
-const names = [
-  'Iris',
-  'Noel',
-  'Milo',
-  'Vera',
-  'Aria',
-  'Hugo',
-  'Nina',
-  'Felix',
-  'Cleo',
-  'Leo',
-  'Ivy',
-  'Theo',
-  'Alice',
-  'Emil',
-  'Luca',
-  'Luna',
-  'Clara',
-  'Lily',
-  'Jules',
-  'Ada',
-  'Finn',
-  'Elsa',
-  'Remy',
-  'Oscar',
-  'Sofia',
-  'Eli',
-  'Rose',
-  'Jonas',
-  'Max',
-  'Lea',
-  'Robin',
-  'Anya',
-]
-const reading = [
+const givenNames = [
   '艾莉丝',
   '诺尔',
   '米洛',
   '薇拉',
-  '艾雅',
+  '艾莉娅',
   '雨果',
   '妮娜',
   '菲利克斯',
@@ -101,9 +67,10 @@ const reading = [
 
 function internName(key: number) {
   const surname = surnames[key % surnames.length]
-  const n = Math.floor(key / surnames.length)
-  const pool = n % 3 === 0 ? reading : names
-  return surname + ' ' + pool[Math.floor(n / 3) % pool.length]
+  // Keep the original three hash slots per given name so returning interns
+  // keep their name when the roster is reordered or reloaded.
+  const index = Math.floor(key / (3 * surnames.length))
+  return surname + givenNames[index % givenNames.length]
 }
 
 export function identity(p: Person, profile: Profile): Identity {

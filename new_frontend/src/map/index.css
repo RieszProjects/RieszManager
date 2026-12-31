@@ -79,30 +79,21 @@
   gap: 2px 9px;
   align-items: center;
   justify-items: start;
-  min-height: 60px;
+  min-height: 48px;
   text-align: left;
   color: #324336;
-  padding: 7px 0 7px 3px;
+  padding: 5px 0 5px 3px;
   overflow-wrap: anywhere;
 }
-.guide-card .guide-caption {
-  width: 100%;
-  min-width: 0;
-}
+
 .guide-card strong {
   font: 600 16px/1.35 var(--serif);
   display: block;
   text-wrap: balance;
 }
-:is(.atlas, .jn-book) .guide-caption small {
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  font-weight: 500;
-  color: #83542e;
-}
 :is(.atlas, .jn-book) .guide-card .jn-crest {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 0 #7c532e4d);
 }
@@ -141,30 +132,28 @@
 .guide-shelf .guide-card {
   padding: 4px 7px;
 }
-.guide-shelf .guide-card > button:first-child {
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-}
-.guide-shelf .guide-caption strong {
+
+.guide-shelf .guide-card strong {
   font-size: 18px;
 }
 .guide-seal {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   position: relative;
-  width: 70px;
+  width: 91px;
   height: 56px;
 }
 .guide-seal .guide-estate {
   image-rendering: pixelated;
-  width: 100%;
+  width: 60px;
   height: auto;
 }
 .jn-book .guide-shelf .guide-card > button:first-child {
-  grid-template-columns: 70px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .jn-book .guide-shelf .guide-card .guide-seal .jn-crest {
-  position: absolute;
-  left: 3px;
-  top: -1px;
+  order: -1;
   width: 27px;
   height: 27px;
 }

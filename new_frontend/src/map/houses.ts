@@ -37,34 +37,7 @@ export function house(p: Plot, x: number, y: number, w: number, h: number, style
     p('#896542', u + 2, v, 1, n)
     p('#f5ce8e', u - 1, v + n, 8)
   }
-  for (let j = 0; j < eave - y; j++) {
-    const a = j / (eave - y)
-    const inset = Math.round((1 - a) * w * 0.16)
-    const b = x + inset
-    const v = y + j
-    p(shade, b, v, w - 2 * inset)
-    const k = j % 6
-    if (k !== 5) p(k === 0 ? ridge : tile, b + 1, v, w - 2 * inset - 2)
-    if (k > 0 && k < 5) for (let u = b + 2; u < x + w - inset - 1; u += 4) p(ridge, u, v)
-  }
-  p(dark, x - 1, eave, w + 2, 3)
-  p(ridge, x, eave, w, 1)
-  const hip = Math.floor(w * 0.16)
-  p(shade, x + hip - 2, y - 2, w - hip * 2 + 4, 4)
-  p(ridge, x + hip - 2, y - 2, w - hip * 2 + 4, 1)
-  for (const d of [-1, 1]) {
-    const u = d < 0 ? x : x + w - 1
-    for (let i = 0; i < 5; i++) {
-      p(shade, u - d * i, eave - 5 + i, 1, 5)
-      p(ridge, u - d * i, eave - 5 + i)
-    }
-    p(gold, u, eave - 1, 2, 2)
-    if (main) {
-      p('#9a432d', u - d * 6, eave + 4, 4, 6)
-      p('#ffae52', u - d * 6, eave + 5, 3, 3)
-      p(dark, u - d * 6, eave + 3, 4)
-    }
-  }
+  roof(p, x, y, w, eave, style, main)
   if (!main || h < 20) return
   const cx = Math.floor(x + w / 2)
   p('#83492d', cx - 7, y + h - 12, 15, 13)
@@ -116,10 +89,89 @@ export function estate(p: Plot, w: Footprint, cx: number, baseline: number, k: n
   house(p, edge(-153), baseline - h, Math.round(306 * k), h, w.theme, true)
 }
 
-export function pavilion(p: Plot, x: number, y: number, w: number, h: number, tea: boolean) {
-  house(p, x - Math.floor(w / 2), y, w, h, tea ? 6 : 4)
-  if (tea) {
-    p('#7e4d3a', x - 5, y - 3, 11, 5)
-    p(gold, x - 4, y - 2, 9, 3)
+function roof(p: Plot, x: number, y: number, w: number, eave: number, style: number, main = false, curve = 1) {
+  const [shade, tile, ridge] = roofs[style]
+  for (let j = 0; j < eave - y; j++) {
+    const a = j / (eave - y)
+    const inset = Math.round((1 - a) ** curve * w * 0.16)
+    const b = x + inset
+    const v = y + j
+    p(shade, b, v, w - 2 * inset)
+    const k = j % 6
+    if (k !== 5) p(k === 0 ? ridge : tile, b + 1, v, w - 2 * inset - 2)
+    if (k > 0 && k < 5) for (let u = b + 2; u < x + w - inset - 1; u += 4) p(ridge, u, v)
   }
+  p(dark, x - 1, eave, w + 2, 3)
+  p(ridge, x, eave, w, 1)
+  const hip = Math.floor(w * 0.16)
+  p(shade, x + hip - 2, y - 2, w - hip * 2 + 4, 4)
+  p(ridge, x + hip - 2, y - 2, w - hip * 2 + 4, 1)
+  for (const d of [-1, 1]) {
+    const u = d < 0 ? x : x + w - 1
+    for (let i = 0; i < 5; i++) {
+      p(shade, u - d * i, eave - 5 + i, 1, 5)
+      p(ridge, u - d * i, eave - 5 + i)
+    }
+    p(gold, u, eave - 1, 2, 2)
+    if (main) {
+      p('#9a432d', u - d * 6, eave + 4, 4, 6)
+      p('#ffae52', u - d * 6, eave + 5, 3, 3)
+      p(dark, u - d * 6, eave + 3, 4)
+    }
+  }
+}
+
+// Double eaves over glazed transoms distinguish the hall from the open
+// tea veranda even when the map is too small to show the names.
+export function pavilion(p: Plot, x: number, y: number, w: number, h: number, kind: 'tea' | 'lobby' | 'shop') {
+  const left = x - Math.floor(w / 2)
+  if (kind === 'shop' || w < 28) return house(p, left, y, w, h, kind === 'tea' ? 6 : 4)
+  const end = y + h
+  if (kind === 'lobby') {
+    const high = y + Math.floor(h * 0.24)
+    house(p, left, high + 5, w, end - high - 5, 4)
+    const half = Math.floor(w * 0.39)
+    p(dark, x - half + 3, high, half * 2 - 6, 6)
+    for (let u = x - half + 5; u < x + half - 7; u += 5) p(u % 2 ? '#ffd985' : '#a8d1d4', u, high + 2, 3, 3)
+    roof(p, x - half, y, half * 2, high, 4)
+    for (const d of [-1, 1]) p(gold, x + d * Math.round(half * 0.7), y - 4, 2, 3)
+    const height = Math.min(15, Math.floor(h * 0.22))
+    p(dark, x - 9, end - height, 19, height + 1)
+    p('#3b333a', x - 6, end - height + 1, 13, height - 1)
+    p('#ffd985', x - 6, end - height + 1, 13, 2)
+    p('#c28748', x, end - height + 3, 1, height - 3)
+    for (const d of [-1, 1]) {
+      p(light, x + d * 8, end - height, 1, height)
+      p(gold, x + d * 2, end - 5, 1, 2)
+    }
+    p('#efc587', x - 10, end, 21, 2)
+    p('#b78c5e', x - 12, end + 2, 25, 2)
+    return
+  }
+  const eave = y + Math.floor(h * 0.62)
+  const height = end - eave
+  p('#4c4e3266', left + 4, eave, w - 4, height + 4)
+  p(dark, left + 2, eave, w - 4, height + 2)
+  p('#bf672b', left + 4, eave, w - 8, height - 1)
+  p('#ffb95a', left + 6, eave + 3, w - 12, height - 6)
+  p(light, x - 5, eave + 4, 11, height - 5)
+  for (const d of [-1, 1]) {
+    const u = d < 0 ? left + 4 : x + 7
+    const span = Math.floor(w / 2) - 11
+    for (let j = 1; j < 8; j++) p(j % 2 ? '#82502b' : '#eabe71', u, eave + j, span)
+    p(dark, u, end - 5, span, 2)
+    for (let i = 0; i < span; i += 3) p('#804326', u + i, end - 3, 1, 3)
+    p(dark, x + d * 7, eave, 2, height)
+    const lamp = x + d * (Math.floor(w / 2) - 6)
+    p('#872f17', lamp - 2, eave + 3, 5, 8)
+    p('#ff8c31', lamp - 1, eave + 4, 3, 6)
+    p(light, lamp, eave + 5, 1, 3)
+  }
+  roof(p, left, y, w, eave, 6, false, 1.55)
+  const chimney = x + Math.floor(w * 0.23)
+  p(dark, chimney - 2, y - 2, 6, 13)
+  p('#c06237', chimney - 1, y - 1, 3, 11)
+  p('#f4b560', chimney - 3, y - 3, 8, 2)
+  p('#fff9dc', chimney, y - 6, 4, 2)
+  p('#fff9dc', chimney + 3, y - 8, 4, 2)
 }

@@ -1,3 +1,4 @@
+import { boardSide } from '../world/commons'
 import { arcade } from './arcade'
 import type { Rect } from '../world/geometry'
 import { wallHeight, type Wall, type Scene, type Wing } from '../world/plan'
@@ -86,8 +87,9 @@ function furnishings(p: Plot, w: Wing, view: Rect, theme: Decor) {
       continue
     }
     if (bay.kind === 'lobby' && view.y < 226 && b > 186) {
-      painting(p, u + 56, 205, false, theme)
-      sconce(p, u + 101, 205)
+      const side = -boardSide(w)
+      painting(p, u + side * 56, 205, false, theme)
+      sconce(p, u + side * 101, 205)
     }
     if (view.y <= 166 && b >= 64) {
       if (bay.kind === 'lobby') {
