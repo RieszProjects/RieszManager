@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api/client";
 import { copyText } from "@/lib/clipboard";
 import { clockTime } from "@/lib/format";
-import { getLastMicLabel, getMicChoice, listMicrophones, onLastMicChange, setMicChoice } from "@/lib/microphone";
+import { getLastMicLabel, getMicChoice, listMicrophones, onLastMicChange, resolveMicLabel, setMicChoice } from "@/lib/microphone";
 import { installFallbackHint, usePwaInstall } from "@/lib/pwaInstall";
 import { DollSettings } from "@/features/doll/DollSettings";
 import { ApiKeysSection, type ApiKeysListing } from "./ApiKeys";
@@ -213,30 +213,40 @@ function DevicesSection({ data, reload }: { data: Security; reload: () => void }
 /** Which microphone the voice input uses on this device (see lib/microphone). */
 function MicrophoneSetting() {
   const [choice, setChoice] = useState(getMicChoice);
+  const [rawDevices, setRawDevices] = useState<MediaDeviceInfo[]>([]);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [lastMic, setLastMic] = useState(getLastMicLabel);
   useEffect(() => {
-    const load = () => void listMicrophones().then(setDevices).catch(() => undefined);
+    const load = () => {
+      void navigator.mediaDevices.enumerateDevices().then(setRawDevices).catch(() => undefined);
+      void listMicrophones().then(setDevices).catch(() => undefined);
+    };
     load();
     navigator.mediaDevices.addEventListener?.("devicechange", load);
-    const offLast = onLastMicChange(() => setLastMic(getLastMicLabel()));
+    const offLast = onLastMicChange(() => {
+      setLastMic(getLastMicLabel());
+      load();
+    });
     return () => {
       navigator.mediaDevices.removeEventListener?.("devicechange", load);
       offLast();
     };
   }, []);
   const known = choice === "auto" || choice === "system" || devices.some((d) => d.deviceId === choice);
+  const effectiveChoice = known ? choice : "auto";
+  const preview = resolveMicLabel(rawDevices, effectiveChoice);
+  const activeHint = preview ? `当前设备：${preview}` : lastMic ? `上次使用：${lastMic}` : "";
   return (
     <div className="rz-settings-row">
       <div>
         <div className="rz-settings-title" style={{ whiteSpace: "nowrap" }}><Mic size={17} /> 语音输入的麦克风</div>
-        {lastMic && <div className="dim">上次使用：{lastMic}</div>}
+        {activeHint && <div className="dim">{activeHint}</div>}
       </div>
       <TextField
         select
         size="small"
         className="rz-settings-select"
-        value={known ? choice : "auto"}
+        value={effectiveChoice}
         onChange={(e) => {
           setChoice(e.target.value);
           setMicChoice(e.target.value);

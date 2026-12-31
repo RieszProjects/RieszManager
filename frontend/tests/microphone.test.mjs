@@ -25,7 +25,7 @@ registerHooks({
   },
 });
 
-const { getLastMicLabel, openMicrophone, ownMicrophone, setMicChoice } = await import("../src/lib/microphone.ts");
+const { getLastMicLabel, openMicrophone, ownMicrophone, resolveMicLabel, setMicChoice } = await import("../src/lib/microphone.ts");
 
 function installFakeStorage() {
   const map = new Map();
@@ -172,4 +172,25 @@ test("Safari/Firefox without 'default' entry keeps non-Bluetooth system pick and
   assert.deepEqual(calls2, [{ audio: true }, { audio: { deviceId: { exact: "builtin-1" } } }]);
   assert.equal(openedStreams[0].isStopped(), true);
   assert.equal(openedStreams[1].isStopped(), false);
+});
+
+test("resolveMicLabel previews the exact device chosen by auto, system, or explicit selection without opening the mic", () => {
+  installFakeStorage();
+  const laptopWithBt = [
+    makeDevice("default", "Default - AirPods Hands-Free"),
+    makeDevice("builtin-1", "麦克风阵列 (Realtek)"),
+    makeDevice("bt-1", "AirPods Hands-Free"),
+  ];
+  assert.equal(resolveMicLabel(laptopWithBt, "auto"), "麦克风阵列 (Realtek)");
+  assert.equal(resolveMicLabel(laptopWithBt, "system"), "AirPods Hands-Free");
+  assert.equal(resolveMicLabel(laptopWithBt, "bt-1"), "AirPods Hands-Free");
+
+  const desktopWithUsbAndBt = [
+    makeDevice("default", "默认 - Fifine USB Microphone"),
+    makeDevice("mix-1", "立体声混音 (Realtek)"),
+    makeDevice("usb-1", "Fifine USB Microphone"),
+    makeDevice("bt-1", "AirPods Hands-Free"),
+  ];
+  assert.equal(resolveMicLabel(desktopWithUsbAndBt, "auto"), "Fifine USB Microphone");
+  assert.equal(resolveMicLabel([makeDevice("default", "")], "auto"), "");
 });

@@ -55,6 +55,25 @@ function nonVirtualMicrophone(devices: MediaDeviceInfo[]): MediaDeviceInfo | und
   return ownMicrophone(devices) ?? devices.find((d) => !isBluetooth(d.label) && !isVirtualInput(d.label));
 }
 
+/** Resolve which microphone label `choice` will pick among raw `enumerateDevices()` entries (empty when permission is not yet granted). */
+export function resolveMicLabel(raw: MediaDeviceInfo[], choice: MicChoice = getMicChoice()): string {
+  const labeled = raw.filter((d) => d.kind === "audioinput" && d.label && d.deviceId);
+  if (!labeled.length) return "";
+  const defaultEntry = labeled.find((d) => d.deviceId === "default");
+  const concrete = labeled.filter((d) => d.deviceId !== "default" && d.deviceId !== "communications");
+  const cleanDefault = defaultEntry?.label.replace(/^(?:Default|默认)\s*[-–—:]\s*/i, "").trim() ?? "";
+  if (choice === "system") return cleanDefault || concrete[0]?.label || "";
+  if (choice !== "auto") {
+    return concrete.find((d) => d.deviceId === choice)?.label || cleanDefault || "";
+  }
+  if (defaultEntry) {
+    if (isVirtualInput(defaultEntry.label)) return nonVirtualMicrophone(concrete)?.label || cleanDefault;
+    if (!isBluetooth(defaultEntry.label)) return cleanDefault;
+    return ownMicrophone(concrete)?.label || cleanDefault;
+  }
+  return "";
+}
+
 /** Open the microphone the user chose; falls back to the system's when that one cannot be opened. */
 export async function openMicrophone(mediaDevices: Pick<MediaDevices, "enumerateDevices" | "getUserMedia"> = navigator.mediaDevices): Promise<MediaStream> {
   const open = (deviceId?: string) =>

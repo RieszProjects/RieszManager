@@ -354,7 +354,7 @@ cd RieszManager
 <tr><td><code>RIESZ_TRANSCRIBE_LANGUAGE</code></td><td>空（注释示例为<code>zh,en</code>）</td><td>语音转写的语言代码，多个用逗号分隔；留空则自动识别。<code>gpt-transcribe</code>以外的模型只用第一个</td></tr>
 <tr><td><code>RIESZ_TRANSCRIBE_KEYWORDS</code></td><td>空</td><td>希望转写时认对的名字和术语，用逗号分隔。只对<code>gpt-transcribe</code>系列模型有效；工作区里的项目名和几个常用名字（Claude、Claude Code等）会自动加上</td></tr>
 <tr><td><code>RIESZ_TRANSCRIBE_LIVE_MODEL</code></td><td>空</td><td>实时转写（边说边出字）使用的模型，例如<code>gpt-live-transcribe</code>，走OpenAI的Realtime转写会话。默认关闭：录完再整段转写更准</td></tr>
-<tr><td><code>RIESZ_TRANSCRIBE_LIVE_DELAY</code></td><td><code>medium</code></td><td>实时转写出字前等多久：<code>minimal</code>、<code>low</code>、<code>medium</code>、<code>high</code>、<code>xhigh</code>，越靠后出字越晚、越准</td></tr>
+<tr><td><code>RIESZ_TRANSCRIBE_LIVE_DELAY</code></td><td><code>medium</code></td><td>实时转写出字前等多久：<code>minimal</code>、<code>low</code>、<code>medium</code>、<code>high</code>、<code>xhigh</code>，越靠后出字越晚、越准（中文建议保持 <code>medium</code> 或更高，<code>minimal</code> 容易漏字）</td></tr>
 <tr><td><code>RIESZ_TRANSCRIBE_PROOFREAD_MODEL</code></td><td>空</td><td>可选的口述校对模型，例如 <code>gpt-6.1-terra</code>。每段录音结束后，服务器把转写全文和拼写参考发给同一服务的 <code>/responses</code> 接口校对一次。模型需支持结构化输出，调用单独计费。留空关闭。</td></tr>
 <tr><td><code>RIESZ_TRANSCRIBE_PROOFREAD_EFFORT</code></td><td>空</td><td>仅设置校对模型的推理强度。支持关闭推理的模型可填 <code>none</code>。留空时 GPT-5 系列沿用 <code>medium</code>，其他模型使用自身默认值。</td></tr>
 <tr><td><code>RIESZ_TRANSCRIBE_PROOFREAD_FAST</code></td><td><code>false</code></td><td>设为 <code>true</code> 时仅对校对请求使用 Fast 加速，费用更高。选择支持 Fast 的模型。</td></tr>

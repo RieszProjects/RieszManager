@@ -76,6 +76,8 @@ interface LiveSession {
   blob: Blob | null;
   stopped: boolean;
   timer: number | null;
+  watchdog: number | null;
+  switchedSink: boolean;
 }
 
 /**
@@ -134,6 +136,8 @@ export function useVoiceInput(
   const closeLive = (s: LiveSession) => {
     if (s.timer) window.clearTimeout(s.timer);
     s.timer = null;
+    if (s.watchdog) window.clearInterval(s.watchdog);
+    s.watchdog = null;
     for (const n of s.nodes.splice(0)) {
       try {
         n.disconnect();
@@ -292,7 +296,7 @@ export function useVoiceInput(
     const s: LiveSession = {
       ws: null, ctx, nodes: [], state: "streaming", text: "", late: true,
       firstChunkAt: 0, lastChunkAt: 0, stoppedAt: 0, pcmBytes: 0, maxPeak: 0,
-      blob: null, stopped: false, timer: null,
+      blob: null, stopped: false, timer: null, watchdog: null, switchedSink: false,
     };
     ctx.onstatechange = () => {
       if (live.current === s && !s.stopped && s.state === "streaming" && ctx.state === "suspended") {
@@ -365,6 +369,21 @@ export function useVoiceInput(
       mute.gain.value = 0;
       s.nodes.push(source, node, mute);
       source.connect(node).connect(mute).connect(ctx.destination);
+      // If a silent virtual sink (`sinkId: { type: "none" }`) stalls mid-recording on desktop Windows while the
+      // microphone track is still live, switch to the OS hardware audio clock (still muted by `mute`) so live
+      // streaming resumes immediately, and keep `s.late = true` so stopping polishes from the full MediaRecorder blob.
+      s.watchdog = window.setInterval(() => {
+        if (live.current !== s || s.stopped || s.state !== "streaming" || !s.firstChunkAt) return;
+        if (performance.now() - s.lastChunkAt <= LIVE_MAX_CHUNK_GAP_MS) return;
+        if (!stream.getAudioTracks().some((t) => t.readyState === "live" && t.enabled)) return;
+        s.late = true;
+        if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+        const sinkAware = ctx as AudioContext & { sinkId?: unknown; setSinkId?: (id: string) => Promise<void> };
+        if (!s.switchedSink && typeof sinkAware.sinkId === "object" && typeof sinkAware.setSinkId === "function") {
+          s.switchedSink = true;
+          void sinkAware.setSinkId("").then(() => ctx.resume()).catch(() => undefined);
+        }
+      }, 500);
       ws.onopen = () => {
         if (s.state !== "streaming") return;
         ws.send(JSON.stringify({ type: "start", keywords: keywords() }));
@@ -407,6 +426,8 @@ export function useVoiceInput(
   const stopLive = (s: LiveSession) => {
     s.stopped = true;
     s.stoppedAt = performance.now();
+    if (s.watchdog) window.clearInterval(s.watchdog);
+    s.watchdog = null;
     if (s.firstChunkAt > 0) {
       const wallMs = s.stoppedAt - s.firstChunkAt;
       const pcmMs = s.pcmBytes / PCM_BYTES_PER_MS;
