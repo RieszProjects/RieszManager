@@ -283,8 +283,8 @@ Commands:
   logs [service]       follow container logs
   status               check runner, containers and gateway
   session <command>    start and drive hosted sessions, e.g. from another Claude Code session:
-                       new [-C DIR] MESSAGE | send ID MESSAGE | wait ID | reply ID | show ID
-                       | list [--mine|--all] | keep ID on|off | stop ID   (session --help for more)
+                       new [-C DIR] MESSAGE | send ID MESSAGE | wait ID | reply ID | history [ID]
+                       | show ID | list [--mine|--all] | keep ID on|off | stop ID   (session --help for more)
   hash-password        generate RIESZ_PASSWORD_HASH for .env
   reset-totp           disable two-factor authentication (lost authenticator)
   revoke-sessions      log out every device

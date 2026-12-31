@@ -262,6 +262,7 @@ rieszctl session schedule pause ID       # 暂停；resume 重新打开，run �
 <tr><td><code>schedule_list</code>、<code>schedule_change</code></td><td>列出定时；暂停、恢复、立即发送一次、删除。</td></tr>
 <tr><td><code>session_list</code></td><td>列出正在运行和保持运行的会话，以及各自用的工具。</td></tr>
 <tr><td><code>session_send</code>、<code>session_reply</code></td><td>给另一个会话发消息；查看它的状态和最后一条回复。</td></tr>
+<tr><td><code>history_search</code>、<code>history_read</code></td><td>检索或读取当前会话（自动包含上下文压缩前和跨工具交接前的全部轮次）、其他会话或子代理的完整历史记录，支持按关键词/正则全文搜索、浏览轮次概览目录，以及按轮次号、记录号或 <code>tool_id</code> 分页读取完整对话、思考过程和工具输入输出。</td></tr>
 <tr><td><code>session_new</code></td><td>开一个由Riesz Manager托管的新会话，可以指定用哪个工具。</td></tr>
 </table></div>
 <p>此外，如果部署者开启了<a href="#browser">服务器浏览器</a>，全部六种工具还会自动挂载 <code>chrome-devtools-mcp</code>（<code>mcp__browser__*</code>），可以直接操作宿主机上的常驻 Chrome。</p>

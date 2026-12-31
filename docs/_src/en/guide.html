@@ -229,6 +229,7 @@ rieszctl session schedule pause ID       # resume turns it back on, run sends no
 <tr><td><code>schedule_list</code>, <code>schedule_change</code></td><td>Lists schedules; pauses, resumes, runs one now or removes one.</td></tr>
 <tr><td><code>session_list</code></td><td>Lists the running and kept-running sessions, and the tool each one uses.</td></tr>
 <tr><td><code>session_send</code>, <code>session_reply</code></td><td>Sends another session a message; shows its state and latest reply.</td></tr>
+<tr><td><code>history_search</code>, <code>history_read</code></td><td>Search or read the complete history of the current session (automatically spanning all turns prior to context compactions and cross-harness handoffs), another session, or any built-in/managed subagent—supporting keyword/regex search, turn-by-turn outlines, and paginated full-text reading by turn, item, or <code>tool_id</code>.</td></tr>
 <tr><td><code>session_new</code></td><td>Starts a new session hosted by Riesz Manager, in a tool of its choice.</td></tr>
 </table></div>
 <p>When the deployer enables the <a href="#browser">server browser</a>, all six harnesses also automatically mount <code>chrome-devtools-mcp</code> (<code>mcp__browser__*</code>) to interact with the persistent host Chrome.</p>

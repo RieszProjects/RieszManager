@@ -235,7 +235,8 @@ def preface(source_harness: str, source_model: str | None, workspace_context: st
     name = HARNESS_NAMES.get(source_harness, source_harness)
     model = f"（模型 {source_model}）" if source_model else ""
     line = (f"[以下是从 {name}{model} 会话转过来的历史记录。工具调用和结果只保留了文字摘录，思考过程没有转过来；"
-            "需要细节时请重新查看文件或重新运行命令。]")
+            "需要查看交接或压缩前的完整对话、思考过程与工具输出时可调用 history_search / history_read 工具，"
+            "涉及当前文件或运行状态时请重新查看文件或重新运行命令。]")
     return f"{line}\n\n{workspace_context}" if workspace_context else line
 
 

@@ -14,6 +14,7 @@ any python3, without the runner's virtualenv.
     rieszctl session send ID [MESSAGE]        send it a message
     rieszctl session wait ID                  wait until it is idle, print its last reply
     rieszctl session reply ID                 print its last reply now
+    rieszctl session history [ID]             search or read full conversation history (turns, tools, subagents)
     rieszctl session show ID                  status
     rieszctl session list [--mine] [--all]    running sessions
     rieszctl session keep ID on|off           keep running (not stopped when idle)
@@ -131,7 +132,29 @@ def resolve(runner: Runner, ident: str) -> str:
         return ident
     if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-z_-]+", ident):
         raise CliError(f"not a session id: {ident!r} (give at least {MIN_PREFIX} characters of it)")
-    found = [s["sessionId"] for s in all_sessions(runner) if s.get("sessionId", "").startswith(ident)]
+    sessions = all_sessions(runner)
+    by_id = {s["sessionId"]: s for s in sessions if s.get("sessionId")}
+
+    def head_of(sid: str) -> str:
+        cur = sid
+        seen = {cur}
+        for _ in range(10):
+            nxt = (by_id.get(cur) or {}).get("handedOffTo")
+            if not nxt or nxt in seen:
+                break
+            seen.add(nxt)
+            cur = nxt
+        return cur
+
+    found: list[str] = []
+    seen_heads: set[str] = set()
+    for s in sessions:
+        cand = s.get("sessionId", "")
+        if cand.startswith(ident):
+            head = head_of(cand)
+            if head not in seen_heads:
+                seen_heads.add(head)
+                found.append(head)
     if not found:
         raise CliError(f"no session starts with {ident}")
     if len(found) > 1:
@@ -256,6 +279,44 @@ def cmd_reply(runner: Runner, args: argparse.Namespace) -> None:
     if state_word(state) != "idle" and state_word(state) != "stopped":
         print(f"[{sid[:8]} is still {state_word(state)}; this is its latest message so far]", file=sys.stderr)
     print_reply(runner, sid, state)
+
+
+def cmd_history(runner: Runner, args: argparse.Namespace) -> None:
+    raw_id = args.id or own_session()
+    if not raw_id:
+        raise CliError("give a session ID (outside a Claude Code session there is no default)")
+    sid = resolve(runner, raw_id)
+    reading = args.read or args.turn is not None or args.item is not None or bool(args.tool_id)
+    tool_name = "history_read" if reading else "history_search"
+    payload: dict[str, Any] = {"session_id": sid}
+    if args.subagent:
+        payload["subagent_id"] = args.subagent
+    if reading:
+        for src, key in ((args.turn, "turn"), (args.from_turn, "from_turn"), (args.to_turn, "to_turn"),
+                         (args.item, "item"), (args.tool_id, "tool_id"),
+                         (args.tool_chars, "tool_output_chars"), (args.char_offset, "char_offset"),
+                         (args.max_chars, "max_chars")):
+            if src is not None:
+                payload[key] = src
+        if args.no_tools:
+            payload["include_tools"] = False
+        if args.thinking:
+            payload["include_thinking"] = True
+    else:
+        for src, key in ((args.query, "query"), (args.scope, "scope"), (args.tool_name, "tool_name"),
+                         (args.from_turn, "from_turn"), (args.to_turn, "to_turn"),
+                         (args.limit, "limit"), (args.offset, "offset")):
+            if src is not None:
+                payload[key] = src
+        if args.regex:
+            payload["regex"] = True
+        if args.thinking:
+            payload["include_thinking"] = True
+    res = runner.call("POST", "/v1/tools/call", {"sessionId": sid, "name": tool_name, "arguments": payload})
+    text = "\n".join(c.get("text", "") for c in (res.get("content") or ()) if isinstance(c, dict))
+    if res.get("isError"):
+        raise CliError(text or "history lookup failed")
+    print(text)
 
 
 def cmd_show(runner: Runner, args: argparse.Namespace) -> None:
@@ -447,6 +508,28 @@ def parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("reply", help="print the session's latest reply")
     sp.add_argument("id")
     sp.set_defaults(func=cmd_reply)
+
+    sp = sub.add_parser("history", help="search or read complete conversation history (including pre-handoff turns)")
+    sp.add_argument("id", nargs="?", help="session ID or prefix (default: current Claude Code session)")
+    sp.add_argument("-q", "--query", help="search keyword or regex (omit to list turn outline)")
+    sp.add_argument("--regex", action="store_true", help="treat --query as a regular expression")
+    sp.add_argument("--scope", choices=["all", "user", "assistant", "tool", "thinking", "compact"])
+    sp.add_argument("--tool-name", help="filter tool calls by tool name substring")
+    sp.add_argument("--turn", type=int, help="read full details of turn N (negative counts from the end, e.g. -1)")
+    sp.add_argument("--read", action="store_true", help="read full turn range (--from / --to) instead of outline")
+    sp.add_argument("--from", dest="from_turn", type=int, help="start turn number")
+    sp.add_argument("--to", dest="to_turn", type=int, help="end turn number")
+    sp.add_argument("--item", type=int, help="read raw item #I")
+    sp.add_argument("--tool-id", help="read complete input and output of a single tool call")
+    sp.add_argument("--subagent", help="subagent ID/toolUseId, or 'list' to list all subagents")
+    sp.add_argument("--thinking", action="store_true", help="include model thinking blocks")
+    sp.add_argument("--no-tools", action="store_true", help="omit tool calls when reading turns")
+    sp.add_argument("--limit", type=int, help="maximum results/turns in search or outline mode")
+    sp.add_argument("--offset", type=int, help="result offset in search or outline mode")
+    sp.add_argument("--tool-chars", type=int, help="inline character cap per tool output when reading turns")
+    sp.add_argument("--char-offset", type=int, help="character offset for paginating long outputs")
+    sp.add_argument("--max-chars", type=int, help="maximum characters returned when reading")
+    sp.set_defaults(func=cmd_history)
 
     sp = sub.add_parser("show", help="show a session's status")
     sp.add_argument("id")

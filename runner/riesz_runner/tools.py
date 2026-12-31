@@ -35,6 +35,7 @@ from .drivers.base import ToolServer
 from .harnesses import HARNESSES
 from .nodes import NodeError
 from .notes import COLORS as NOTE_COLORS, NoteError
+from .session_history import SCOPES as HISTORY_SCOPES, HistoryError, read_history, search_history
 from .session_ids import SESSION_ID_RE
 from .task_status import STATUSES as TASK_STATUSES, TaskStatusError
 from .shares import ShareError
@@ -72,6 +73,12 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
         "跨会话协作",
         "列出其他会话、向别的会话发消息、读取回复以及开启独立新会话",
         "给别的会话发消息（session_send）、开独立新会话（session_new）、列出与查看别的会话的状态和回复（session_list / session_reply）",
+    ),
+    ToolGroup(
+        "history",
+        "会话历史",
+        "检索与读取当前会话（含压缩前及跨工具交接前）或其他会话、子代理的完整对话与工具记录",
+        "用 history_search / history_read 检索和读取当前会话（含上下文压缩前、跨工具交接前的全部轮次）或其他会话、子代理的完整历史记录",
     ),
     ToolGroup(
         "models",
@@ -212,11 +219,20 @@ class Call:
             return ident
         if len(ident) < MIN_PREFIX or not re.fullmatch(r"[0-9a-z_-]+", ident):
             raise ToolError(f"不是会话 ID：{ident!r}（至少写前 {MIN_PREFIX} 位）")
-        found = [s["sessionId"] for s in await self.sessions() if s.get("sessionId", "").startswith(ident)]
+        raw_found = [s["sessionId"] for s in await self.sessions() if s.get("sessionId", "").startswith(ident)]
+        hub = getattr(self, "hub", None)
+        found: list[str] = []
+        seen_heads: set[str] = set()
+        for cand in raw_found:
+            head = hub.final_handoff_target(cand) if hub is not None else cand
+            if head not in seen_heads:
+                seen_heads.add(head)
+                found.append(cand)
         if not found:
             raise ToolError(f"没有以 {ident} 开头的会话")
         if len(found) > 1:
-            raise ToolError(f"{ident} 对应多个会话：" + "、".join(f[:8] for f in found[:5]))
+            show_len = max(8, len(ident) + 6)
+            raise ToolError(f"{ident} 对应多个会话：" + "、".join(f[:show_len] for f in found[:5]))
         return found[0]
 
     async def other(self, ident: Any) -> str:
@@ -1513,6 +1529,20 @@ async def compact(call: Call, args: dict[str, Any]) -> str:
     return call.hub.compact.enqueue(call.session_id, summary.strip())
 
 
+async def history_search_tool(call: Call, args: dict[str, Any]) -> str:
+    try:
+        return await search_history(call.hub, call.session_id, args)
+    except HistoryError as exc:
+        raise ToolError(str(exc)) from None
+
+
+async def history_read_tool(call: Call, args: dict[str, Any]) -> str:
+    try:
+        return await read_history(call.hub, call.session_id, args)
+    except HistoryError as exc:
+        raise ToolError(str(exc)) from None
+
+
 TOOLS: list[Tool] = [
     Tool("compact", "请求在本轮结束后压缩上下文。优先使用原生命令，未提供时用摘要在同一工具接续。"
          "建议提供摘要，保留用户目标、约束、进展、文件和待办。不要重复请求。",
@@ -1672,6 +1702,40 @@ TOOLS: list[Tool] = [
     Tool("session_reply", "查看另一个会话的状态和它最后一条回复。",
          {"session_id": _SESSION_ID}, session_reply, required=("session_id",), read_only=True,
          group="sessions", label="查看其他会话回复"),
+    Tool("history_search",
+         "检索或浏览完整对话历史记录（默认查你自己所在的当前会话，自动涵盖上下文压缩前及跨工具交接前的全部历史轮次；"
+         "传 session_id 可查其他会话，传 subagent_id 可查子代理过程，subagent_id='list' 列出全部子代理）。"
+         "不传 query 时列出按轮次编号的对话目录概览；传 query 或 tool_name 时全文检索并返回匹配的轮次号、记录号与 tool_id。",
+         {"query": {"type": "string", "description": "要搜索的关键词或正则（不传则列出对话轮次概览目录）"},
+          "regex": {"type": "boolean", "description": "是否把 query 当作正则表达式（默认 false，不区分大小写）"},
+          "scope": {"type": "string", "enum": list(HISTORY_SCOPES),
+                    "description": "检索范围：all（默认）、user、assistant、tool、thinking 或 compact"},
+          "tool_name": {"type": "string", "description": "仅检索名称包含该子串的工具调用（如 Bash、Edit）"},
+          "include_thinking": {"type": "boolean", "description": "在 scope=all 时是否同时检索模型的思考过程（默认 false）"},
+          "from_turn": {"type": "integer", "description": "起始轮次编号（从 1 开始；支持负数如 -20 表示倒数第 20 轮）"},
+          "to_turn": {"type": "integer", "description": "结束轮次编号（支持负数如 -1 表示最后一轮）"},
+          "limit": {"type": "integer", "description": "最多返回条数（默认 20，上限 100）"},
+          "offset": {"type": "integer", "description": "分页偏移量（默认 0）"},
+          "session_id": {**_SESSION_ID, "description": "查其他会话时填它的 ID（可选；不填默认查当前会话完整交接链）"},
+          "subagent_id": {"type": "string", "description": "查子代理历史时填子代理 ID 或 toolUseId；填 'list' 列出该会话全部子代理"}},
+         history_search_tool, read_only=True, group="history", label="检索会话历史"),
+    Tool("history_read",
+         "读取会话（默认当前会话，含压缩前与跨工具交接前历史）或子代理中指定轮次、单条记录或单个工具调用的完整原文。"
+         "可按 turn（如 12 或 -1）、from_turn/to_turn、item（记录号）或 tool_id（完整工具参数与未截断输出）精确读取，"
+         "超长内容支持用 char_offset 分段翻页读取。",
+         {"turn": {"type": "integer", "description": "要读取的轮次编号（从 1 开始；负数如 -1 表示最新一轮）"},
+          "from_turn": {"type": "integer", "description": "连续读取的起始轮次编号"},
+          "to_turn": {"type": "integer", "description": "连续读取的结束轮次编号"},
+          "item": {"type": "integer", "description": "按单条记录编号精确读取（来自 history_search 返回的记录 #I）"},
+          "tool_id": {"type": "string", "description": "按 tool_id 读取单次工具调用的完整输入参数与完整输出"},
+          "include_tools": {"type": "boolean", "description": "读取轮次时是否包含工具调用与输出（默认 true；设 false 仅看纯对话文本）"},
+          "include_thinking": {"type": "boolean", "description": "是否包含模型的思考过程（默认 false）"},
+          "tool_output_chars": {"type": "integer", "description": "读取整轮时单次工具输出内联显示字数上限（默认 2000，上限 100000）"},
+          "char_offset": {"type": "integer", "description": "超长输出分段读取的起始字符偏移（默认 0）"},
+          "max_chars": {"type": "integer", "description": "本次最多返回字符数（默认 30000，上限 100000）"},
+          "session_id": {**_SESSION_ID, "description": "读其他会话时填它的 ID（可选；不填默认读当前会话）"},
+          "subagent_id": {"type": "string", "description": "读子代理历史时填子代理 ID 或 toolUseId"}},
+         history_read_tool, read_only=True, group="history", label="读取会话历史详情"),
     Tool("session_new", "开一个独立的新会话（和用户在网页上开的一样，显示在会话列表里，不是你的子代理），发给它第一条消息。"
                         "要别的工具替你做事并把结果交回来，用 subagent_start。",
          {"message": {"type": "string", "description": "第一条消息"},
