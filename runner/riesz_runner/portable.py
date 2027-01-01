@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import compaction, handoff
-from .drivers.codex import CONTEXT_WINDOWS, DEFAULT_MODEL, codex_compact_at
+from .drivers.codex import configured_window, codex_compact_at
 from .process import ClaudeProcess, ControlError
 from .routes import ClaudeSetup
 
@@ -36,6 +36,7 @@ def allowance(window: int, ceiling: int, head: str, shared: int) -> int:
 
 async def capacity(hub: Any, target: str, api: str | None, model: str | None) -> tuple[int, int]:
     """Prefer native probes / selected model metadata over an unknown model's conservative default."""
+    override = compaction.read(hub.cfg.state_dir).get(target)
     window = ceiling = 0
     if target == "claude" and hasattr(hub, "context_limits") and api != "deepseek:key":
         try:
@@ -45,7 +46,7 @@ async def capacity(hub: Any, target: str, api: str | None, model: str | None) ->
         except Exception:
             log.info("No Claude window for handoff; using conservative fallback")
     elif target == "codex" and api in (None, "openai:subscription", "openai:key"):
-        window = CONTEXT_WINDOWS.get(model or DEFAULT_MODEL, 0)
+        window = configured_window(model, override)
         ceiling = codex_compact_at(window, reported=False) or 0
     if not window and hasattr(hub.harnesses, "models") and target != "claude":
         try:
@@ -70,7 +71,6 @@ async def capacity(hub: Any, target: str, api: str | None, model: str | None) ->
                 window = int(seen["tokens"])
                 break
     window = window or 128000
-    override = compaction.read(hub.cfg.state_dir).get(target)
     if override:
         ceiling = min(ceiling or window, compaction.threshold(override, window))
     elif not ceiling:

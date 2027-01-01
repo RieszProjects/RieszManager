@@ -69,13 +69,13 @@ export function CompactionSettings() {
             const ref = settings.defaults?.[id];
             const capped = ref?.cap && Number(saved) > ref.cap;
             const current = saved && !capped ? format(saved)
-              : ref ? (ref.estimate ? "≈" : "") + format(ref.value)
+              : ref ? (ref.estimate ? "≈" : "") + format(capped ? String(ref.cap) : ref.value)
               : id === "claude" && probing ? "读取中…" : "由模型决定";
             return (
               <div key={id}>
                 <dt>{names[id] ?? id}</dt>
                 <dd>
-                  {capped ? <small>已设 {format(saved)}</small> : !saved && ref && <small>默认</small>}
+                  {capped ? <small>已设 {format(saved)}，上限</small> : !saved && ref && <small>默认</small>}
                   <span>{current}</span>
                 </dd>
               </div>
@@ -103,8 +103,9 @@ function Editor({ settings, probing, close, saved }: {
     })));
   const [busy, setBusy] = useState(false);
   const changes: Values = {};
+  const maximum = (id: string) => units[id] === "%" ? 100 : settings.defaults?.[id]?.cap ?? 2147483647;
   const invalid = (id: string) => !!draft[id] && (!/^[1-9]\d*$/.test(draft[id])
-    || Number(draft[id]) > (units[id] === "%" ? 100 : 2147483647));
+    || Number(draft[id]) > maximum(id));
   for (const id of Object.keys(draft)) {
     const value = draft[id] && units[id] === "%" ? draft[id] + "%" : draft[id];
     if (value !== (settings.values[id] ?? "")) changes[id] = value;
@@ -131,14 +132,13 @@ function Editor({ settings, probing, close, saved }: {
           <p className="dim">按默认模型显示。留空恢复默认，工具下次启动时生效。</p>
           {Object.entries(settings.units).map(([id, choices]) => {
             const ref = settings.defaults?.[id];
-            const hint = ref?.cap && Number(draft[id]) > ref.cap ? "默认模型的压缩上限 " + format(ref.value)
-              : draft[id] && ref ? (ref.estimate ? "默认约 " : "默认 ") + format(ref.value) : undefined;
+            const hint = draft[id] && ref ? (ref.estimate ? "默认约 " : "默认 ") + format(ref.value) : undefined;
             return (
               <div className="rz-compact-field" key={id}>
                 <TextField fullWidth size="small" label={names[id] ?? id}
                   placeholder={id === "claude" && probing ? "读取中…" : placeholder(ref, units[id])}
                   value={draft[id]} disabled={busy} error={invalid(id)}
-                  helperText={invalid(id) ? (units[id] === "%" ? "请输入 1–100 的整数" : "请输入 1–2147483647 的整数") : hint}
+                  helperText={invalid(id) ? `请输入 1–${maximum(id).toLocaleString("en-US")} 的整数` : hint}
                   onChange={(e) => setDraft({ ...draft, [id]: e.target.value.trim() })}
                   slotProps={{ htmlInput: { inputMode: "numeric" }, inputLabel: { shrink: true },
                     input: { endAdornment: choices.length === 1 ? <InputAdornment position="end">{units[id]}</InputAdornment> : undefined } }} />
@@ -155,7 +155,7 @@ function Editor({ settings, probing, close, saved }: {
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={close}>取消</Button>
-        <Button disabled={busy || !Object.keys(changes).length || Object.keys(draft).some(invalid)} onClick={save}>保存</Button>
+        <Button disabled={busy || !Object.keys(changes).length || Object.keys(changes).some(invalid)} onClick={save}>保存</Button>
       </DialogActions>
     </Dialog>
   );

@@ -24,6 +24,7 @@ import os
 import shlex
 import time
 import uuid as uuidlib
+from pathlib import Path
 from typing import Any
 
 from .base import (
@@ -47,17 +48,43 @@ log = logging.getLogger(__name__)
 
 CLIENT_INFO = {"name": "riesz-manager", "title": "Riesz Manager", "version": "1"}
 
-# Codex's catalog lists GPT-6.3 Astra's window as 272,000 (the pricing tier); the API takes 1.05M. 400k is the
-# practical setting: past the 272k tier where rates double, short of where long-context recall falls off.
-# app-server takes no per-turn window, so it is passed as a `-c` override when the process starts.
+# Preserve the existing default unless the user requests a later compression point.
 DEFAULT_MODEL = "gpt-6.3-astra"
 CONTEXT_WINDOWS = {DEFAULT_MODEL: 400000}
 
 
-def context_window_args(model: str | None) -> list[str]:
-    """`-c model_context_window=...` for a model whose window we raise (None: Codex's default, GPT-6.3 Astra)."""
-    window = CONTEXT_WINDOWS.get(model or DEFAULT_MODEL)
+def window_bounds(model: str | None, home: str | None = None) -> tuple[int, int]:
+    """Default and maximum raw window. Respect the installed CLI's model catalog."""
+    model = model or DEFAULT_MODEL
+    base = CONTEXT_WINDOWS.get(model, 0)
+    folder = Path(home or os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        models = json.loads((folder / "models_cache.json").read_bytes())["models"]
+        for entry in models:
+            if entry.get("slug") == model:
+                normal = base or int(entry.get("context_window") or 0)
+                maximum = int(entry.get("max_context_window") or normal)
+                if maximum > 0:
+                    return min(normal, maximum), maximum
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    # On a first launch the CLI may not yet have populated its catalog.
+    return base, 872000 if model == DEFAULT_MODEL else base
+
+
+def configured_window(model: str | None, limit: str | None, home: str | None = None) -> int:
+    normal, maximum = window_bounds(model, home)
+    # Codex caps automatic compression at 90% of the raw window. Round up.
+    required = (int(limit or 0) * 10 + 8) // 9
+    return min(maximum, max(normal, required))
+
+
+def context_window_args(model: str | None, limit: str | None = None, home: str | None = None) -> list[str]:
+    if not limit and (model or DEFAULT_MODEL) not in CONTEXT_WINDOWS:
+        return []
+    window = configured_window(model, limit, home)
     return ["-c", f"model_context_window={window}"] if window else []
+
 
 MODES = [
     Mode("read-only", "只读", "readonly", "只能读文件；改文件或联网要先问你"),
@@ -236,7 +263,7 @@ class CodexDriver(Driver):
         env = dict(self.env if self.env is not None else os.environ)
         env.pop("RUNNER_TOKEN", None)
         provider, extra = codex_provider(self.api)
-        extra = [*extra, *context_window_args(self.model)]
+        extra = [*extra, *context_window_args(self.model, self.compact_limit, env.get("CODEX_HOME"))]
         if "subagents" in self.native_off:
             # features.multi_agent alone leaves the collaboration namespace in 0.177.
             extra += ["-c", "agents.enabled=false", "-c", "features.multi_agent=false"]

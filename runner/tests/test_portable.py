@@ -104,6 +104,8 @@ class PortableTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_budget_and_large_message(self):
         self.assertEqual(await portable.capacity(self.h, "codex", "openai:subscription", None), (400000, 360000))
+        compaction.update(self.h.cfg.state_dir, {"codex": "500000"})
+        self.assertEqual(await portable.capacity(self.h, "codex", "openai:subscription", None), (555556, 500000))
         compaction.update(self.h.cfg.state_dir, {"codex": "120000"})
         self.assertEqual((await portable.capacity(self.h, "codex", "openai:subscription", None))[1], 120000)
         self.assertLess(portable.allowance(120000, 100000, "rules", 100), 80000)

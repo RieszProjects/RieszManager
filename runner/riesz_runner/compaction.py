@@ -10,14 +10,19 @@ UNITS = {"claude": ("tokens",), "codex": ("tokens",), "antigravity": ("%", "toke
          "gemini": ("%",), "dsh": ("%",)}
 
 
+def codex_reference() -> dict:
+    from .drivers.codex import window_bounds, codex_compact_at
+
+    normal, maximum = window_bounds(None)
+    return {"value": str(codex_compact_at(normal, reported=False)),
+            "cap": codex_compact_at(maximum, reported=False)}
+
+
 def defaults(agy_model: str, claude: dict[str, int] | None = None) -> dict[str, dict]:
     """Settings references for the default models. Never pass these to the CLIs as overrides."""
-    from .drivers.codex import CONTEXT_WINDOWS, DEFAULT_MODEL, codex_compact_at
-
-    codex = codex_compact_at(CONTEXT_WINDOWS[DEFAULT_MODEL], reported=False)
     # Gemini CLI DEFAULT_COMPRESSION_THRESHOLD and dsh-compaction-basic DEFAULT_THRESHOLD_RATIO.
     result = {"gemini": {"value": "50%"}, "dsh": {"value": "80%"},
-              "codex": {"value": str(codex), "cap": codex}}
+              "codex": codex_reference()}
     if claude and claude["autocompactBuffer"] > 0:
         limit = claude["maxTokens"] - claude["autocompactBuffer"]
         result["claude"] = {"value": str(limit), "cap": limit}
@@ -61,6 +66,10 @@ def update(folder: Path, changes: dict[str, str]) -> dict[str, str]:
     values = read(folder)
     for key, value in changes.items():
         validate(key, value)
+        if key == "codex" and value:
+            cap = codex_reference()["cap"]
+            if int(value) > cap:
+                raise ValueError(f"Codex 默认模型的自动压缩阈值不能超过 {cap:,} tokens")
         if value:
             values[key] = value
         else:

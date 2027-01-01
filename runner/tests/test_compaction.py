@@ -1,12 +1,13 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from riesz_runner import compaction
 from riesz_runner.drivers.antigravity import AntigravityDriver
-from riesz_runner.drivers.codex import CodexDriver
+from riesz_runner.drivers.codex import CodexDriver, DEFAULT_MODEL, context_window_args
 from riesz_runner.drivers.gemini import settings_file
 
 
@@ -15,6 +16,7 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
+        self.enterContext(patch.dict(os.environ, CODEX_HOME=tmp.name))
 
     def test_persist_partial_update_reset_and_reject_invalid_batch(self):
         data = {"codex": "135000", "antigravity": "62%"}
@@ -36,7 +38,7 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_references_distinguish_defaults_from_window_size(self):
         refs = compaction.defaults("gemini-4-carbon-high")
-        self.assertEqual(refs["codex"], {"value": "360000", "cap": 360000})
+        self.assertEqual(refs["codex"], {"value": "360000", "cap": 784800})
         self.assertEqual(refs["antigravity"]["value"], "512000")
         self.assertEqual(compaction.threshold("50%", refs["antigravity"]["window"]), 524288)
         self.assertEqual(refs["gemini"]["value"], "50%")
@@ -44,6 +46,19 @@ class CompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("antigravity", compaction.defaults("unknown-model"))
         self.assertNotIn("claude", refs)
         self.assertEqual(compaction.read(self.folder), {})
+
+    def test_codex_threshold_expands_window_and_checks_catalog_before_saving(self):
+        self.assertEqual(context_window_args(None, "500000"), ["-c", "model_context_window=555556"])
+        self.assertEqual(context_window_args(None, "120000"), ["-c", "model_context_window=400000"])
+        models = [{"slug": DEFAULT_MODEL, "context_window": 272000, "max_context_window": 600000}]
+        (self.folder / "models_cache.json").write_text(json.dumps({"models": models}))
+        self.assertEqual(compaction.codex_reference(), {"value": "360000", "cap": 540000})
+        compaction.update(self.folder, {"codex": "540000"})
+        with self.assertRaisesRegex(ValueError, "540,000"):
+            compaction.update(self.folder, {"codex": "540001"})
+        self.assertEqual(compaction.read(self.folder), {"codex": "540000"})
+        self.assertEqual(context_window_args(None, "540000"), ["-c", "model_context_window=600000"])
+        self.assertEqual(context_window_args("unknown", "500000"), [])
 
     def test_gemini_and_dsh_overrides_do_not_replace_defaults(self):
         default = Path(settings_file(self.folder))
